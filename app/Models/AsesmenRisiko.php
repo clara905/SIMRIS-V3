@@ -86,6 +86,11 @@ class AsesmenRisiko extends Model
         );
     }
 
+    public function review(): HasMany
+    {
+        return $this->hasMany(ReviewAsesmen::class, 'asesmen_id');
+    }
+
     public function risiko(): HasMany
     {
         return $this->hasMany(Risiko::class, 'asesmen_id');

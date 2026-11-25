@@ -235,7 +235,7 @@ class DokumenApiTest extends TestCase
         ])->assertForbidden();
     }
 
-    public function test_staff_cannot_access_document_api(): void
+    public function test_staff_without_active_placement_sees_no_documents(): void
     {
         $unit = $this->createUnit('SUBBIDANG');
         $user = $this->createUserWithRole('STAFF', $unit);
@@ -243,7 +243,8 @@ class DokumenApiTest extends TestCase
         Sanctum::actingAs($user);
 
         $this->getJson('/api/v1/dokumen')
-            ->assertForbidden();
+            ->assertOk()
+            ->assertJsonCount(0, 'data');
     }
 
     public function test_upload_rejects_unsupported_file_type(): void

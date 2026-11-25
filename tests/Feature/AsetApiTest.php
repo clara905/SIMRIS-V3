@@ -352,7 +352,7 @@ class AsetApiTest extends TestCase
             ->assertForbidden();
     }
 
-    public function test_staff_cannot_access_asset_api(): void
+    public function test_staff_without_active_placement_sees_no_assets(): void
     {
         $unit = $this->createUnit('SUBBIDANG');
         $user = $this->createUserWithRole('STAFF', $unit);
@@ -360,7 +360,8 @@ class AsetApiTest extends TestCase
         Sanctum::actingAs($user);
 
         $this->getJson('/api/v1/aset')
-            ->assertForbidden();
+            ->assertOk()
+            ->assertJsonCount(0, 'data');
     }
 
     private function createUnit(

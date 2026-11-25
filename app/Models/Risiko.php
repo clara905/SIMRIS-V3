@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 #[Fillable([
     'asesmen_id',
@@ -84,5 +85,15 @@ class Risiko extends Model
     public function pembuat(): BelongsTo
     {
         return $this->belongsTo(User::class, 'dibuat_oleh');
+    }
+
+    public function usulanKeputusan(): HasMany
+    {
+        return $this->hasMany(UsulanKeputusan::class, 'risiko_id');
+    }
+
+    public function keputusanRisiko(): HasOne
+    {
+        return $this->hasOne(KeputusanRisiko::class, 'risiko_id');
     }
 }

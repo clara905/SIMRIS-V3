@@ -1,6 +1,9 @@
 <?php
 
 use App\Http\Controllers\AsetController;
+use App\Http\Controllers\AssessmentWorkflowController;
+use App\Http\Controllers\ControlMappingController;
+use App\Http\Controllers\DecisionWorkflowController;
 use App\Http\Controllers\DokumenController;
 use App\Http\Controllers\KategoriAsetController;
 use App\Http\Controllers\KlasifikasiInformasiController;
@@ -10,6 +13,9 @@ use App\Http\Controllers\PenempatanPegawaiController;
 use App\Http\Controllers\PengajuanAkunController;
 use App\Http\Controllers\PenilaianRisikoController;
 use App\Http\Controllers\PenugasanAsetController;
+use App\Http\Controllers\ProgresPenangananController;
+use App\Http\Controllers\RencanaPenangananController;
+use App\Http\Controllers\RiskIdentificationController;
 use App\Http\Controllers\RoleAssignmentController;
 use App\Http\Controllers\SumberAsetController;
 use App\Http\Controllers\UnitOrganisasiController;
@@ -148,6 +154,66 @@ Route::prefix('v1')
         Route::post(
             '/risiko/{risiko}/penilaian',
             [PenilaianRisikoController::class, 'store']
+        );
+
+        Route::get(
+            '/risiko/{risiko}/evaluasi',
+            [DecisionWorkflowController::class, 'evaluation']
+        );
+
+        Route::post(
+            '/risiko/{risiko}/keputusan',
+            [DecisionWorkflowController::class, 'store']
+        );
+
+        Route::post(
+            '/asesmen/{asesmen}/risiko',
+            [RiskIdentificationController::class, 'store']
+        );
+
+        Route::post(
+            '/asesmen/{asesmen}/submit',
+            [AssessmentWorkflowController::class, 'submit']
+        );
+
+        Route::post(
+            '/asesmen/{asesmen}/review',
+            [AssessmentWorkflowController::class, 'review']
+        );
+
+        Route::post(
+            '/asesmen/{asesmen}/rencana-penanganan',
+            [RencanaPenangananController::class, 'store']
+        );
+
+        Route::patch(
+            '/rencana-penanganan/{rencana}/kategori',
+            [RencanaPenangananController::class, 'updateCategory']
+        );
+
+        Route::post(
+            '/rencana-penanganan/{rencana}/progres',
+            [ProgresPenangananController::class, 'store']
+        );
+
+        Route::post(
+            '/risiko/{risiko}/kontrol',
+            [ControlMappingController::class, 'mapRiskControl']
+        );
+
+        Route::get(
+            '/risiko/{risiko}/soa',
+            [ControlMappingController::class, 'soa']
+        );
+
+        Route::post(
+            '/sop-versi/{versi}/kontrol',
+            [ControlMappingController::class, 'mapSopControl']
+        );
+
+        Route::post(
+            '/risiko/{risiko}/bukti-kondisi-aset',
+            [RiskIdentificationController::class, 'storeEvidence']
         );
 
         Route::put(

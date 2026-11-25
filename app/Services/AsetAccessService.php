@@ -25,6 +25,7 @@ class AsetAccessService
 
         if (! in_array($roleCode, [
             'SUPER_ADMIN',
+            'STAFF',
             'KASUB',
             'KABID',
             'KASATKER',

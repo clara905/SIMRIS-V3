@@ -350,10 +350,20 @@ class RencanaPenangananConstraintsTest extends TestCase
             'rencana_penanganan_id' => $planId,
         ]);
 
+        $targetMigrations = [
+            '2026_11_23_043214_add_kategori_penanganan_and_lifecycle_constraints_to_rencana_penanganan_table',
+            '2026_11_23_043215_enforce_same_assessment_for_risiko_penanganan_table',
+        ];
+        $rollbackBatch = (int) DB::table('migrations')->max('batch') + 1;
+
+        DB::table('migrations')
+            ->whereIn('migration', $targetMigrations)
+            ->update(['batch' => $rollbackBatch]);
+
         try {
             Artisan::call('migrate:rollback', [
                 '--database' => DB::getDefaultConnection(),
-                '--step' => 2,
+                '--step' => count($targetMigrations),
                 '--force' => true,
             ]);
             $this->fail('Rollback batch semestinya ditolak selama rencana masih ada.');

@@ -19,9 +19,13 @@ use App\Models\UnitOrganisasi;
 use App\Models\User;
 use App\Models\UserRoleScope;
 use App\Models\VersiMetodeRisiko;
+use App\Services\AuditService;
 use App\Services\MetodeRisikoService;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\Sanctum;
+use PDOException;
 use Tests\TestCase;
 
 class PenilaianRisikoApiTest extends TestCase
@@ -93,6 +97,114 @@ class PenilaianRisikoApiTest extends TestCase
             'dinilai_oleh' => $fixture['user']->id,
             'jenis_penilaian' => 'RESIDUAL',
         ]);
+    }
+
+    public function test_duplicate_inherent_assessment_returns_conflict_without_adding_history(): void
+    {
+        $fixture = $this->createRiskFixture();
+        $payload = $this->validAssessmentPayload(
+            $fixture['matriks']->id,
+            'INHEREN'
+        );
+
+        Sanctum::actingAs($fixture['user']);
+
+        $this->postJson(
+            "/api/v1/risiko/{$fixture['risiko']->id}/penilaian",
+            $payload
+        )->assertCreated();
+        $auditCountAfterFirstAssessment = DB::table('log_audit')->count();
+
+        $this->postJson(
+            "/api/v1/risiko/{$fixture['risiko']->id}/penilaian",
+            $payload
+        )->assertConflict()
+            ->assertJsonFragment([
+                'message' => 'Penilaian dengan jenis tersebut sudah ada untuk risiko ini.',
+            ]);
+
+        $this->assertDatabaseCount('penilaian_risiko', 1);
+        $this->assertSame(
+            $auditCountAfterFirstAssessment,
+            DB::table('log_audit')->count()
+        );
+    }
+
+    public function test_duplicate_residual_assessment_returns_conflict_without_adding_history(): void
+    {
+        $fixture = $this->createRiskFixture();
+        $payload = $this->validAssessmentPayload(
+            $fixture['matriks']->id,
+            'RESIDUAL'
+        );
+
+        Sanctum::actingAs($fixture['user']);
+
+        $this->postJson(
+            "/api/v1/risiko/{$fixture['risiko']->id}/penilaian",
+            $payload
+        )->assertCreated();
+        $auditCountAfterFirstAssessment = DB::table('log_audit')->count();
+
+        $this->postJson(
+            "/api/v1/risiko/{$fixture['risiko']->id}/penilaian",
+            $payload
+        )->assertConflict()
+            ->assertJsonFragment([
+                'message' => 'Penilaian dengan jenis tersebut sudah ada untuk risiko ini.',
+            ]);
+
+        $this->assertDatabaseCount('penilaian_risiko', 1);
+        $this->assertSame(
+            $auditCountAfterFirstAssessment,
+            DB::table('log_audit')->count()
+        );
+    }
+
+    public function test_non_duplicate_database_error_is_not_reported_as_duplicate_assessment(): void
+    {
+        $fixture = $this->createRiskFixture();
+        $previousException = new PDOException('FOREIGN KEY constraint failed');
+        $previousException->errorInfo = [
+            '23000',
+            19,
+            'FOREIGN KEY constraint failed',
+        ];
+        $databaseException = new QueryException(
+            'sqlite',
+            'insert into log_audit (aksi) values (?)',
+            [],
+            $previousException
+        );
+
+        config(['app.debug' => false]);
+        $this->mock(AuditService::class)
+            ->shouldReceive('record')
+            ->once()
+            ->andThrow($databaseException);
+        $auditCountBeforeRequest = DB::table('log_audit')->count();
+
+        Sanctum::actingAs($fixture['user']);
+
+        $response = $this->postJson(
+            "/api/v1/risiko/{$fixture['risiko']->id}/penilaian",
+            $this->validAssessmentPayload(
+                $fixture['matriks']->id,
+                'INHEREN'
+            )
+        );
+
+        $response->assertInternalServerError()
+            ->assertJsonPath('message', 'Server Error')
+            ->assertJsonMissing([
+                'message' => 'Penilaian dengan jenis tersebut sudah ada untuk risiko ini.',
+            ]);
+
+        $this->assertDatabaseCount('penilaian_risiko', 0);
+        $this->assertSame(
+            $auditCountBeforeRequest,
+            DB::table('log_audit')->count()
+        );
     }
 
     public function test_client_cannot_spoof_assessor_identity(): void

@@ -20,7 +20,7 @@ class DokumenPolicy
         try {
             return in_array(
                 $this->roleScopeService->getActiveRoleCode($user),
-                ['SUPER_ADMIN', 'KASUB', 'KABID', 'KASATKER'],
+                ['SUPER_ADMIN', 'STAFF', 'KASUB', 'KABID', 'KASATKER'],
                 true
             );
         } catch (LogicException) {
@@ -58,8 +58,11 @@ class DokumenPolicy
     public function create(User $user): bool
     {
         try {
-            return $this->roleScopeService
-                ->getActiveRoleCode($user) === 'KASUB';
+            return in_array(
+                $this->roleScopeService->getActiveRoleCode($user),
+                ['KASUB'],
+                true
+            );
         } catch (LogicException) {
             return false;
         }
