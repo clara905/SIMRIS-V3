@@ -55,4 +55,19 @@ class UnitOrganisasi extends Model
     {
         return $this->hasMany(AsesmenRisiko::class, 'unit_id');
     }
+
+    public function pengajuanPemindahanAsal(): HasMany
+    {
+        return $this->hasMany(PengajuanPemindahan::class, 'unit_asal_id');
+    }
+
+    public function pengajuanPemindahanTujuan(): HasMany
+    {
+        return $this->hasMany(PengajuanPemindahan::class, 'unit_tujuan_id');
+    }
+
+    public function pengajuanPemindahanScopeBaru(): HasMany
+    {
+        return $this->hasMany(PengajuanPemindahan::class, 'unit_scope_baru_id');
+    }
 }

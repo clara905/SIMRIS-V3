@@ -11,6 +11,7 @@ use App\Http\Controllers\MetodeRisikoController;
 use App\Http\Controllers\PegawaiController;
 use App\Http\Controllers\PenempatanPegawaiController;
 use App\Http\Controllers\PengajuanAkunController;
+use App\Http\Controllers\PengajuanPemindahanController;
 use App\Http\Controllers\PenilaianRisikoController;
 use App\Http\Controllers\PenugasanAsetController;
 use App\Http\Controllers\ProgresPenangananController;
@@ -112,6 +113,31 @@ Route::prefix('v1')
         Route::get(
             '/pegawai/{pegawai}/riwayat-penempatan',
             [PenempatanPegawaiController::class, 'history']
+        );
+
+        Route::get(
+            '/pengajuan-pemindahan',
+            [PengajuanPemindahanController::class, 'index']
+        );
+
+        Route::post(
+            '/pengajuan-pemindahan',
+            [PengajuanPemindahanController::class, 'store']
+        );
+
+        Route::get(
+            '/pengajuan-pemindahan/{pengajuan}',
+            [PengajuanPemindahanController::class, 'show']
+        );
+
+        Route::post(
+            '/pengajuan-pemindahan/{pengajuan}/batal',
+            [PengajuanPemindahanController::class, 'cancel']
+        );
+
+        Route::get(
+            '/pengajuan-pemindahan/{pengajuan}/dokumen',
+            [PengajuanPemindahanController::class, 'downloadDocument']
         );
 
         Route::post(

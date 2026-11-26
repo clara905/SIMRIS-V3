@@ -6,6 +6,7 @@ use App\Models\Aset;
 use App\Models\Dokumen;
 use App\Models\KategoriAset;
 use App\Models\KlasifikasiInformasi;
+use App\Models\PengajuanPemindahan;
 use App\Models\PenugasanAset;
 use App\Models\Risiko;
 use App\Models\SumberAset;
@@ -15,6 +16,7 @@ use App\Policies\DokumenPolicy;
 use App\Policies\KategoriAsetPolicy;
 use App\Policies\KlasifikasiInformasiPolicy;
 use App\Policies\MetodeRisikoPolicy;
+use App\Policies\PengajuanPemindahanPolicy;
 use App\Policies\PenugasanAsetPolicy;
 use App\Policies\RisikoPolicy;
 use App\Policies\SumberAsetPolicy;
@@ -52,6 +54,10 @@ class AppServiceProvider extends ServiceProvider
 
         Gate::policy(
             Risiko::class, RisikoPolicy::class
+        );
+        Gate::policy(
+            PengajuanPemindahan::class,
+            PengajuanPemindahanPolicy::class
         );
     }
 }

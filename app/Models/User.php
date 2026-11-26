@@ -49,6 +49,16 @@ class User extends Authenticatable
         return $this->hasMany(PengajuanAkun::class, 'user_id');
     }
 
+    public function pengajuanPemindahanDiajukan(): HasMany
+    {
+        return $this->hasMany(PengajuanPemindahan::class, 'diajukan_oleh');
+    }
+
+    public function pengajuanPemindahanDiproses(): HasMany
+    {
+        return $this->hasMany(PengajuanPemindahan::class, 'diproses_oleh');
+    }
+
     public function logAudit(): HasMany
     {
         return $this->hasMany(LogAudit::class, 'user_id');

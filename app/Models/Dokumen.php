@@ -58,4 +58,9 @@ class Dokumen extends Model
     {
         return $this->hasMany(BuktiKondisiAset::class, 'dokumen_id');
     }
+
+    public function pengajuanPemindahan(): HasMany
+    {
+        return $this->hasMany(PengajuanPemindahan::class, 'dokumen_id');
+    }
 }

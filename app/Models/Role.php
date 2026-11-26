@@ -20,4 +20,9 @@ class Role extends Model
     {
         return $this->hasMany(UserRoleScope::class, 'role_id');
     }
+
+    public function pengajuanPemindahanBaru(): HasMany
+    {
+        return $this->hasMany(PengajuanPemindahan::class, 'role_baru_id');
+    }
 }

@@ -33,4 +33,9 @@ class Pegawai extends Model
     {
         return $this->hasMany(PenempatanPegawai::class, 'pegawai_id');
     }
+
+    public function pengajuanPemindahan(): HasMany
+    {
+        return $this->hasMany(PengajuanPemindahan::class, 'pegawai_id');
+    }
 }
