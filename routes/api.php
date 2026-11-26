@@ -120,6 +120,31 @@ Route::prefix('v1')
             [PengajuanPemindahanController::class, 'index']
         );
 
+        Route::get(
+            '/administrasi/pengajuan-pemindahan',
+            [PengajuanPemindahanController::class, 'adminIndex']
+        );
+
+        Route::get(
+            '/administrasi/pengajuan-pemindahan/{pengajuan}',
+            [PengajuanPemindahanController::class, 'adminShow']
+        );
+
+        Route::get(
+            '/administrasi/pengajuan-pemindahan/{pengajuan}/dokumen',
+            [PengajuanPemindahanController::class, 'adminDocument']
+        );
+
+        Route::post(
+            '/administrasi/pengajuan-pemindahan/{pengajuan}/setujui',
+            [PengajuanPemindahanController::class, 'approve']
+        );
+
+        Route::post(
+            '/administrasi/pengajuan-pemindahan/{pengajuan}/tolak',
+            [PengajuanPemindahanController::class, 'reject']
+        );
+
         Route::post(
             '/pengajuan-pemindahan',
             [PengajuanPemindahanController::class, 'store']

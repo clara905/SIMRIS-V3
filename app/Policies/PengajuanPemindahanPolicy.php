@@ -4,9 +4,17 @@ namespace App\Policies;
 
 use App\Models\PengajuanPemindahan;
 use App\Models\User;
+use App\Services\RoleScopeService;
+use App\Services\UnitAccessService;
+use LogicException;
 
 class PengajuanPemindahanPolicy
 {
+    public function __construct(
+        private readonly RoleScopeService $roleScopeService,
+        private readonly UnitAccessService $unitAccessService,
+    ) {}
+
     public function viewAny(User $user): bool
     {
         return $user->aktif
@@ -40,5 +48,54 @@ class PengajuanPemindahanPolicy
         PengajuanPemindahan $pengajuan
     ): bool {
         return $this->view($user, $pengajuan);
+    }
+
+    public function viewAdminList(User $user): bool
+    {
+        try {
+            return $this->roleScopeService->getActiveRoleCode($user)
+                === 'ADMIN_SATKER';
+        } catch (LogicException) {
+            return false;
+        }
+    }
+
+    public function manage(
+        User $user,
+        PengajuanPemindahan $pengajuan
+    ): bool {
+        try {
+            if (
+                $this->roleScopeService->getActiveRoleCode($user)
+                !== 'ADMIN_SATKER'
+            ) {
+                return false;
+            }
+
+            $accessible = $this->unitAccessService
+                ->getAccessibleUnitIds($user);
+
+            if ($accessible === null || $accessible === []) {
+                return false;
+            }
+
+            $destination = $pengajuan->unitTujuan;
+
+            return $destination !== null
+                && in_array(
+                    (int) $destination->id,
+                    $accessible,
+                    true
+                );
+        } catch (LogicException) {
+            return false;
+        }
+    }
+
+    public function viewAdminDocument(
+        User $user,
+        PengajuanPemindahan $pengajuan
+    ): bool {
+        return $this->manage($user, $pengajuan);
     }
 }

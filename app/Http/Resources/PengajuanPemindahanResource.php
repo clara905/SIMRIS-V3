@@ -49,6 +49,23 @@ class PengajuanPemindahanResource extends JsonResource
                     'status_pemeriksaan' => $this->dokumen->status_pemeriksaan,
                 ]
             ),
+            'role_baru' => $this->whenLoaded(
+                'roleBaru',
+                fn () => $this->roleBaru ? [
+                    'id' => $this->roleBaru->id,
+                    'kode' => $this->roleBaru->kode,
+                    'nama' => $this->roleBaru->nama,
+                ] : null
+            ),
+            'unit_scope_baru' => $this->whenLoaded(
+                'unitScopeBaru',
+                fn () => $this->unitScopeBaru ? [
+                    'id' => $this->unitScopeBaru->id,
+                    'kode' => $this->unitScopeBaru->kode,
+                    'nama' => $this->unitScopeBaru->nama,
+                    'jenis' => $this->unitScopeBaru->jenis,
+                ] : null
+            ),
             'tanggal_efektif' => $this->tanggal_efektif?->toDateString(),
             'status' => $this->status,
             'catatan' => $this->catatan,

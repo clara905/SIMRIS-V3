@@ -6,6 +6,7 @@ use App\Models\LogAudit;
 use App\Models\Pegawai;
 use App\Models\PenempatanPegawai;
 use App\Models\PenugasanAset;
+use App\Models\Role;
 use App\Models\UnitOrganisasi;
 use App\Models\User;
 use App\Models\UserRoleScope;
@@ -80,12 +81,16 @@ class PenempatanPegawaiService
     public function transfer(
         Pegawai $pegawai,
         int $unitTujuanId,
-        string|DateTimeInterface $tanggalEfektif
+        string|DateTimeInterface $tanggalEfektif,
+        ?string $roleBaruCode = null,
+        ?int $unitScopeBaruId = null,
     ): PenempatanPegawai {
         return DB::transaction(function () use (
             $pegawai,
             $unitTujuanId,
-            $tanggalEfektif
+            $tanggalEfektif,
+            $roleBaruCode,
+            $unitScopeBaruId,
         ): PenempatanPegawai {
             $lockedPegawai = $this->lockActivePegawai($pegawai);
             $lockedUser = User::query()
@@ -224,12 +229,14 @@ class PenempatanPegawaiService
 
             $newPlacement->load(['pegawai', 'unit']);
 
-            $scopeTransition = $this->synchronizeStaffRoleScope(
+            $scopeTransition = $this->synchronizeRoleScope(
                 $lockedUser,
                 $newUnit,
                 $tanggalBaru,
                 (int) $oldPlacement->unit_id,
-                (int) $newPlacement->id
+                (int) $newPlacement->id,
+                $roleBaruCode,
+                $unitScopeBaruId,
             );
 
             $newPlacementSnapshot = $this->placementSnapshot($newPlacement);
@@ -637,12 +644,14 @@ class PenempatanPegawaiService
         });
     }
 
-    private function synchronizeStaffRoleScope(
+    private function synchronizeRoleScope(
         ?User $user,
         UnitOrganisasi $unitTujuan,
         CarbonImmutable $tanggalEfektif,
         int $unitAsalId,
-        int $transferPlacementId
+        int $transferPlacementId,
+        ?string $roleBaruCode = null,
+        ?int $unitScopeBaruId = null,
     ): ?array {
         if (! $user) {
             return null;
@@ -650,8 +659,35 @@ class PenempatanPegawaiService
 
         $activeScope = $this->roleScopeService->getActiveScope($user);
 
-        if ($activeScope?->role?->kode !== 'STAFF') {
+        if (! $activeScope) {
             return null;
+        }
+
+        $targetRoleCode = $roleBaruCode
+            ?? $activeScope->role?->kode;
+        $targetUnitId = $roleBaruCode !== null
+            ? $unitScopeBaruId
+            : ($activeScope->role?->kode === 'STAFF'
+                ? $unitTujuan->id
+                : $activeScope->unit_id);
+
+        if (! in_array(
+            $targetRoleCode,
+            ['SUPER_ADMIN', 'ADMIN_SATKER', 'KASATKER', 'KABID', 'KASUB', 'STAFF'],
+            true
+        )) {
+            throw new LogicException(
+                'Role baru transfer tidak valid.'
+            );
+        }
+
+        if (
+            $targetRoleCode !== 'SUPER_ADMIN'
+            && $targetUnitId === null
+        ) {
+            throw new LogicException(
+                'Scope unit baru transfer wajib ditetapkan.'
+            );
         }
 
         $scope = UserRoleScope::query()
@@ -659,7 +695,11 @@ class PenempatanPegawaiService
             ->lockForUpdate()
             ->firstOrFail();
 
-        if ((int) $scope->unit_id !== $unitAsalId) {
+        if (
+            $roleBaruCode === null
+            && $activeScope->role?->kode === 'STAFF'
+            && (int) $scope->unit_id !== $unitAsalId
+        ) {
             throw new LogicException(
                 'Scope STAFF tidak sesuai dengan unit penempatan asal.'
             );
@@ -687,8 +727,21 @@ class PenempatanPegawaiService
 
         if ($scope->mulai->greaterThan($tanggalEfektif)) {
             $transitionMode = 'update';
+            $role = Role::query()
+                ->where('kode', $targetRoleCode)
+                ->first();
+
+            if (! $role) {
+                throw new LogicException(
+                    'Role baru transfer tidak ditemukan.'
+                );
+            }
+
             $scope->update([
-                'unit_id' => $unitTujuan->id,
+                'role_id' => $role->id,
+                'unit_id' => $targetRoleCode === 'SUPER_ADMIN'
+                    ? null
+                    : $targetUnitId,
             ]);
 
             $scope->refresh();
@@ -705,6 +758,16 @@ class PenempatanPegawaiService
                 'transfer_penempatan_id' => $transferPlacementId,
             ];
         } else {
+            $role = Role::query()
+                ->where('kode', $targetRoleCode)
+                ->first();
+
+            if (! $role) {
+                throw new LogicException(
+                    'Role baru transfer tidak ditemukan.'
+                );
+            }
+
             $scope->update([
                 'selesai' => $tanggalEfektif,
             ]);
@@ -713,8 +776,10 @@ class PenempatanPegawaiService
 
             $newScope = UserRoleScope::create([
                 'user_id' => $scope->user_id,
-                'role_id' => $scope->role_id,
-                'unit_id' => $unitTujuan->id,
+                'role_id' => $role->id,
+                'unit_id' => $targetRoleCode === 'SUPER_ADMIN'
+                    ? null
+                    : $targetUnitId,
                 'mulai' => $tanggalEfektif,
                 'selesai' => null,
             ]);
@@ -741,7 +806,7 @@ class PenempatanPegawaiService
                 'tanggal_efektif' => $tanggalEfektif->toISOString(),
                 'transfer_penempatan_id' => $transferPlacementId,
             ],
-            catatan: 'Scope role STAFF diselaraskan dengan tanggal efektif perpindahan pegawai.',
+            catatan: 'Scope role diselaraskan dengan tanggal efektif perpindahan pegawai.',
         );
 
         return $transition;

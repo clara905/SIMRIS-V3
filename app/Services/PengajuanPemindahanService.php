@@ -2,8 +2,10 @@
 
 namespace App\Services;
 
+use App\Models\Pegawai;
 use App\Models\PenempatanPegawai;
 use App\Models\PengajuanPemindahan;
+use App\Models\Role;
 use App\Models\UnitOrganisasi;
 use App\Models\User;
 use Carbon\CarbonImmutable;
@@ -19,6 +21,9 @@ class PengajuanPemindahanService
     public function __construct(
         private readonly DokumenService $dokumenService,
         private readonly AuditService $auditService,
+        private readonly PenempatanPegawaiService $penempatanService,
+        private readonly RoleScopeService $roleScopeService,
+        private readonly UnitAccessService $unitAccessService,
     ) {}
 
     public function create(
@@ -220,6 +225,318 @@ class PengajuanPemindahanService
         });
     }
 
+    public function approve(
+        PengajuanPemindahan $pengajuan,
+        User $actor,
+        string $roleCode,
+        int $unitScopeId,
+        ?string $catatan = null,
+    ): PengajuanPemindahan {
+        return DB::transaction(function () use (
+            $pengajuan,
+            $actor,
+            $roleCode,
+            $unitScopeId,
+            $catatan,
+        ): PengajuanPemindahan {
+            $locked = PengajuanPemindahan::query()
+                ->with([
+                    'pegawai',
+                    'unitAsal',
+                    'unitTujuan',
+                    'dokumen',
+                    'pengaju',
+                ])
+                ->lockForUpdate()
+                ->findOrFail($pengajuan->id);
+
+            if ($locked->status !== PengajuanPemindahan::STATUS_MENUNGGU) {
+                throw new LogicException(
+                    'Pengajuan yang sudah diproses tidak dapat disetujui ulang.'
+                );
+            }
+
+            $admin = User::query()
+                ->lockForUpdate()
+                ->findOrFail($actor->id);
+
+            if (
+                $this->roleScopeService->getActiveRoleCode($admin)
+                !== 'ADMIN_SATKER'
+            ) {
+                throw new LogicException(
+                    'Hanya ADMIN_SATKER yang dapat memproses pengajuan pemindahan.'
+                );
+            }
+
+            $accessibleUnitIds = $this->unitAccessService
+                ->getAccessibleUnitIds($admin);
+
+            if (
+                $accessibleUnitIds === null
+                || $accessibleUnitIds === []
+                || ! in_array(
+                    (int) $locked->unit_tujuan_id,
+                    $accessibleUnitIds,
+                    true
+                )
+            ) {
+                throw new LogicException(
+                    'Pengajuan berada di luar kewenangan ADMIN_SATKER tujuan.'
+                );
+            }
+
+            if (! in_array(
+                $roleCode,
+                ['KASATKER', 'KABID', 'KASUB', 'STAFF'],
+                true
+            )) {
+                throw new LogicException(
+                    'Role baru harus merupakan KASATKER, KABID, KASUB, atau STAFF.'
+                );
+            }
+
+            $role = Role::query()
+                ->where('kode', $roleCode)
+                ->first();
+
+            if (! $role) {
+                throw new LogicException(
+                    'Role baru tidak ditemukan.'
+                );
+            }
+
+            $scopeUnit = UnitOrganisasi::query()
+                ->whereKey($unitScopeId)
+                ->where('aktif', true)
+                ->lockForUpdate()
+                ->first();
+
+            $expectedTypes = [
+                'KASATKER' => 'SATKER',
+                'KABID' => 'BIDANG',
+                'KASUB' => 'SUBBIDANG',
+                'STAFF' => 'SUBBIDANG',
+            ];
+
+            if (
+                ! $scopeUnit
+                || $scopeUnit->jenis !== $expectedTypes[$roleCode]
+                || ! in_array(
+                    (int) $scopeUnit->id,
+                    $accessibleUnitIds,
+                    true
+                )
+                || ! $this->unitBelongsToDestinationSatker(
+                    $scopeUnit,
+                    $locked->unitTujuan
+                )
+            ) {
+                throw new LogicException(
+                    'Role dan scope baru tidak sesuai dengan satker tujuan.'
+                );
+            }
+
+            $effectiveDate = CarbonImmutable::parse(
+                $locked->tanggal_efektif
+            )->startOfDay();
+
+            if ($effectiveDate->lessThan(today()->startOfDay())) {
+                throw new LogicException(
+                    'Tanggal efektif pengajuan sudah lewat dan tidak dapat diproses.'
+                );
+            }
+
+            $pegawai = Pegawai::query()
+                ->whereKey($locked->pegawai_id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $this->penempatanService->transfer(
+                $pegawai,
+                (int) $locked->unit_tujuan_id,
+                $effectiveDate,
+                $roleCode,
+                $scopeUnit->id,
+            );
+
+            $locked->update([
+                'diproses_oleh' => $admin->id,
+                'role_baru_id' => $role->id,
+                'unit_scope_baru_id' => $scopeUnit->id,
+                'status' => PengajuanPemindahan::STATUS_DISETUJUI,
+                'catatan' => $catatan !== null
+                    ? trim($catatan)
+                    : $locked->catatan,
+                'diproses_pada' => now(),
+            ]);
+
+            $this->auditService->record(
+                aksi: 'SETUJUI_PENGAJUAN_PEMINDAHAN',
+                entitas: 'pengajuan_pemindahan',
+                entitasId: $locked->id,
+                dataLama: [
+                    'status' => PengajuanPemindahan::STATUS_MENUNGGU,
+                ],
+                dataBaru: [
+                    'status' => PengajuanPemindahan::STATUS_DISETUJUI,
+                    'diproses_oleh' => $admin->id,
+                    'role_baru_id' => $role->id,
+                    'role_baru_kode' => $role->kode,
+                    'unit_scope_baru_id' => $scopeUnit->id,
+                    'tanggal_efektif' => $effectiveDate->toDateString(),
+                ],
+                catatan: $locked->catatan,
+            );
+
+            return $locked->fresh([
+                'pegawai',
+                'unitAsal',
+                'unitTujuan',
+                'dokumen',
+                'pengaju',
+                'pemroses',
+                'roleBaru',
+                'unitScopeBaru',
+            ]);
+        });
+    }
+
+    public function reject(
+        PengajuanPemindahan $pengajuan,
+        User $actor,
+        string $catatan,
+    ): PengajuanPemindahan {
+        return DB::transaction(function () use (
+            $pengajuan,
+            $actor,
+            $catatan,
+        ): PengajuanPemindahan {
+            $locked = PengajuanPemindahan::query()
+                ->with([
+                    'pegawai',
+                    'unitAsal',
+                    'unitTujuan',
+                    'dokumen',
+                ])
+                ->lockForUpdate()
+                ->findOrFail($pengajuan->id);
+
+            if ($locked->status !== PengajuanPemindahan::STATUS_MENUNGGU) {
+                throw new LogicException(
+                    'Pengajuan yang sudah diproses tidak dapat ditolak ulang.'
+                );
+            }
+
+            $admin = User::query()
+                ->lockForUpdate()
+                ->findOrFail($actor->id);
+
+            if (
+                $this->roleScopeService->getActiveRoleCode($admin)
+                !== 'ADMIN_SATKER'
+            ) {
+                throw new LogicException(
+                    'Hanya ADMIN_SATKER yang dapat memproses pengajuan pemindahan.'
+                );
+            }
+
+            $accessibleUnitIds = $this->unitAccessService
+                ->getAccessibleUnitIds($admin);
+
+            if (
+                $accessibleUnitIds === null
+                || $accessibleUnitIds === []
+                || ! in_array(
+                    (int) $locked->unit_tujuan_id,
+                    $accessibleUnitIds,
+                    true
+                )
+            ) {
+                throw new LogicException(
+                    'Pengajuan berada di luar kewenangan ADMIN_SATKER tujuan.'
+                );
+            }
+
+            $oldStatus = $locked->status;
+            $locked->update([
+                'status' => PengajuanPemindahan::STATUS_DITOLAK,
+                'diproses_oleh' => $admin->id,
+                'diproses_pada' => now(),
+                'aktif_key' => null,
+                'catatan' => trim($catatan),
+            ]);
+
+            $this->auditService->record(
+                aksi: 'TOLAK_PENGAJUAN_PEMINDAHAN',
+                entitas: 'pengajuan_pemindahan',
+                entitasId: $locked->id,
+                dataLama: [
+                    'status' => $oldStatus,
+                ],
+                dataBaru: [
+                    'status' => PengajuanPemindahan::STATUS_DITOLAK,
+                    'diproses_oleh' => $admin->id,
+                    'aktif_key' => null,
+                ],
+                catatan: $locked->catatan,
+            );
+
+            return $locked->fresh([
+                'pegawai',
+                'unitAsal',
+                'unitTujuan',
+                'dokumen',
+                'pengaju',
+                'pemroses',
+            ]);
+        });
+    }
+
+    private function unitBelongsToDestinationSatker(
+        UnitOrganisasi $scopeUnit,
+        ?UnitOrganisasi $destinationUnit,
+    ): bool {
+        if (! $destinationUnit) {
+            return false;
+        }
+
+        $scopeRoot = $this->rootSatkerOf($scopeUnit);
+        $destinationRoot = $this->rootSatkerOf($destinationUnit);
+
+        return $scopeRoot !== null
+            && $destinationRoot !== null
+            && $scopeRoot->id === $destinationRoot->id;
+    }
+
+    private function rootSatkerOf(UnitOrganisasi $unit): ?UnitOrganisasi
+    {
+        $current = $unit;
+        $visited = [];
+
+        while (true) {
+            if (isset($visited[$current->id])) {
+                return null;
+            }
+
+            $visited[$current->id] = true;
+
+            if (! $current->parent_id) {
+                return $current->jenis === 'SATKER'
+                    ? $current
+                    : null;
+            }
+
+            $current = UnitOrganisasi::query()
+                ->whereKey($current->parent_id)
+                ->first();
+
+            if (! $current) {
+                return null;
+            }
+        }
+    }
+
     public function cancel(
         PengajuanPemindahan $pengajuan,
         User $actor,
@@ -304,6 +621,42 @@ class PengajuanPemindahanService
         ) {
             throw new LogicException(
                 'Anda tidak berwenang mengakses dokumen pengajuan ini.'
+            );
+        }
+
+        return $this->dokumenService->download($locked->dokumen);
+    }
+
+    public function downloadDocumentForAdmin(
+        PengajuanPemindahan $pengajuan,
+        User $actor,
+    ) {
+        $locked = PengajuanPemindahan::query()
+            ->with(['unitTujuan', 'dokumen'])
+            ->findOrFail($pengajuan->id);
+
+        if (
+            $this->roleScopeService->getActiveRoleCode($actor)
+            !== 'ADMIN_SATKER'
+        ) {
+            throw new LogicException(
+                'Hanya ADMIN_SATKER yang dapat mengakses dokumen pengajuan pemindahan.'
+            );
+        }
+
+        $accessible = $this->unitAccessService
+            ->getAccessibleUnitIds($actor);
+
+        if (
+            $accessible === null
+            || ! in_array(
+                (int) $locked->unit_tujuan_id,
+                $accessible,
+                true
+            )
+        ) {
+            throw new LogicException(
+                'Dokumen berada di luar kewenangan ADMIN_SATKER.'
             );
         }
 

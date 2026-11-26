@@ -2,10 +2,14 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\ApprovePengajuanPemindahanRequest;
+use App\Http\Requests\RejectPengajuanPemindahanRequest;
 use App\Http\Requests\StorePengajuanPemindahanRequest;
 use App\Http\Resources\PengajuanPemindahanResource;
 use App\Models\PengajuanPemindahan;
 use App\Services\PengajuanPemindahanService;
+use App\Services\RoleScopeService;
+use App\Services\UnitAccessService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -16,6 +20,8 @@ class PengajuanPemindahanController extends Controller
 {
     public function __construct(
         private readonly PengajuanPemindahanService $service,
+        private readonly RoleScopeService $roleScopeService,
+        private readonly UnitAccessService $unitAccessService,
     ) {}
 
     public function index(Request $request)
@@ -38,6 +44,121 @@ class PengajuanPemindahanController extends Controller
             ->paginate(15);
 
         return PengajuanPemindahanResource::collection($pengajuan);
+    }
+
+    public function adminIndex(Request $request)
+    {
+        Gate::authorize('viewAdminList', PengajuanPemindahan::class);
+
+        $accessible = $this->unitAccessService
+            ->getAccessibleUnitIds($request->user());
+
+        $query = PengajuanPemindahan::query()
+            ->with([
+                'pegawai',
+                'unitAsal',
+                'unitTujuan',
+                'dokumen',
+                'pengaju',
+                'pemroses',
+                'roleBaru',
+                'unitScopeBaru',
+            ])
+            ->where('status', PengajuanPemindahan::STATUS_MENUNGGU)
+            ->orderByDesc('diajukan_pada');
+
+        if ($accessible === null) {
+            return PengajuanPemindahanResource::collection(
+                $query->paginate(15)
+            );
+        }
+
+        $query->whereIn('unit_tujuan_id', $accessible);
+
+        return PengajuanPemindahanResource::collection(
+            $query->paginate(15)
+        );
+    }
+
+    public function adminShow(
+        PengajuanPemindahan $pengajuan
+    ): PengajuanPemindahanResource {
+        Gate::authorize('manage', $pengajuan);
+
+        $pengajuan->load([
+            'pegawai',
+            'unitAsal',
+            'unitTujuan',
+            'dokumen',
+            'pengaju',
+            'pemroses',
+            'roleBaru',
+            'unitScopeBaru',
+        ]);
+
+        return new PengajuanPemindahanResource($pengajuan);
+    }
+
+    public function adminDocument(
+        Request $request,
+        PengajuanPemindahan $pengajuan
+    ) {
+        Gate::authorize('viewAdminDocument', $pengajuan);
+
+        return $this->service->downloadDocumentForAdmin(
+            $pengajuan,
+            $request->user()
+        );
+    }
+
+    public function approve(
+        ApprovePengajuanPemindahanRequest $request,
+        PengajuanPemindahan $pengajuan
+    ): JsonResponse {
+        Gate::authorize('manage', $pengajuan);
+
+        try {
+            $approved = $this->service->approve(
+                $pengajuan,
+                $request->user(),
+                $request->validated('role_code'),
+                (int) $request->validated('unit_scope_id'),
+                $request->validated('catatan'),
+            );
+
+            return response()->json([
+                'message' => 'Pengajuan pemindahan berhasil disetujui.',
+                'data' => new PengajuanPemindahanResource($approved),
+            ]);
+        } catch (LogicException $exception) {
+            return response()->json([
+                'message' => $exception->getMessage(),
+            ], 422);
+        }
+    }
+
+    public function reject(
+        RejectPengajuanPemindahanRequest $request,
+        PengajuanPemindahan $pengajuan
+    ): JsonResponse {
+        Gate::authorize('manage', $pengajuan);
+
+        try {
+            $rejected = $this->service->reject(
+                $pengajuan,
+                $request->user(),
+                $request->validated('catatan'),
+            );
+
+            return response()->json([
+                'message' => 'Pengajuan pemindahan berhasil ditolak.',
+                'data' => new PengajuanPemindahanResource($rejected),
+            ]);
+        } catch (LogicException $exception) {
+            return response()->json([
+                'message' => $exception->getMessage(),
+            ], 422);
+        }
     }
 
     public function store(
