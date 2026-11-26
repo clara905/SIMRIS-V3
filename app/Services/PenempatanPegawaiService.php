@@ -660,6 +660,12 @@ class PenempatanPegawaiService
         $activeScope = $this->roleScopeService->getActiveScope($user);
 
         if (! $activeScope) {
+            if ($roleBaruCode !== null) {
+                throw new LogicException(
+                    'User wajib memiliki role aktif untuk menjadwalkan role scope transfer.'
+                );
+            }
+
             return null;
         }
 
