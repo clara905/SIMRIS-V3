@@ -26,7 +26,7 @@ class PenempatanPegawaiController extends Controller
         TransferPegawaiRequest $request,
         Pegawai $pegawai
     ) {
-        Gate::authorize('update', $pegawai);
+        Gate::authorize('transfer', $pegawai);
 
         $validated = $request->validated();
 
@@ -91,7 +91,7 @@ class PenempatanPegawaiController extends Controller
 
     public function cancelTransfer(Pegawai $pegawai)
     {
-        Gate::authorize('update', $pegawai);
+        Gate::authorize('transfer', $pegawai);
 
         try {
             $this->penempatanService->cancelScheduledTransfer($pegawai);

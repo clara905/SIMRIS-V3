@@ -88,10 +88,10 @@ class PengajuanAkunApiTest extends TestCase
 
     public function test_submission_list_includes_employee_and_active_placement(): void
     {
-        $actor = $this->createUser();
-        $this->createScope($actor, 'SUPER_ADMIN', null);
-
         $satker = $this->createUnit('SATKER');
+        $actor = $this->createUser();
+        $this->createScope($actor, 'ADMIN_SATKER', $satker->id);
+
         $submission = $this->createPendingSubmission($satker);
         $pegawai = $submission->user->pegawai;
 
@@ -168,11 +168,11 @@ class PengajuanAkunApiTest extends TestCase
 
     public function test_super_admin_can_approve_submission_and_assign_role(): void
     {
-        $actor = $this->createUser();
-        $this->createScope($actor, 'SUPER_ADMIN', null);
-
         $satker = $this->createUnit('SATKER');
         $bidang = $this->createUnit('BIDANG', $satker->id);
+
+        $actor = $this->createUser();
+        $this->createScope($actor, 'ADMIN_SATKER', $satker->id);
 
         $submission = $this->createPendingSubmission($bidang);
 
@@ -303,10 +303,11 @@ class PengajuanAkunApiTest extends TestCase
 
     public function test_super_admin_can_approve_staff_with_placement_unit_scope(): void
     {
-        $actor = $this->createUser();
-        $this->createScope($actor, 'SUPER_ADMIN', null);
-
         $satker = $this->createUnit('SATKER');
+
+        $actor = $this->createUser();
+        $this->createScope($actor, 'ADMIN_SATKER', $satker->id);
+
         $submission = $this->createPendingSubmission($satker);
 
         Sanctum::actingAs($actor);
@@ -456,10 +457,10 @@ class PengajuanAkunApiTest extends TestCase
 
     public function test_approval_is_rolled_back_when_final_audit_fails(): void
     {
-        $actor = $this->createUser();
-        $this->createScope($actor, 'SUPER_ADMIN', null);
-
         $satker = $this->createUnit('SATKER');
+        $actor = $this->createUser();
+        $this->createScope($actor, 'ADMIN_SATKER', $satker->id);
+
         $submission = $this->createPendingSubmission($satker);
 
         Sanctum::actingAs($actor);

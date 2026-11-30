@@ -2,7 +2,10 @@
 
 namespace Tests\Feature;
 
+use App\Models\Pegawai;
+use App\Models\PenempatanPegawai;
 use App\Models\Role;
+use App\Models\UnitOrganisasi;
 use App\Models\User;
 use App\Models\UserRoleScope;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -80,9 +83,10 @@ class UserAdministrationApiTest extends TestCase
     {
         $admin = $this->createUser();
         $target = $this->createUser();
+        $satker = $this->createUnit('SATKER');
 
         $this->createScope($admin, 'SUPER_ADMIN', null);
-        $this->createScope($target, 'SUPER_ADMIN', null);
+        $this->createScope($target, 'ADMIN_SATKER', $satker->id);
 
         $targetToken = $target->createToken('target-device')->plainTextToken;
 
@@ -133,10 +137,9 @@ class UserAdministrationApiTest extends TestCase
 
     public function test_staff_cannot_deactivate_account_through_api(): void
     {
-        $admin = $this->createUser();
+        $admin = $this->createStaffUser();
         $target = $this->createUser();
 
-        $this->createScope($admin, 'STAFF', null);
         $this->createScope($target, 'SUPER_ADMIN', null);
 
         Sanctum::actingAs($admin);
@@ -176,13 +179,14 @@ class UserAdministrationApiTest extends TestCase
     public function test_super_admin_can_reactivate_account_through_api(): void
     {
         $admin = $this->createUser();
+        $satker = $this->createUnit('SATKER');
 
         $target = $this->createUser([
             'aktif' => false,
         ]);
 
         $this->createScope($admin, 'SUPER_ADMIN', null);
-        $this->createScope($target, 'SUPER_ADMIN', null);
+        $this->createScope($target, 'ADMIN_SATKER', $satker->id);
 
         Sanctum::actingAs($admin);
 
@@ -220,12 +224,11 @@ class UserAdministrationApiTest extends TestCase
 
     public function test_staff_cannot_reactivate_account_through_api(): void
     {
-        $admin = $this->createUser();
+        $admin = $this->createStaffUser();
         $target = $this->createUser([
             'aktif' => false,
         ]);
 
-        $this->createScope($admin, 'STAFF', null);
         $this->createScope($target, 'SUPER_ADMIN', null);
 
         Sanctum::actingAs($admin);
@@ -272,13 +275,14 @@ class UserAdministrationApiTest extends TestCase
     public function test_reactivate_rejects_catatan_longer_than_2000_characters(): void
     {
         $admin = $this->createUser();
+        $satker = $this->createUnit('SATKER');
 
         $target = $this->createUser([
             'aktif' => false,
         ]);
 
         $this->createScope($admin, 'SUPER_ADMIN', null);
-        $this->createScope($target, 'SUPER_ADMIN', null);
+        $this->createScope($target, 'ADMIN_SATKER', $satker->id);
 
         Sanctum::actingAs($admin);
 
@@ -305,13 +309,14 @@ class UserAdministrationApiTest extends TestCase
     public function test_api_returns_422_when_target_is_already_inactive(): void
     {
         $admin = $this->createUser();
+        $satker = $this->createUnit('SATKER');
 
         $target = $this->createUser([
             'aktif' => false,
         ]);
 
         $this->createScope($admin, 'SUPER_ADMIN', null);
-        $this->createScope($target, 'SUPER_ADMIN', null);
+        $this->createScope($target, 'ADMIN_SATKER', $satker->id);
 
         Sanctum::actingAs($admin);
 
@@ -332,10 +337,11 @@ class UserAdministrationApiTest extends TestCase
     public function test_api_returns_422_when_target_is_already_active(): void
     {
         $admin = $this->createUser();
+        $satker = $this->createUnit('SATKER');
         $target = $this->createUser();
 
         $this->createScope($admin, 'SUPER_ADMIN', null);
-        $this->createScope($target, 'SUPER_ADMIN', null);
+        $this->createScope($target, 'ADMIN_SATKER', $satker->id);
 
         Sanctum::actingAs($admin);
 
@@ -359,6 +365,17 @@ class UserAdministrationApiTest extends TestCase
     |--------------------------------------------------------------------------
     */
 
+    private function createUnit(string $jenis = 'SATKER'): UnitOrganisasi
+    {
+        return UnitOrganisasi::create([
+            'parent_id' => null,
+            'kode' => fake()->unique()->bothify('UNIT-####'),
+            'nama' => 'Unit Pengujian',
+            'jenis' => $jenis,
+            'aktif' => true,
+        ]);
+    }
+
     private function createUser(array $attributes = []): User
     {
         return User::create(array_merge([
@@ -368,6 +385,37 @@ class UserAdministrationApiTest extends TestCase
             'firebase_uid' => fake()->unique()->uuid(),
             'aktif' => true,
         ], $attributes));
+    }
+
+    private function createStaffUser(): User
+    {
+        $unit = UnitOrganisasi::create([
+            'parent_id' => null,
+            'kode' => fake()->unique()->bothify('UNIT-####'),
+            'nama' => 'Unit Staff Pengujian',
+            'jenis' => 'SUBBIDANG',
+            'aktif' => true,
+        ]);
+        $pegawai = Pegawai::create([
+            'nip' => fake()->unique()->numerify('##################'),
+            'nama' => fake()->name(),
+            'email_kontak' => fake()->safeEmail(),
+            'jenis_kepegawaian' => 'PNS',
+            'aktif' => true,
+        ]);
+        $user = $this->createUser([
+            'pegawai_id' => $pegawai->id,
+        ]);
+
+        PenempatanPegawai::create([
+            'pegawai_id' => $pegawai->id,
+            'unit_id' => $unit->id,
+            'mulai' => today()->subDay(),
+            'selesai' => null,
+        ]);
+        $this->createScope($user, 'STAFF', $unit->id);
+
+        return $user;
     }
 
     private function createScope(

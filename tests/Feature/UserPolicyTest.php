@@ -115,7 +115,7 @@ class UserPolicyTest extends TestCase
         $subbidang = $this->createUnit('SUBBIDANG');
 
         $this->createScope($admin, 'KASUB', $subbidang->id);
-        $this->createScope($target, 'STAFF', null);
+        $this->createScope($target, 'STAFF', $subbidang->id);
         $this->createPlacement($pegawai, $subbidang);
 
         $this->assertTrue(
@@ -157,7 +157,7 @@ class UserPolicyTest extends TestCase
         $user->update(['pegawai_id' => $pegawai->id]);
 
         $this->createPlacement($pegawai, $unit);
-        $this->createScope($user, 'STAFF', null);
+        $this->createScope($user, 'STAFF', $unit->id);
 
         $this->assertFalse(
             Gate::forUser($user)->allows('viewAny', User::class)
@@ -222,7 +222,7 @@ class UserPolicyTest extends TestCase
     |--------------------------------------------------------------------------
     */
 
-    public function test_super_admin_can_deactivate_user(): void
+    public function test_super_admin_cannot_deactivate_super_admin(): void
     {
         $admin = $this->createUser();
         $target = $this->createUser();
@@ -230,7 +230,35 @@ class UserPolicyTest extends TestCase
         $this->createScope($admin, 'SUPER_ADMIN', null);
         $this->createScope($target, 'SUPER_ADMIN', null);
 
+        $this->assertFalse(
+            Gate::forUser($admin)->allows('deactivate', $target)
+        );
+    }
+
+    public function test_super_admin_can_deactivate_admin_satker(): void
+    {
+        $admin = $this->createUser();
+        $target = $this->createUser();
+        $satker = $this->createUnit('SATKER');
+
+        $this->createScope($admin, 'SUPER_ADMIN', null);
+        $this->createScope($target, 'ADMIN_SATKER', $satker->id);
+
         $this->assertTrue(
+            Gate::forUser($admin)->allows('deactivate', $target)
+        );
+    }
+
+    public function test_super_admin_cannot_deactivate_operational_user(): void
+    {
+        $admin = $this->createUser();
+        $target = $this->createUser();
+        $satker = $this->createUnit('SATKER');
+
+        $this->createScope($admin, 'SUPER_ADMIN', null);
+        $this->createScope($target, 'KASATKER', $satker->id);
+
+        $this->assertFalse(
             Gate::forUser($admin)->allows('deactivate', $target)
         );
     }
@@ -251,7 +279,7 @@ class UserPolicyTest extends TestCase
         );
     }
 
-    public function test_kasatker_can_deactivate_user_inside_scope(): void
+    public function test_kasatker_cannot_deactivate_user_inside_scope(): void
     {
         $admin = $this->createUser();
         $target = $this->createUser();
@@ -262,12 +290,12 @@ class UserPolicyTest extends TestCase
         $this->createScope($admin, 'KASATKER', $satker->id);
         $this->createScope($target, 'KABID', $bidang->id);
 
-        $this->assertTrue(
+        $this->assertFalse(
             Gate::forUser($admin)->allows('deactivate', $target)
         );
     }
 
-    public function test_kabid_can_deactivate_user_inside_scope(): void
+    public function test_kabid_cannot_deactivate_user_inside_scope(): void
     {
         $admin = $this->createUser();
         $target = $this->createUser();
@@ -278,12 +306,12 @@ class UserPolicyTest extends TestCase
         $this->createScope($admin, 'KABID', $bidang->id);
         $this->createScope($target, 'KASUB', $subbidang->id);
 
-        $this->assertTrue(
+        $this->assertFalse(
             Gate::forUser($admin)->allows('deactivate', $target)
         );
     }
 
-    public function test_kasub_can_deactivate_staff_in_its_placement_unit(): void
+    public function test_kasub_cannot_deactivate_staff_in_its_placement_unit(): void
     {
         $admin = $this->createUser();
         $pegawai = $this->createPegawai();
@@ -292,10 +320,10 @@ class UserPolicyTest extends TestCase
         $subbidang = $this->createUnit('SUBBIDANG');
 
         $this->createScope($admin, 'KASUB', $subbidang->id);
-        $this->createScope($target, 'STAFF', null);
+        $this->createScope($target, 'STAFF', $subbidang->id);
         $this->createPlacement($pegawai, $subbidang);
 
-        $this->assertTrue(
+        $this->assertFalse(
             Gate::forUser($admin)->allows('deactivate', $target)
         );
     }
@@ -303,7 +331,8 @@ class UserPolicyTest extends TestCase
     public function test_staff_cannot_deactivate_another_user(): void
     {
         $admin = $this->createUser();
-        $target = $this->createUser();
+        $targetPegawai = $this->createPegawai();
+        $target = $this->createUser($targetPegawai);
 
         $pegawai = $this->createPegawai();
         $unit = $this->createUnit('SUBBIDANG');
@@ -311,8 +340,9 @@ class UserPolicyTest extends TestCase
         $admin->update(['pegawai_id' => $pegawai->id]);
 
         $this->createPlacement($pegawai, $unit);
-        $this->createScope($admin, 'STAFF', null);
-        $this->createScope($target, 'STAFF', null);
+        $this->createPlacement($targetPegawai, $unit);
+        $this->createScope($admin, 'STAFF', $unit->id);
+        $this->createScope($target, 'STAFF', $unit->id);
 
         $this->assertFalse(
             Gate::forUser($admin)->allows('deactivate', $target)
@@ -401,10 +431,11 @@ class UserPolicyTest extends TestCase
 
         $this->createScope($admin, 'ADMIN_SATKER', $satker->id);
 
+        $futureUnit = $this->createUnit('SUBBIDANG');
         $futureScope = $this->createScope(
             $target,
             'STAFF',
-            null
+            $futureUnit->id
         );
 
         $futureScope->update([
@@ -422,7 +453,7 @@ class UserPolicyTest extends TestCase
     |--------------------------------------------------------------------------
     */
 
-    public function test_super_admin_can_reactivate_user(): void
+    public function test_super_admin_cannot_reactivate_super_admin(): void
     {
         $admin = $this->createUser();
         $target = $this->createUser();
@@ -430,7 +461,35 @@ class UserPolicyTest extends TestCase
         $this->createScope($admin, 'SUPER_ADMIN', null);
         $this->createScope($target, 'SUPER_ADMIN', null);
 
+        $this->assertFalse(
+            Gate::forUser($admin)->allows('reactivate', $target)
+        );
+    }
+
+    public function test_super_admin_can_reactivate_admin_satker(): void
+    {
+        $admin = $this->createUser();
+        $target = $this->createUser();
+        $satker = $this->createUnit('SATKER');
+
+        $this->createScope($admin, 'SUPER_ADMIN', null);
+        $this->createScope($target, 'ADMIN_SATKER', $satker->id);
+
         $this->assertTrue(
+            Gate::forUser($admin)->allows('reactivate', $target)
+        );
+    }
+
+    public function test_super_admin_cannot_reactivate_operational_user(): void
+    {
+        $admin = $this->createUser();
+        $target = $this->createUser();
+        $satker = $this->createUnit('SATKER');
+
+        $this->createScope($admin, 'SUPER_ADMIN', null);
+        $this->createScope($target, 'KASATKER', $satker->id);
+
+        $this->assertFalse(
             Gate::forUser($admin)->allows('reactivate', $target)
         );
     }
@@ -454,7 +513,8 @@ class UserPolicyTest extends TestCase
     public function test_staff_cannot_reactivate_another_user(): void
     {
         $admin = $this->createUser();
-        $target = $this->createUser();
+        $targetPegawai = $this->createPegawai();
+        $target = $this->createUser($targetPegawai);
 
         $pegawai = $this->createPegawai();
         $unit = $this->createUnit('SUBBIDANG');
@@ -462,8 +522,9 @@ class UserPolicyTest extends TestCase
         $admin->update(['pegawai_id' => $pegawai->id]);
 
         $this->createPlacement($pegawai, $unit);
-        $this->createScope($admin, 'STAFF', null);
-        $this->createScope($target, 'STAFF', null);
+        $this->createPlacement($targetPegawai, $unit);
+        $this->createScope($admin, 'STAFF', $unit->id);
+        $this->createScope($target, 'STAFF', $unit->id);
 
         $this->assertFalse(
             Gate::forUser($admin)->allows('reactivate', $target)

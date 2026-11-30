@@ -50,8 +50,9 @@ class UserRoleScopePolicy
             $isSuperAdmin = $this->roleScopeService
                 ->hasGlobalAccess($actor);
 
+            // SUPER_ADMIN HANYA boleh menunjuk ADMIN_SATKER
             if ($actorRole === 'SUPER_ADMIN' && $isSuperAdmin) {
-                return true;
+                return $roleCode === 'ADMIN_SATKER' && $unitId !== null;
             }
 
             if ($actorRole !== 'ADMIN_SATKER' || $isSuperAdmin) {

@@ -45,11 +45,11 @@ class PenempatanPegawaiApiTest extends TestCase
 
     public function test_super_admin_can_transfer_pegawai(): void
     {
-        $user = $this->createUser();
-        $this->assignRole($user, 'SUPER_ADMIN');
-
         $oldUnit = $this->createUnit('SATKER');
-        $newUnit = $this->createUnit('SATKER');
+        $newUnit = $this->createUnit('BIDANG', $oldUnit->id);
+
+        $user = $this->createUser();
+        $this->assignRole($user, 'ADMIN_SATKER', $oldUnit->id);
 
         $pegawai = $this->createPegawai();
         $oldPlacement = $this->createPlacement(
@@ -96,14 +96,15 @@ class PenempatanPegawaiApiTest extends TestCase
     {
         $this->travelTo('2026-11-18 10:00:00');
 
+        $oldUnit = $this->createUnit('SATKER');
+        $newUnit = $this->createUnit('BIDANG', $oldUnit->id);
+
         $admin = $this->createUser();
-        $this->assignRole($admin, 'SUPER_ADMIN');
+        $this->assignRole($admin, 'ADMIN_SATKER', $oldUnit->id);
 
         $pegawai = $this->createPegawai();
         $target = $this->createUser();
         $target->update(['pegawai_id' => $pegawai->id]);
-        $oldUnit = $this->createUnit('SATKER');
-        $newUnit = $this->createUnit('SATKER');
         $staffRole = Role::create([
             'kode' => 'STAFF',
             'nama' => 'STAFF',
@@ -263,11 +264,11 @@ class PenempatanPegawaiApiTest extends TestCase
 
     public function test_transfer_rejects_invalid_effective_date(): void
     {
-        $user = $this->createUser();
-        $this->assignRole($user, 'SUPER_ADMIN');
-
         $oldUnit = $this->createUnit('SATKER');
-        $newUnit = $this->createUnit('SATKER');
+        $newUnit = $this->createUnit('BIDANG', $oldUnit->id);
+
+        $user = $this->createUser();
+        $this->assignRole($user, 'ADMIN_SATKER', $oldUnit->id);
 
         $pegawai = $this->createPegawai();
 
@@ -361,10 +362,12 @@ class PenempatanPegawaiApiTest extends TestCase
 
     public function test_transfer_rejects_missing_required_fields(): void
     {
-        $user = $this->createUser();
-        $this->assignRole($user, 'SUPER_ADMIN');
-
+        $unit = $this->createUnit('SATKER');
         $pegawai = $this->createPegawai();
+        $this->createPlacement($pegawai, $unit, today()->subMonth()->toDateString());
+
+        $user = $this->createUser();
+        $this->assignRole($user, 'ADMIN_SATKER', $unit->id);
 
         $this->actingAs($user)
             ->patchJson("/api/v1/pegawai/{$pegawai->id}/transfer", [])

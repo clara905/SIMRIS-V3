@@ -55,11 +55,13 @@ class PengajuanAkunPolicy
                 $actorRole === 'SUPER_ADMIN'
                 && $isSuperAdmin
             ) {
-                return $this->validRoleUnit(
-                    $pengajuan,
-                    $roleCode,
-                    $unitId
-                );
+                // SUPER_ADMIN HANYA boleh menyetujui pengajuan akun ADMIN_SATKER
+                return $roleCode === 'ADMIN_SATKER'
+                    && $this->validRoleUnit(
+                        $pengajuan,
+                        $roleCode,
+                        $unitId
+                    );
             }
 
             if ($actorRole !== 'ADMIN_SATKER' || $isSuperAdmin) {
@@ -112,7 +114,47 @@ class PengajuanAkunPolicy
         User $actor,
         PengajuanAkun $pengajuan
     ): bool {
-        return $this->view($actor, $pengajuan);
+        if (! $this->view($actor, $pengajuan)) {
+            return false;
+        }
+
+        try {
+            $actorRole = $this->roleScopeService->getActiveRoleCode($actor);
+
+            // SUPER_ADMIN tidak boleh memproses reject pada Satker yang sudah memiliki ADMIN_SATKER aktif
+            if ($actorRole === 'SUPER_ADMIN') {
+                $placement = $this->activePlacement($pengajuan);
+                if ($placement) {
+                    $satker = $placement->unit?->jenis === 'SATKER' ? $placement->unit : $this->findParentSatker($placement->unit);
+                    if ($satker) {
+                        $hasActiveAdminSatker = \App\Models\UserRoleScope::query()
+                            ->whereHas('role', fn ($q) => $q->where('kode', 'ADMIN_SATKER'))
+                            ->where('unit_id', $satker->id)
+                            ->where('mulai', '<=', now())
+                            ->where(fn ($q) => $q->whereNull('selesai')->orWhere('selesai', '>', now()))
+                            ->whereHas('user', fn ($q) => $q->where('aktif', true))
+                            ->exists();
+
+                        if ($hasActiveAdminSatker) {
+                            return false;
+                        }
+                    }
+                }
+            }
+
+            return true;
+        } catch (LogicException) {
+            return false;
+        }
+    }
+
+    private function findParentSatker(?\App\Models\UnitOrganisasi $unit): ?\App\Models\UnitOrganisasi
+    {
+        $current = $unit;
+        while ($current && $current->jenis !== 'SATKER') {
+            $current = $current->parent;
+        }
+        return $current;
     }
 
     private function canReview(User $actor): bool

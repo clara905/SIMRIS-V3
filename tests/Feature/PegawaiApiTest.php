@@ -193,7 +193,7 @@ class PegawaiApiTest extends TestCase
             ]);
     }
 
-    public function test_super_admin_can_update_pegawai(): void
+    public function test_super_admin_cannot_update_pegawai(): void
     {
         $user = $this->createUser();
         $this->assignRole($user, 'SUPER_ADMIN');
@@ -207,22 +207,10 @@ class PegawaiApiTest extends TestCase
                 'email_kontak' => 'baru@example.com',
                 'jenis_kepegawaian' => 'PPPK',
             ])
-            ->assertOk()
-            ->assertJsonPath('data.nama', 'Nama Diperbarui');
-
-        $this->assertDatabaseHas('pegawai', [
-            'id' => $pegawai->id,
-            'nama' => 'Nama Diperbarui',
-            'jenis_kepegawaian' => 'PPPK',
-        ]);
-
-        $this->assertDatabaseHas('log_audit', [
-            'aksi' => 'UPDATE_PEGAWAI',
-            'entitas_id' => $pegawai->id,
-        ]);
+            ->assertForbidden();
     }
 
-    public function test_super_admin_can_deactivate_pegawai(): void
+    public function test_super_admin_cannot_deactivate_pegawai(): void
     {
         $user = $this->createUser();
         $this->assignRole($user, 'SUPER_ADMIN');
@@ -244,22 +232,7 @@ class PegawaiApiTest extends TestCase
                     'catatan' => 'Data dummy dinonaktifkan.',
                 ]
             )
-            ->assertOk();
-
-        $this->assertDatabaseHas('pegawai', [
-            'id' => $pegawai->id,
-            'aktif' => false,
-        ]);
-
-        $this->assertDatabaseHas('penempatan_pegawai', [
-            'pegawai_id' => $pegawai->id,
-            'selesai' => today()->startOfDay()->toDateTimeString(),
-        ]);
-
-        $this->assertDatabaseHas('log_audit', [
-            'aksi' => 'DEACTIVATE_PEGAWAI',
-            'entitas_id' => $pegawai->id,
-        ]);
+            ->assertForbidden();
     }
 
     private function createUser(): User

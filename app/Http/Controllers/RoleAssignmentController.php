@@ -36,11 +36,15 @@ class RoleAssignmentController extends Controller
 
         $query = Role::query();
 
-        if ($actorRole === 'ADMIN_SATKER') {
+        if ($actorRole === 'SUPER_ADMIN') {
+            $query->where('kode', 'ADMIN_SATKER');
+        } elseif ($actorRole === 'ADMIN_SATKER') {
             $query->whereNotIn('kode', [
                 'SUPER_ADMIN',
                 'ADMIN_SATKER',
             ]);
+        } else {
+            $query->whereRaw('1 = 0');
         }
 
         return RoleResource::collection(

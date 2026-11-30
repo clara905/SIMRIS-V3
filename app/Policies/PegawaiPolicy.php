@@ -3,6 +3,7 @@
 namespace App\Policies;
 
 use App\Models\Pegawai;
+use App\Models\UnitOrganisasi;
 use App\Models\User;
 use App\Services\RoleScopeService;
 use App\Services\UnitAccessService;
@@ -61,7 +62,22 @@ class PegawaiPolicy
 
     public function create(User $user): bool
     {
-        return $this->canManagePegawai($user);
+        try {
+            $roleCode = $this->roleScopeService->getActiveRoleCode($user);
+
+            if ($roleCode === 'ADMIN_SATKER') {
+                $accessibleUnitIds = $this->unitAccessService->getAccessibleUnitIds($user);
+                return $accessibleUnitIds !== null && $accessibleUnitIds !== [];
+            }
+
+            if ($roleCode === 'SUPER_ADMIN') {
+                return true;
+            }
+
+            return false;
+        } catch (LogicException) {
+            return false;
+        }
     }
 
     public function update(User $user, Pegawai $pegawai): bool
@@ -70,10 +86,24 @@ class PegawaiPolicy
             && $this->view($user, $pegawai);
     }
 
+    public function transfer(User $user, Pegawai $pegawai): bool
+    {
+        try {
+            return $this->roleScopeService->getActiveRoleCode($user) === 'ADMIN_SATKER'
+                && $this->view($user, $pegawai);
+        } catch (LogicException) {
+            return false;
+        }
+    }
+
     public function deactivate(User $user, Pegawai $pegawai): bool
     {
-        return $this->canManagePegawai($user)
-            && $this->view($user, $pegawai);
+        try {
+            return $this->roleScopeService->getActiveRoleCode($user) === 'ADMIN_SATKER'
+                && $this->view($user, $pegawai);
+        } catch (LogicException) {
+            return false;
+        }
     }
 
     private function canManagePegawai(User $user): bool
@@ -82,19 +112,12 @@ class PegawaiPolicy
             $roleCode = $this->roleScopeService
                 ->getActiveRoleCode($user);
 
-            if (! in_array($roleCode, [
-                'SUPER_ADMIN',
-                'ADMIN_SATKER',
-            ], true)) {
+            if ($roleCode !== 'ADMIN_SATKER') {
                 return false;
             }
 
             $accessibleUnitIds = $this->unitAccessService
                 ->getAccessibleUnitIds($user);
-
-            if ($roleCode === 'SUPER_ADMIN') {
-                return $accessibleUnitIds === null;
-            }
 
             return $accessibleUnitIds !== null
                 && $accessibleUnitIds !== [];

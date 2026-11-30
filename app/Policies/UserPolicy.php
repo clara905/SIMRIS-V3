@@ -13,9 +13,6 @@ class UserPolicy
     private const STATUS_MANAGEMENT_ROLES = [
         'SUPER_ADMIN',
         'ADMIN_SATKER',
-        'KASATKER',
-        'KABID',
-        'KASUB',
     ];
 
     private const ALLOWED_TARGET_ROLES = [
@@ -132,13 +129,7 @@ class UserPolicy
                 return false;
             }
 
-            /*
-             * Target harus mempunyai tepat satu role
-             * yang belum berakhir.
-             *
-             * Role masa depan juga dihitung agar kondisi
-             * konsisten dengan UserAdministrationService.
-             */
+            // Target harus mempunyai tepat satu role yang belum berakhir.
             $scopes = $target->roleScopes()
                 ->with('role')
                 ->whereNull('selesai')
@@ -157,21 +148,26 @@ class UserPolicy
 
             $targetRole = $scope->role?->kode;
 
-            if (! in_array(
-                $targetRole,
-                self::ALLOWED_TARGET_ROLES,
-                true
-            )) {
+            // Target SUPER_ADMIN tidak boleh dinonaktifkan/diaktifkan oleh siapa pun.
+            if ($targetRole === 'SUPER_ADMIN') {
                 return false;
             }
 
-            /*
-             * Pemeriksaan view memastikan:
-             * - Target berada dalam cakupan unit aktor.
-             * - Admin unit tidak dapat mengelola SUPER_ADMIN.
-             * - Penempatan STAFF masih berlaku.
-             */
-            return $this->view($user, $target);
+            // SUPER_ADMIN HANYA boleh mengelola status ADMIN_SATKER
+            if ($actorRole === 'SUPER_ADMIN') {
+                return $targetRole === 'ADMIN_SATKER';
+            }
+
+            // ADMIN_SATKER hanya boleh mengelola role operasional (tidak boleh sesama ADMIN_SATKER atau SUPER_ADMIN)
+            if ($actorRole === 'ADMIN_SATKER') {
+                if (in_array($targetRole, ['SUPER_ADMIN', 'ADMIN_SATKER'], true)) {
+                    return false;
+                }
+
+                return $this->view($user, $target);
+            }
+
+            return false;
         } catch (LogicException) {
             return false;
         }

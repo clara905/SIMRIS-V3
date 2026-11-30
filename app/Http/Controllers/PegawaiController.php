@@ -2,11 +2,13 @@
 
 namespace App\Http\Controllers;
 
+use App\Exceptions\ActivePicConflictException;
 use App\Http\Requests\DeactivatePegawaiRequest;
 use App\Http\Requests\StorePegawaiRequest;
 use App\Http\Requests\UpdatePegawaiRequest;
 use App\Http\Resources\PegawaiResource;
 use App\Models\Pegawai;
+use App\Models\RencanaPenanganan;
 use App\Models\UnitOrganisasi;
 use App\Services\AuditService;
 use App\Services\PenempatanPegawaiService;
@@ -220,6 +222,22 @@ class PegawaiController extends Controller
                     );
                 }
 
+                $activePlans = RencanaPenanganan::query()
+                    ->where('pic_id', $lockedPegawai->id)
+                    ->where('status', 'SEDANG_DILAKSANAKAN')
+                    ->get(['id', 'kode', 'asesmen_id']);
+
+                if ($activePlans->isNotEmpty()) {
+                    throw new ActivePicConflictException(
+                        'Pegawai tidak dapat dinonaktifkan karena masih menjadi PIC pada rencana penanganan aktif.',
+                        $activePlans->map(fn ($plan) => [
+                            'id' => (int) $plan->id,
+                            'kode' => $plan->kode,
+                            'asesmen_id' => (int) $plan->asesmen_id,
+                        ])
+                    );
+                }
+
                 $oldSnapshot = $this->snapshot($lockedPegawai);
 
                 $this->penempatanService->close(
@@ -269,8 +287,32 @@ class PegawaiController extends Controller
             ]);
         }
 
+        $user = $request->user();
+        $roleCode = app(\App\Services\RoleScopeService::class)->getActiveRoleCode($user);
+
+        if ($roleCode === 'SUPER_ADMIN') {
+            // Temukan root Satker dari unit
+            $satker = $unit->jenis === 'SATKER' ? $unit : $this->findParentSatker($unit);
+
+            if ($satker) {
+                $hasActiveAdminSatker = \App\Models\UserRoleScope::query()
+                    ->whereHas('role', fn ($q) => $q->where('kode', 'ADMIN_SATKER'))
+                    ->where('unit_id', $satker->id)
+                    ->where('mulai', '<=', now())
+                    ->where(fn ($q) => $q->whereNull('selesai')->orWhere('selesai', '>', now()))
+                    ->whereHas('user', fn ($q) => $q->where('aktif', true))
+                    ->exists();
+
+                if ($hasActiveAdminSatker) {
+                    abort(403, 'SUPER_ADMIN tidak dapat mengelola pegawai pada Satker yang sudah memiliki ADMIN_SATKER aktif.');
+                }
+            }
+
+            return;
+        }
+
         $accessibleUnitIds = $this->unitAccessService
-            ->getAccessibleUnitIds($request->user());
+            ->getAccessibleUnitIds($user);
 
         if (
             $accessibleUnitIds !== null
@@ -280,6 +322,15 @@ class PegawaiController extends Controller
                 'unit_id' => 'Unit berada di luar cakupan kewenangan.',
             ]);
         }
+    }
+
+    private function findParentSatker(UnitOrganisasi $unit): ?UnitOrganisasi
+    {
+        $current = $unit;
+        while ($current && $current->jenis !== 'SATKER') {
+            $current = $current->parent;
+        }
+        return $current;
     }
 
     private function activePlacementRelations(

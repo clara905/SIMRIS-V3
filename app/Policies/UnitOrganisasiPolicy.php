@@ -59,4 +59,34 @@ class UnitOrganisasiPolicy
             return false;
         }
     }
+
+    public function create(User $user): bool
+    {
+        return $this->isSuperAdmin($user);
+    }
+
+    public function update(User $user, UnitOrganisasi $unit): bool
+    {
+        return $this->isSuperAdmin($user);
+    }
+
+    public function deactivate(User $user, UnitOrganisasi $unit): bool
+    {
+        return $this->isSuperAdmin($user);
+    }
+
+    public function reactivate(User $user, UnitOrganisasi $unit): bool
+    {
+        return $this->isSuperAdmin($user);
+    }
+
+    private function isSuperAdmin(User $user): bool
+    {
+        try {
+            return $this->unitAccessService
+                ->getAccessibleUnitIds($user) === null;
+        } catch (LogicException) {
+            return false;
+        }
+    }
 }

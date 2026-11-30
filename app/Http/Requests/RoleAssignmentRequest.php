@@ -21,6 +21,7 @@ class RoleAssignmentRequest extends FormRequest
                 Rule::exists('roles', 'kode'),
             ],
             'unit_id' => [
+                Rule::requiredIf(fn () => $this->input('role_code') !== 'STAFF'),
                 'nullable',
                 'integer',
                 Rule::exists('unit_organisasi', 'id'),
@@ -33,6 +34,7 @@ class RoleAssignmentRequest extends FormRequest
         return [
             'role_code.required' => 'Role wajib dipilih.',
             'role_code.exists' => 'Role tidak ditemukan.',
+            'unit_id.required' => 'Unit organisasi wajib dipilih.',
             'unit_id.integer' => 'Unit organisasi harus berupa ID angka.',
             'unit_id.exists' => 'Unit organisasi tidak ditemukan.',
         ];

@@ -72,7 +72,8 @@ class RoleAssignmentApiTest extends TestCase
 
         $response
             ->assertOk()
-            ->assertJsonCount(6, 'data');
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.kode', 'ADMIN_SATKER');
     }
 
     public function test_admin_satker_cannot_choose_super_admin_or_admin_satker(): void
@@ -110,19 +111,19 @@ class RoleAssignmentApiTest extends TestCase
         $response = $this->putJson(
             "/api/v1/administrasi/pengguna/{$target->id}/role",
             [
-                'role_code' => 'KASATKER',
+                'role_code' => 'ADMIN_SATKER',
                 'unit_id' => $satker->id,
             ]
         );
 
         $response
             ->assertOk()
-            ->assertJsonPath('data.role.kode', 'KASATKER')
+            ->assertJsonPath('data.role.kode', 'ADMIN_SATKER')
             ->assertJsonPath('data.unit.id', $satker->id);
 
         $this->assertDatabaseHas('user_role_scope', [
             'user_id' => $target->id,
-            'role_id' => Role::where('kode', 'KASATKER')->value('id'),
+            'role_id' => Role::where('kode', 'ADMIN_SATKER')->value('id'),
             'unit_id' => $satker->id,
             'selesai' => null,
         ]);
@@ -412,7 +413,6 @@ class RoleAssignmentApiTest extends TestCase
         $superAdmin = $this->createUser();
         $satkerA = $this->createUnit('SATKER');
         $satkerB = $this->createUnit('SATKER');
-        $bidangB = $this->createUnit('BIDANG', $satkerB->id);
         $pegawai = $this->createPegawai();
         $target = $this->createUser($pegawai->id);
 
@@ -431,8 +431,8 @@ class RoleAssignmentApiTest extends TestCase
         $this->putJson(
             "/api/v1/administrasi/pengguna/{$target->id}/role",
             [
-                'role_code' => 'KABID',
-                'unit_id' => $bidangB->id,
+                'role_code' => 'ADMIN_SATKER',
+                'unit_id' => $satkerB->id,
             ]
         )->assertOk();
     }
@@ -499,7 +499,8 @@ class RoleAssignmentApiTest extends TestCase
         $target = $this->createUser();
         $satker = $this->createUnit('SATKER');
 
-        $this->createScope($actor, 'SUPER_ADMIN', null);
+        $this->createScope($actor, 'ADMIN_SATKER', $satker->id);
+        $this->createScope($target, 'STAFF', $satker->id);
 
         Sanctum::actingAs($actor);
 
