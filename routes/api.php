@@ -1,12 +1,18 @@
 <?php
 
+use App\Http\Controllers\AsesmenRisikoController;
 use App\Http\Controllers\AsetController;
 use App\Http\Controllers\AssessmentWorkflowController;
+use App\Http\Controllers\AuthController;
 use App\Http\Controllers\ControlMappingController;
+use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DecisionWorkflowController;
 use App\Http\Controllers\DokumenController;
 use App\Http\Controllers\KategoriAsetController;
 use App\Http\Controllers\KlasifikasiInformasiController;
+use App\Http\Controllers\KontrolKeamananController;
+use App\Http\Controllers\LogAuditController;
+use App\Http\Controllers\MasterRiskController;
 use App\Http\Controllers\MetodeRisikoController;
 use App\Http\Controllers\PegawaiController;
 use App\Http\Controllers\PenempatanPegawaiController;
@@ -14,44 +20,28 @@ use App\Http\Controllers\PengajuanAkunController;
 use App\Http\Controllers\PengajuanPemindahanController;
 use App\Http\Controllers\PenilaianRisikoController;
 use App\Http\Controllers\PenugasanAsetController;
+use App\Http\Controllers\PeriodePenilaianController;
 use App\Http\Controllers\ProgresPenangananController;
 use App\Http\Controllers\RencanaPenangananController;
 use App\Http\Controllers\RiskIdentificationController;
 use App\Http\Controllers\RoleAssignmentController;
+use App\Http\Controllers\SeriAsesmenController;
+use App\Http\Controllers\SopController;
 use App\Http\Controllers\SumberAsetController;
 use App\Http\Controllers\UnitOrganisasiController;
 use App\Http\Controllers\UserAdministrationController;
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/user', function (Request $request) {
-    return $request->user();
-})->middleware([
-    'auth:sanctum',
-    'simris.active',
-]);
+Route::prefix('v1')->group(function () {
+    Route::post('/auth/firebase', [AuthController::class, 'firebaseLogin']);
+    Route::post('/auth/dev-login', [AuthController::class, 'devLogin']);
 
-Route::middleware([
-    'auth:sanctum',
-    'simris.active',
-    'simris.role:SUPER_ADMIN',
-])->group(function () {
-    Route::get('/super-admin/dashboard', function () {
-        return response()->json([
-            'message' => 'Akses SUPER_ADMIN berhasil.',
-        ]);
-    });
-});
-
-Route::middleware([
-    'auth:sanctum',
-    'simris.active',
-    'simris.role:ADMIN_SATKER,KASATKER',
-])->group(function () {
-    Route::get('/administrasi/dashboard', function () {
-        return response()->json([
-            'message' => 'Akses administrasi berhasil.',
-        ]);
+    Route::middleware([
+        'auth:sanctum',
+        'simris.active',
+    ])->group(function () {
+        Route::get('/auth/me', [AuthController::class, 'me']);
+        Route::post('/auth/logout', [AuthController::class, 'logout']);
     });
 });
 
@@ -62,15 +52,52 @@ Route::prefix('v1')
     ])
     ->group(function () {
 
+        // Asesmen Antrean Review
+        Route::get(
+            '/asesmen/antrean-review',
+            [AssessmentWorkflowController::class, 'reviewQueue']
+        );
+
+        // Dashboard Ringkasan & Heatmap
+        Route::get(
+            '/dashboard/summary',
+            [DashboardController::class, 'summary']
+        );
+
+        Route::get(
+            '/dashboard/heatmap',
+            [DashboardController::class, 'heatmap']
+        );
+
         // Unit Organisasi
         Route::get(
             '/unit-organisasi',
             [UnitOrganisasiController::class, 'index']
         );
 
+        Route::post(
+            '/unit-organisasi',
+            [UnitOrganisasiController::class, 'store']
+        );
+
         Route::get(
             '/unit-organisasi/{unit}',
             [UnitOrganisasiController::class, 'show']
+        );
+
+        Route::put(
+            '/unit-organisasi/{unit}',
+            [UnitOrganisasiController::class, 'update']
+        );
+
+        Route::patch(
+            '/unit-organisasi/{unit}/nonaktifkan',
+            [UnitOrganisasiController::class, 'deactivate']
+        );
+
+        Route::patch(
+            '/unit-organisasi/{unit}/aktifkan-kembali',
+            [UnitOrganisasiController::class, 'reactivate']
         );
 
         // Data Pegawai
@@ -242,6 +269,11 @@ Route::prefix('v1')
             [RencanaPenangananController::class, 'updateCategory']
         );
 
+        Route::patch(
+            '/rencana-penanganan/{rencana}/pic',
+            [RencanaPenangananController::class, 'updatePic']
+        );
+
         Route::post(
             '/rencana-penanganan/{rencana}/progres',
             [ProgresPenangananController::class, 'store']
@@ -354,6 +386,16 @@ Route::prefix('v1')
         );
 
         // Administrasi Pengguna
+        Route::get(
+            '/administrasi/pengguna',
+            [UserAdministrationController::class, 'index']
+        );
+
+        Route::get(
+            '/administrasi/pengguna/{user}',
+            [UserAdministrationController::class, 'show']
+        );
+
         Route::patch(
             '/administrasi/pengguna/{user}/nonaktifkan',
             [UserAdministrationController::class, 'deactivate']
@@ -363,4 +405,80 @@ Route::prefix('v1')
             '/administrasi/pengguna/{user}/aktifkan-kembali',
             [UserAdministrationController::class, 'reactivate']
         );
+
+        // Log Audit
+        Route::get(
+            '/log-audit',
+            [LogAuditController::class, 'index']
+        );
+
+        Route::get(
+            '/log-audit/{logAudit}',
+            [LogAuditController::class, 'show']
+        );
+
+        Route::post(
+            '/log-audit/{logAudit}/koreksi',
+            [LogAuditController::class, 'correct']
+        );
+
+        // --- FASE 3B: Siklus Periode Penilaian, Seri Asesmen, & Asesmen Risiko ---
+        Route::get('/periode-penilaian', [PeriodePenilaianController::class, 'index']);
+        Route::post('/periode-penilaian', [PeriodePenilaianController::class, 'store']);
+        Route::get('/periode-penilaian/{periode}', [PeriodePenilaianController::class, 'show']);
+        Route::put('/periode-penilaian/{periode}', [PeriodePenilaianController::class, 'update']);
+        Route::patch('/periode-penilaian/{periode}/status', [PeriodePenilaianController::class, 'updateStatus']);
+
+        Route::get('/seri-asesmen', [SeriAsesmenController::class, 'index']);
+        Route::post('/seri-asesmen', [SeriAsesmenController::class, 'store']);
+
+        Route::get('/asesmen', [AsesmenRisikoController::class, 'index']);
+        Route::post('/asesmen', [AsesmenRisikoController::class, 'store']);
+        Route::get('/asesmen/{asesmen}', [AsesmenRisikoController::class, 'show']);
+        Route::put('/asesmen/{asesmen}', [AsesmenRisikoController::class, 'update']);
+        Route::post('/asesmen/{asesmen}/revisi', [AsesmenRisikoController::class, 'revise']);
+
+        // --- FASE 3B: Endpoint Read/List Data Transaksional ---
+        Route::get('/asesmen/{asesmen}/risiko', [RiskIdentificationController::class, 'index']);
+        Route::get('/risiko/{risiko}', [RiskIdentificationController::class, 'show']);
+        Route::get('/asesmen/{asesmen}/rencana-penanganan', [RencanaPenangananController::class, 'index']);
+        Route::get('/rencana-penanganan/{rencana}', [RencanaPenangananController::class, 'show']);
+
+        // --- FASE 3B: Master Risiko (Sumber Ancaman, Jenis Ancaman, Ancaman, Jenis Kerentanan, Kerentanan, Standar Kontrol) ---
+        Route::get('/sumber-ancaman', [MasterRiskController::class, 'sumberAncaman']);
+
+        Route::get('/jenis-ancaman', [MasterRiskController::class, 'jenisAncamanIndex']);
+        Route::post('/jenis-ancaman', [MasterRiskController::class, 'jenisAncamanStore']);
+        Route::put('/jenis-ancaman/{jenisAncaman}', [MasterRiskController::class, 'jenisAncamanUpdate']);
+
+        Route::get('/ancaman', [MasterRiskController::class, 'ancamanIndex']);
+        Route::post('/ancaman', [MasterRiskController::class, 'ancamanStore']);
+        Route::put('/ancaman/{ancaman}', [MasterRiskController::class, 'ancamanUpdate']);
+
+        Route::get('/jenis-kerentanan', [MasterRiskController::class, 'jenisKerentananIndex']);
+        Route::post('/jenis-kerentanan', [MasterRiskController::class, 'jenisKerentananStore']);
+        Route::put('/jenis-kerentanan/{jenisKerentanan}', [MasterRiskController::class, 'jenisKerentananUpdate']);
+
+        Route::get('/kerentanan', [MasterRiskController::class, 'kerentananIndex']);
+        Route::post('/kerentanan', [MasterRiskController::class, 'kerentananStore']);
+        Route::put('/kerentanan/{kerentanan}', [MasterRiskController::class, 'kerentananUpdate']);
+
+        Route::get('/standar-kontrol', [MasterRiskController::class, 'standarKontrolIndex']);
+        Route::post('/standar-kontrol', [MasterRiskController::class, 'standarKontrolStore']);
+        Route::put('/standar-kontrol/{standarKontrol}', [MasterRiskController::class, 'standarKontrolUpdate']);
+
+        // --- FASE 3B: Master Kontrol Keamanan & SOP (Unit Operasional) ---
+        Route::get('/kontrol-keamanan', [KontrolKeamananController::class, 'index']);
+        Route::post('/kontrol-keamanan', [KontrolKeamananController::class, 'store']);
+        Route::get('/kontrol-keamanan/{kontrolKeamanan}', [KontrolKeamananController::class, 'show']);
+        Route::put('/kontrol-keamanan/{kontrolKeamanan}', [KontrolKeamananController::class, 'update']);
+
+        Route::get('/sop', [SopController::class, 'index']);
+        Route::post('/sop', [SopController::class, 'store']);
+        Route::get('/sop/{sop}', [SopController::class, 'show']);
+        Route::put('/sop/{sop}', [SopController::class, 'update']);
+
+        Route::get('/sop-versi', [SopController::class, 'versiIndex']);
+        Route::post('/sop-versi', [SopController::class, 'versiStore']);
+        Route::patch('/sop-versi/{versi}/status', [SopController::class, 'versiUpdateStatus']);
     });

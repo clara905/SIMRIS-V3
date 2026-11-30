@@ -95,4 +95,9 @@ class AsesmenRisiko extends Model
     {
         return $this->hasMany(Risiko::class, 'asesmen_id');
     }
+
+    public function rencanaPenanganan(): HasMany
+    {
+        return $this->hasMany(RencanaPenanganan::class, 'asesmen_id');
+    }
 }

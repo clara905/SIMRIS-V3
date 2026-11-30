@@ -11,6 +11,7 @@ class UnitOrganisasiResource extends JsonResource
     {
         return [
             'id' => $this->id,
+            'parent_id' => $this->parent_id,
             'kode' => $this->kode,
             'nama' => $this->nama,
             'jenis' => $this->jenis,

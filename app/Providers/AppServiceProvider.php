@@ -2,15 +2,18 @@
 
 namespace App\Providers;
 
+use App\Models\AsesmenRisiko;
 use App\Models\Aset;
 use App\Models\Dokumen;
 use App\Models\KategoriAset;
 use App\Models\KlasifikasiInformasi;
 use App\Models\PengajuanPemindahan;
 use App\Models\PenugasanAset;
+use App\Models\PeriodePenilaian;
 use App\Models\Risiko;
 use App\Models\SumberAset;
 use App\Models\VersiMetodeRisiko;
+use App\Policies\AsesmenRisikoPolicy;
 use App\Policies\AsetPolicy;
 use App\Policies\DokumenPolicy;
 use App\Policies\KategoriAsetPolicy;
@@ -18,6 +21,7 @@ use App\Policies\KlasifikasiInformasiPolicy;
 use App\Policies\MetodeRisikoPolicy;
 use App\Policies\PengajuanPemindahanPolicy;
 use App\Policies\PenugasanAsetPolicy;
+use App\Policies\PeriodePenilaianPolicy;
 use App\Policies\RisikoPolicy;
 use App\Policies\SumberAsetPolicy;
 use Illuminate\Support\Facades\Gate;
@@ -27,7 +31,10 @@ class AppServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
-        //
+        $this->app->bind(
+            \App\Services\Contracts\FirebaseTokenVerifier::class,
+            \App\Services\DefaultFirebaseTokenVerifier::class
+        );
     }
 
     public function boot(): void
@@ -58,6 +65,14 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(
             PengajuanPemindahan::class,
             PengajuanPemindahanPolicy::class
+        );
+        Gate::policy(
+            PeriodePenilaian::class,
+            PeriodePenilaianPolicy::class
+        );
+        Gate::policy(
+            AsesmenRisiko::class,
+            AsesmenRisikoPolicy::class
         );
     }
 }

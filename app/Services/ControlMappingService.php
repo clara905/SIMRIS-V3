@@ -209,9 +209,23 @@ class ControlMappingService
                 's.kode as sop_kode',
                 's.judul as sop_judul',
                 'sv.nomor_versi',
+                'k.kode as kontrol_kode_urut',
             )
-            ->distinct()
-            ->orderBy('k.kode')
+            ->distinct();
+
+        $rows = DB::query()
+            ->fromSub($rows, 'soa_rows')
+            ->select(
+                'id',
+                'kode',
+                'nama',
+                'deskripsi',
+                'uraian_penerapan',
+                'sop_kode',
+                'sop_judul',
+                'nomor_versi',
+            )
+            ->orderBy('kontrol_kode_urut')
             ->get();
 
         return [

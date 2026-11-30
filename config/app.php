@@ -123,4 +123,6 @@ return [
         'store' => env('APP_MAINTENANCE_STORE', 'database'),
     ],
 
+    'enable_dev_login' => (bool) env('APP_ENABLE_DEV_LOGIN', true),
+
 ];
