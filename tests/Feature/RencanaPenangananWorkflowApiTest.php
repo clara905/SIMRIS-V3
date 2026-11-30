@@ -212,6 +212,104 @@ class RencanaPenangananWorkflowApiTest extends TestCase
         $this->assertDatabaseCount('bukti_penanganan', 0);
     }
 
+    public function test_staff_and_kasub_can_update_pic_within_same_unit(): void
+    {
+        $references = $this->createDomainReferences();
+        $assessmentId = $this->createAssessment($references);
+        $riskId = $this->createRisk($references, $assessmentId);
+        $planId = $this->createPlan(
+            $assessmentId,
+            $references['pegawai_id'],
+            [$riskId]
+        );
+
+        $newPegawaiId = $this->createPegawai('1980000000002', $references['unit_id']);
+        $this->grantStaffScope($references, $references['unit_id']);
+
+        Sanctum::actingAs($this->user($references));
+
+        // Ubah PIC
+        $response = $this->patchJson('/api/v1/rencana-penanganan/'.$planId.'/pic', [
+            'pic_id' => $newPegawaiId,
+        ]);
+
+        $response->assertOk()
+            ->assertJsonPath('message', 'PIC rencana penanganan berhasil diubah.')
+            ->assertJsonPath('data.pic_id', $newPegawaiId);
+
+        $this->assertDatabaseHas('rencana_penanganan', [
+            'id' => $planId,
+            'pic_id' => $newPegawaiId,
+        ]);
+
+        // Verifikasi audit log
+        $this->assertDatabaseHas('log_audit', [
+            'aksi' => 'GANTI_PIC_RENCANA_PENANGANAN',
+            'entitas' => 'rencana_penanganan',
+            'entitas_id' => $planId,
+        ]);
+    }
+
+    public function test_pegawai_cannot_be_deactivated_or_transferred_when_assigned_as_active_pic(): void
+    {
+        $references = $this->createDomainReferences();
+        $assessmentId = $this->createAssessment($references);
+        $riskId = $this->createRisk($references, $assessmentId);
+        $planId = $this->createPlan(
+            $assessmentId,
+            $references['pegawai_id'],
+            [$riskId]
+        );
+
+        // Cek transfer penempatan
+        $otherUnitId = $this->createUnit('UNIT-TUJUAN');
+        $pegawai = \App\Models\Pegawai::findOrFail($references['pegawai_id']);
+
+        $service = app(\App\Services\PenempatanPegawaiService::class);
+
+        try {
+            $service->transfer(
+                $pegawai,
+                $otherUnitId,
+                now()->addDay()->toDateString()
+            );
+            $this->fail('Harus melempar ActivePicConflictException saat transfer');
+        } catch (\App\Exceptions\ActivePicConflictException $e) {
+            $this->assertCount(1, $e->getActivePlans());
+            $this->assertSame($planId, $e->getActivePlans()[0]['id']);
+        }
+
+        // Cek deactivate endpoint
+        $adminSatkerRole = \App\Models\Role::firstOrCreate(
+            ['kode' => 'ADMIN_SATKER'],
+            ['nama' => 'Admin Satker']
+        );
+        $adminUserId = (int) DB::table('users')->insertGetId([
+            'pegawai_id' => null,
+            'username' => 'admin.satker',
+            'email' => 'admin.satker@example.test',
+            'firebase_uid' => 'firebase-admin-satker',
+            'aktif' => true,
+        ]);
+        DB::table('user_role_scope')->insert([
+            'user_id' => $adminUserId,
+            'role_id' => $adminSatkerRole->id,
+            'unit_id' => $references['unit_id'],
+            'mulai' => now()->subDay()->toDateTimeString(),
+            'selesai' => null,
+        ]);
+        $adminUser = \App\Models\User::find($adminUserId);
+        Sanctum::actingAs($adminUser);
+
+        $response = $this->patchJson("/api/v1/pegawai/{$pegawai->id}/nonaktifkan", [
+            'tanggal_selesai' => now()->toDateString(),
+            'catatan' => 'Nonaktifkan pegawai PIC',
+        ]);
+
+        $response->assertStatus(409)
+            ->assertJsonStructure(['message', 'rencana_aktif']);
+    }
+
     /**
      * @return array{
      *     unit_id: int,

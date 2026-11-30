@@ -2,9 +2,11 @@
 
 namespace App\Services;
 
+use App\Exceptions\ActivePicConflictException;
 use App\Models\Pegawai;
 use App\Models\PenempatanPegawai;
 use App\Models\PengajuanPemindahan;
+use App\Models\RencanaPenanganan;
 use App\Models\Role;
 use App\Models\UnitOrganisasi;
 use App\Models\User;
@@ -147,6 +149,22 @@ class PengajuanPemindahanService
             if ($activeSubmission) {
                 throw new LogicException(
                     'Pegawai masih memiliki pengajuan pemindahan aktif.'
+                );
+            }
+
+            $activePlans = RencanaPenanganan::query()
+                ->where('pic_id', $pegawai->id)
+                ->where('status', 'SEDANG_DILAKSANAKAN')
+                ->get(['id', 'kode', 'asesmen_id']);
+
+            if ($activePlans->isNotEmpty()) {
+                throw new ActivePicConflictException(
+                    'Pengajuan pemindahan tidak dapat dibuat karena pegawai masih menjadi PIC pada rencana penanganan aktif.',
+                    $activePlans->map(fn ($plan) => [
+                        'id' => (int) $plan->id,
+                        'kode' => $plan->kode,
+                        'asesmen_id' => (int) $plan->asesmen_id,
+                    ])
                 );
             }
 
@@ -351,6 +369,22 @@ class PengajuanPemindahanService
                 ->whereKey($locked->pegawai_id)
                 ->lockForUpdate()
                 ->firstOrFail();
+
+            $activePlans = RencanaPenanganan::query()
+                ->where('pic_id', $pegawai->id)
+                ->where('status', 'SEDANG_DILAKSANAKAN')
+                ->get(['id', 'kode', 'asesmen_id']);
+
+            if ($activePlans->isNotEmpty()) {
+                throw new ActivePicConflictException(
+                    'Pengajuan pemindahan tidak dapat disetujui karena pegawai masih menjadi PIC pada rencana penanganan aktif.',
+                    $activePlans->map(fn ($plan) => [
+                        'id' => (int) $plan->id,
+                        'kode' => $plan->kode,
+                        'asesmen_id' => (int) $plan->asesmen_id,
+                    ])
+                );
+            }
 
             $this->penempatanService->transfer(
                 $pegawai,

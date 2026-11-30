@@ -2,10 +2,12 @@
 
 namespace App\Services;
 
+use App\Exceptions\ActivePicConflictException;
 use App\Models\LogAudit;
 use App\Models\Pegawai;
 use App\Models\PenempatanPegawai;
 use App\Models\PenugasanAset;
+use App\Models\RencanaPenanganan;
 use App\Models\Role;
 use App\Models\UnitOrganisasi;
 use App\Models\User;
@@ -93,6 +95,23 @@ class PenempatanPegawaiService
             $unitScopeBaruId,
         ): PenempatanPegawai {
             $lockedPegawai = $this->lockActivePegawai($pegawai);
+
+            $activePlans = RencanaPenanganan::query()
+                ->where('pic_id', $lockedPegawai->id)
+                ->where('status', 'SEDANG_DILAKSANAKAN')
+                ->get(['id', 'kode', 'asesmen_id']);
+
+            if ($activePlans->isNotEmpty()) {
+                throw new ActivePicConflictException(
+                    'Pegawai tidak dapat dimutasi karena masih menjadi PIC pada rencana penanganan aktif.',
+                    $activePlans->map(fn ($plan) => [
+                        'id' => (int) $plan->id,
+                        'kode' => $plan->kode,
+                        'asesmen_id' => (int) $plan->asesmen_id,
+                    ])
+                );
+            }
+
             $lockedUser = User::query()
                 ->where('pegawai_id', $lockedPegawai->id)
                 ->lockForUpdate()
@@ -262,6 +281,23 @@ class PenempatanPegawaiService
     {
         return DB::transaction(function () use ($pegawai): PenempatanPegawai {
             $lockedPegawai = $this->lockActivePegawai($pegawai);
+
+            $activePlans = RencanaPenanganan::query()
+                ->where('pic_id', $lockedPegawai->id)
+                ->where('status', 'SEDANG_DILAKSANAKAN')
+                ->get(['id', 'kode', 'asesmen_id']);
+
+            if ($activePlans->isNotEmpty()) {
+                throw new ActivePicConflictException(
+                    'Pegawai tidak dapat dimutasi karena masih menjadi PIC pada rencana penanganan aktif.',
+                    $activePlans->map(fn ($plan) => [
+                        'id' => (int) $plan->id,
+                        'kode' => $plan->kode,
+                        'asesmen_id' => (int) $plan->asesmen_id,
+                    ])
+                );
+            }
+
             $lockedUser = User::query()
                 ->where('pegawai_id', $lockedPegawai->id)
                 ->lockForUpdate()

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Resources\AsetResource;
 use App\Models\Aset;
+use App\Models\RisikoAset;
 use App\Services\AsetAccessService;
 use App\Services\AuditService;
 use Illuminate\Http\Request;
@@ -157,11 +158,36 @@ class AsetController extends Controller
             'status' => ['sometimes', 'required', 'string', 'max:50'],
         ]);
 
-        $updatedAset = DB::transaction(function () use ($aset, $validated) {
+        $updatedAset = DB::transaction(function () use ($aset, $validated, $request) {
             $lockedAset = Aset::query()
                 ->whereKey($aset->getKey())
                 ->lockForUpdate()
                 ->firstOrFail();
+
+            if ($lockedAset->external_id !== null) {
+                $externalFields = [
+                    'sumber_id',
+                    'external_id',
+                    'kode_aset',
+                    'nama',
+                    'deskripsi',
+                    'merk',
+                    'nomor_seri',
+                    'jumlah',
+                    'kondisi',
+                    'lokasi',
+                    'tanggal_pengadaan',
+                ];
+
+                foreach ($externalFields as $field) {
+                    if ($request->has($field)) {
+                        abort(
+                            409,
+                            "Field [{$field}] tidak dapat diubah secara manual pada aset hasil sinkronisasi eksternal."
+                        );
+                    }
+                }
+            }
 
             $dataLama = $this->assetSnapshot($lockedAset);
 
@@ -200,10 +226,24 @@ class AsetController extends Controller
                 ->lockForUpdate()
                 ->firstOrFail();
 
+            if ($lockedAset->external_id !== null) {
+                abort(
+                    409,
+                    'Aset hasil sinkronisasi eksternal tidak dapat dihapus secara manual.'
+                );
+            }
+
             if ($lockedAset->penugasan()->exists()) {
                 abort(
                     409,
                     'Aset tidak dapat dihapus karena memiliki riwayat penugasan.'
+                );
+            }
+
+            if (RisikoAset::query()->where('aset_idx', $lockedAset->idx)->exists()) {
+                abort(
+                    409,
+                    'Aset tidak dapat dihapus karena tercatat dalam identifikasi risiko.'
                 );
             }
 

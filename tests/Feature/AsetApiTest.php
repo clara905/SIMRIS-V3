@@ -440,4 +440,161 @@ class AsetApiTest extends TestCase
     {
         return Aset::query()->create($this->assetPayload($unit));
     }
+
+    public function test_external_sync_asset_cannot_be_updated_on_physical_fields(): void
+    {
+        $unit = $this->createUnit('SUBBIDANG');
+        $user = $this->createUserWithRole('KASUB', $unit);
+        Sanctum::actingAs($user);
+
+        $payload = $this->assetPayload($unit);
+        $payload['external_id'] = 'EXT-BMN-999';
+        $payload['last_synced_at'] = now();
+        $aset = Aset::query()->create($payload);
+
+        // Update field fisik ditolak 409
+        $response = $this->putJson("/api/v1/aset/{$aset->idx}", [
+            'nama' => 'Nama Baru Diubah Manual',
+        ]);
+        $response->assertStatus(409);
+
+        // Update klasifikasi informasi internal SIMRIS diperbolehkan
+        $klasifikasiBaru = KlasifikasiInformasi::firstOrCreate(
+            ['kode' => 'TERBATAS'],
+            ['nama' => 'Terbatas', 'deskripsi' => 'Terbatas']
+        );
+        $responseSuccess = $this->putJson("/api/v1/aset/{$aset->idx}", [
+            'klasifikasi_informasi_id' => $klasifikasiBaru->id,
+        ]);
+        $responseSuccess->assertOk();
+        $this->assertSame($klasifikasiBaru->id, $aset->fresh()->klasifikasi_informasi_id);
+    }
+
+    public function test_external_sync_asset_cannot_be_deleted_manually(): void
+    {
+        $unit = $this->createUnit('SUBBIDANG');
+        $user = $this->createUserWithRole('KASUB', $unit);
+        Sanctum::actingAs($user);
+
+        $payload = $this->assetPayload($unit);
+        $payload['external_id'] = 'EXT-BMN-888';
+        $aset = Aset::query()->create($payload);
+
+        $this->deleteJson("/api/v1/aset/{$aset->idx}")
+            ->assertStatus(409)
+            ->assertSee('Aset hasil sinkronisasi eksternal tidak dapat dihapus');
+        $this->assertDatabaseHas('aset', ['idx' => $aset->idx]);
+    }
+
+    public function test_asset_referenced_in_risk_cannot_be_deleted(): void
+    {
+        $unit = $this->createUnit('SUBBIDANG');
+        $user = $this->createUserWithRole('KASUB', $unit);
+        Sanctum::actingAs($user);
+
+        $aset = $this->createAsset($unit);
+
+        $method = \App\Models\VersiMetodeRisiko::create([
+            'kode_versi' => 'METODE-UJI-ASET',
+            'nama' => 'Metode Pengujian Aset',
+            'deskripsi' => 'Metode uji',
+            'dibekukan' => true,
+            'dibekukan_pada' => now(),
+        ]);
+        $series = \App\Models\SeriAsesmen::create([
+            'kode' => 'SERI-ASET-1',
+            'nama' => 'Seri Aset',
+        ]);
+        $period = \App\Models\PeriodePenilaian::create([
+            'unit_id' => $unit->id,
+            'dibuat_oleh' => $user->id,
+            'nama_periode' => 'Periode Aset',
+            'tanggal_mulai' => now()->toDateString(),
+            'tanggal_selesai' => now()->addMonth()->toDateString(),
+            'status' => 'DRAFT',
+            'dibuat_pada' => now(),
+            'diperbarui_pada' => now(),
+        ]);
+        $assessment = \App\Models\AsesmenRisiko::create([
+            'seri_asesmen_id' => $series->id,
+            'periode_id' => $period->id,
+            'unit_id' => $unit->id,
+            'versi_metode_id' => $method->id,
+            'dibuat_oleh' => $user->id,
+            'tujuan' => 'Uji delete aset',
+            'ruang_lingkup' => 'Lingkup aset',
+            'status' => 'DRAFT',
+            'nomor_versi' => 1,
+            'dibuat_pada' => now(),
+        ]);
+        $threatKind = \App\Models\JenisAncaman::firstOrCreate(
+            ['kode' => 'TH-ASET'],
+            ['nama' => 'Jenis Ancaman Aset']
+        );
+        $threat = \App\Models\Ancaman::firstOrCreate(
+            ['kode' => 'ANC-ASET'],
+            [
+                'jenis_ancaman_id' => $threatKind->id,
+                'nama' => 'Ancaman Aset',
+                'deskripsi' => 'Deskripsi',
+            ]
+        );
+        $vulnKind = \App\Models\JenisKerentanan::firstOrCreate(
+            ['kode' => 'VK-ASET'],
+            ['nama' => 'Jenis Vuln Aset']
+        );
+        $vulnerability = \App\Models\Kerentanan::firstOrCreate(
+            ['kode' => 'KRN-ASET'],
+            [
+                'jenis_kerentanan_id' => $vulnKind->id,
+                'nama' => 'Kerentanan Aset',
+                'deskripsi' => 'Deskripsi',
+            ]
+        );
+        $source = \App\Models\SumberAncaman::firstOrCreate(
+            ['kode' => 'S'],
+            ['nama' => 'Sengaja']
+        );
+
+        $pegawai = \App\Models\Pegawai::create([
+            'nip' => '199001012020121009',
+            'nama' => 'Pegawai Pemilik Risiko',
+            'jenis_kepegawaian' => 'PNS',
+            'aktif' => true,
+        ]);
+
+        $risk = \App\Models\Risiko::create([
+            'asesmen_id' => $assessment->id,
+            'ancaman_id' => $threat->id,
+            'sumber_ancaman_id' => $source->id,
+            'kerentanan_id' => $vulnerability->id,
+            'pemilik_risiko_id' => $pegawai->id,
+            'dibuat_oleh' => $user->id,
+            'kode' => 'RSK-ASET-01',
+            'skenario' => 'Skenario risiko aset.',
+            'uraian_kerentanan' => 'Uraian celah aset.',
+            'uraian_dampak' => 'Uraian dampak aset.',
+            'arah_dampak' => true,
+            'dibuat_pada' => now(),
+        ]);
+
+        \Illuminate\Support\Facades\DB::table('risiko_aset')->insert([
+            'risiko_id' => $risk->id,
+            'aset_idx' => $aset->idx,
+            'kode_aset_snapshot' => $aset->kode_aset,
+            'nama_aset_snapshot' => $aset->nama,
+            'kategori_snapshot' => 'Kategori',
+            'klasifikasi_snapshot' => 'Klasifikasi',
+            'unit_pemilik_snapshot' => 'Unit',
+            'lokasi_snapshot' => 'Lokasi',
+            'kondisi_snapshot' => 'BAIK',
+            'direkam_pada' => now(),
+        ]);
+
+        $this->deleteJson("/api/v1/aset/{$aset->idx}")
+            ->assertStatus(409)
+            ->assertSee('Aset tidak dapat dihapus karena tercatat dalam identifikasi risiko');
+
+        $this->assertDatabaseHas('aset', ['idx' => $aset->idx]);
+    }
 }

@@ -2,9 +2,11 @@
 
 namespace App\Services;
 
+use App\Exceptions\ActivePicConflictException;
 use App\Models\Pegawai;
 use App\Models\PenempatanPegawai;
 use App\Models\PengajuanPemindahan;
+use App\Models\RencanaPenanganan;
 use App\Models\User;
 use App\Models\UserRoleScope;
 use Carbon\CarbonImmutable;
@@ -73,6 +75,22 @@ class PengajuanPemindahanActivationService
             $pegawai = Pegawai::query()
                 ->lockForUpdate()
                 ->findOrFail($submission->pegawai_id);
+
+            $activePlans = RencanaPenanganan::query()
+                ->where('pic_id', $pegawai->id)
+                ->where('status', 'SEDANG_DILAKSANAKAN')
+                ->get(['id', 'kode', 'asesmen_id']);
+
+            if ($activePlans->isNotEmpty()) {
+                throw new ActivePicConflictException(
+                    'Aktivasi pemindahan gagal karena pegawai masih menjadi PIC pada rencana penanganan aktif.',
+                    $activePlans->map(fn ($plan) => [
+                        'id' => (int) $plan->id,
+                        'kode' => $plan->kode,
+                        'asesmen_id' => (int) $plan->asesmen_id,
+                    ])
+                );
+            }
 
             $this->assertPlacementIsEffective($submission, $effectiveAt);
 

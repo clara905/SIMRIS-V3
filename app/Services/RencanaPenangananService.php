@@ -146,4 +146,73 @@ class RencanaPenangananService
             return $locked;
         });
     }
+
+    public function updatePic(
+        RencanaPenanganan $plan,
+        User $actor,
+        int $newPicId,
+    ): RencanaPenanganan {
+        return DB::transaction(function () use ($plan, $actor, $newPicId): RencanaPenanganan {
+            $locked = RencanaPenanganan::query()
+                ->with('asesmen')
+                ->lockForUpdate()
+                ->findOrFail($plan->id);
+
+            $role = $this->roleScopeService->getActiveRoleCode($actor);
+            $accessibleUnitIds = $this->unitAccessService->getAccessibleUnitIds($actor);
+
+            if (
+                ! in_array($role, ['STAFF', 'KASUB'], true)
+                || $accessibleUnitIds === null
+                || ! in_array((int) $locked->asesmen->unit_id, $accessibleUnitIds, true)
+            ) {
+                throw new LogicException('User tidak berwenang mengubah PIC rencana ini.');
+            }
+
+            if ($locked->status !== 'SEDANG_DILAKSANAKAN') {
+                throw new LogicException('PIC hanya dapat diubah pada rencana yang berstatus SEDANG_DILAKSANAKAN.');
+            }
+
+            $newPic = Pegawai::query()->lockForUpdate()->findOrFail($newPicId);
+
+            if (! $newPic->aktif) {
+                throw new LogicException('PIC rencana harus pegawai aktif.');
+            }
+
+            $effectivePlacement = $newPic->penempatan()
+                ->whereDate('mulai', '<=', today())
+                ->where(function ($query): void {
+                    $query->whereNull('selesai')
+                        ->orWhereDate('selesai', '>=', today());
+                })
+                ->get();
+
+            if (
+                $effectivePlacement->count() !== 1
+                || (int) $effectivePlacement->first()->unit_id !== (int) $locked->asesmen->unit_id
+            ) {
+                throw new LogicException('PIC baru harus memiliki penempatan aktif pada unit asesmen.');
+            }
+
+            $oldPicId = (int) $locked->pic_id;
+
+            if ($oldPicId === $newPicId) {
+                return $locked->load(['pic', 'risiko']);
+            }
+
+            $locked->pic_id = $newPicId;
+            $locked->save();
+
+            $this->auditService->record(
+                'GANTI_PIC_RENCANA_PENANGANAN',
+                'rencana_penanganan',
+                (int) $locked->id,
+                ['pic_id' => $oldPicId],
+                ['pic_id' => $newPicId],
+                'Pengalihan tanggung jawab PIC rencana penanganan.'
+            );
+
+            return $locked->load(['pic', 'risiko']);
+        });
+    }
 }

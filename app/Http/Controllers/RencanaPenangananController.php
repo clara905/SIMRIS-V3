@@ -17,6 +17,56 @@ class RencanaPenangananController extends Controller
         private readonly RencanaPenangananService $service,
     ) {}
 
+    public function index(Request $request, AsesmenRisiko $asesmen): JsonResponse
+    {
+        $unitAccess = app(\App\Services\UnitAccessService::class);
+        $accessibleUnitIds = $unitAccess->getAccessibleUnitIds($request->user());
+
+        if ($accessibleUnitIds !== null && ! in_array((int) $asesmen->unit_id, $accessibleUnitIds, true)) {
+            return response()->json([
+                'message' => 'Anda tidak memiliki akses ke asesmen risiko ini.',
+            ], 403);
+        }
+
+        $query = RencanaPenanganan::query()
+            ->where('asesmen_id', $asesmen->id)
+            ->with([
+                'pic',
+                'risiko:id,kode,skenario',
+                'progres' => fn ($q) => $q->orderByDesc('id')->limit(1),
+            ]);
+
+        $perPage = min((int) $request->query('per_page', 25), 100);
+        $paginated = $query->orderBy('kode')->paginate($perPage);
+
+        return response()->json($paginated);
+    }
+
+    public function show(Request $request, RencanaPenanganan $rencana): JsonResponse
+    {
+        $unitAccess = app(\App\Services\UnitAccessService::class);
+        $accessibleUnitIds = $unitAccess->getAccessibleUnitIds($request->user());
+
+        $unitId = $rencana->asesmen?->unit_id;
+        if ($accessibleUnitIds !== null && ($unitId === null || ! in_array((int) $unitId, $accessibleUnitIds, true))) {
+            return response()->json([
+                'message' => 'Anda tidak memiliki akses ke rencana penanganan ini.',
+            ], 403);
+        }
+
+        $rencana->load([
+            'asesmen',
+            'pic',
+            'risiko',
+            'progres.pelapor',
+            'progres.bukti',
+        ]);
+
+        return response()->json([
+            'data' => $rencana,
+        ]);
+    }
+
     public function store(
         StoreRencanaPenangananRequest $request,
         AsesmenRisiko $asesmen,
@@ -66,6 +116,34 @@ class RencanaPenangananController extends Controller
 
             return response()->json([
                 'message' => 'Kategori rencana penanganan berhasil diubah.',
+                'data' => $plan,
+            ]);
+        } catch (LogicException $exception) {
+            return response()->json(['message' => $exception->getMessage()], 409);
+        }
+    }
+
+    public function updatePic(
+        RencanaPenanganan $rencana,
+        Request $request,
+    ): JsonResponse {
+        $validated = $request->validate([
+            'pic_id' => [
+                'required',
+                'integer',
+                'exists:pegawai,id',
+            ],
+        ]);
+
+        try {
+            $plan = $this->service->updatePic(
+                $rencana,
+                $request->user(),
+                (int) $validated['pic_id'],
+            );
+
+            return response()->json([
+                'message' => 'PIC rencana penanganan berhasil diubah.',
                 'data' => $plan,
             ]);
         } catch (LogicException $exception) {
