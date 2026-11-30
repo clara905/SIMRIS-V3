@@ -710,10 +710,10 @@ class Db8HWorkflowApiTest extends TestCase
             'nama' => 'Kerentanan Pengujian',
             'deskripsi' => 'Kerentanan untuk pengujian workflow.',
         ]);
-        $source = SumberAncaman::create([
-            'kode' => fake()->unique()->bothify('SA-####'),
-            'nama' => 'Sumber Ancaman Pengujian',
-        ]);
+        $source = SumberAncaman::firstOrCreate(
+            ['kode' => 'S'],
+            ['nama' => 'Sengaja']
+        );
         $risk = Risiko::create([
             'asesmen_id' => $fixture['assessment']->id,
             'ancaman_id' => $threat->id,

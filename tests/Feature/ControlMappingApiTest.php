@@ -23,6 +23,7 @@ use App\Models\UnitOrganisasi;
 use App\Models\User;
 use App\Models\UserRoleScope;
 use App\Models\VersiMetodeRisiko;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -37,6 +38,11 @@ class ControlMappingApiTest extends TestCase
     {
         $fixture = $this->createFixture();
         $control = $this->createControl($fixture['unit'], $fixture['staff'], 'CTRL-01');
+        $earlierControl = $this->createControl(
+            $fixture['unit'],
+            $fixture['staff'],
+            'CTRL-00'
+        );
         $unmappedControl = $this->createControl($fixture['unit'], $fixture['staff'], 'CTRL-02');
         $sop = $this->createSop($fixture['unit'], 'SOP-01');
         $effectiveVersion = $this->createSopVersion($sop, $fixture['staff'], today());
@@ -52,6 +58,10 @@ class ControlMappingApiTest extends TestCase
         $this->postJson('/api/v1/risiko/'.$fixture['risk']->id.'/kontrol', [
             'kontrol_id' => $control->id,
             'uraian_penerapan' => 'Kontrol diterapkan pada risiko ini.',
+        ])->assertCreated();
+        $this->postJson('/api/v1/risiko/'.$fixture['risk']->id.'/kontrol', [
+            'kontrol_id' => $earlierControl->id,
+            'uraian_penerapan' => 'Kontrol tambahan pada risiko ini.',
         ])->assertCreated();
         $this->postJson('/api/v1/risiko/'.$fixture['risk']->id.'/kontrol', [
             'kontrol_id' => $control->id,
@@ -85,7 +95,21 @@ class ControlMappingApiTest extends TestCase
                 'nomor_versi' => '2.0',
             ]);
 
-        $this->assertSame(1, count($response->json('data.kontrol')));
+        $controlRows = $response->json('data.kontrol');
+        $this->assertSame(
+            ['CTRL-00', 'CTRL-01'],
+            array_column($controlRows, 'kode')
+        );
+        $this->assertSame([
+            'id',
+            'kode',
+            'nama',
+            'deskripsi',
+            'uraian_penerapan',
+            'sop_kode',
+            'sop_judul',
+            'nomor_versi',
+        ], array_keys($controlRows[0]));
 
         $this->postJson('/api/v1/sop-versi/'.$futureVersion->id.'/kontrol', [
             'kontrol_id' => $control->id,
@@ -152,6 +176,108 @@ class ControlMappingApiTest extends TestCase
             ]);
 
         $this->assertDatabaseCount('sop_kontrol', 0);
+    }
+
+    public function test_database_primary_key_rejects_duplicate_risk_control_mappings(): void
+    {
+        $fixture = $this->createFixture();
+        $control = $this->createControl(
+            $fixture['unit'],
+            $fixture['staff'],
+            'CTRL-DUP-RISK'
+        );
+        $mapping = [
+            'risiko_id' => $fixture['risk']->id,
+            'kontrol_id' => $control->id,
+            'kode_snapshot' => $control->kode,
+            'nama_snapshot' => $control->nama,
+            'deskripsi_snapshot' => $control->deskripsi,
+            'uraian_penerapan' => 'Pemetaan untuk uji constraint database.',
+        ];
+
+        DB::table('risiko_kontrol')->insert($mapping);
+
+        try {
+            DB::table('risiko_kontrol')->insert($mapping);
+            $this->fail('Duplicate risk-control mapping must be rejected by the database.');
+        } catch (QueryException $exception) {
+            $this->assertDatabaseConstraintError($exception, 1062);
+            $this->assertDatabaseCount('risiko_kontrol', 1);
+        }
+    }
+
+    public function test_database_primary_key_rejects_duplicate_sop_control_mappings(): void
+    {
+        $fixture = $this->createFixture();
+        $control = $this->createControl(
+            $fixture['unit'],
+            $fixture['staff'],
+            'CTRL-DUP-SOP'
+        );
+        $sop = $this->createSop($fixture['unit'], 'SOP-DUP');
+        $version = $this->createSopVersion($sop, $fixture['staff'], today());
+        $mapping = [
+            'sop_versi_id' => $version->id,
+            'kontrol_id' => $control->id,
+        ];
+
+        DB::table('sop_kontrol')->insert($mapping);
+
+        try {
+            DB::table('sop_kontrol')->insert($mapping);
+            $this->fail('Duplicate SOP-control mapping must be rejected by the database.');
+        } catch (QueryException $exception) {
+            $this->assertDatabaseConstraintError($exception, 1062);
+            $this->assertDatabaseCount('sop_kontrol', 1);
+        }
+    }
+
+    public function test_database_foreign_keys_reject_missing_control_for_both_mappings(): void
+    {
+        $fixture = $this->createFixture();
+        $sop = $this->createSop($fixture['unit'], 'SOP-MISSING-CONTROL');
+        $version = $this->createSopVersion($sop, $fixture['staff'], today());
+
+        try {
+            DB::table('risiko_kontrol')->insert([
+                'risiko_id' => $fixture['risk']->id,
+                'kontrol_id' => PHP_INT_MAX,
+                'kode_snapshot' => 'MISSING',
+                'nama_snapshot' => 'Kontrol tidak ada',
+                'deskripsi_snapshot' => 'Uji foreign key.',
+                'uraian_penerapan' => 'Uji foreign key.',
+            ]);
+            $this->fail('Risk-control mapping must reject a missing control.');
+        } catch (QueryException $exception) {
+            $this->assertDatabaseConstraintError($exception, 1452);
+            $this->assertDatabaseCount('risiko_kontrol', 0);
+        }
+
+        try {
+            DB::table('sop_kontrol')->insert([
+                'sop_versi_id' => $version->id,
+                'kontrol_id' => PHP_INT_MAX,
+            ]);
+            $this->fail('SOP-control mapping must reject a missing control.');
+        } catch (QueryException $exception) {
+            $this->assertDatabaseConstraintError($exception, 1452);
+            $this->assertDatabaseCount('sop_kontrol', 0);
+        }
+    }
+
+    private function assertDatabaseConstraintError(
+        QueryException $exception,
+        int $mysqlErrorCode
+    ): void {
+        $this->assertSame('23000', $exception->errorInfo[0] ?? null);
+        $expectedDriverCode = DB::getDriverName() === 'mysql'
+            ? $mysqlErrorCode
+            : 19;
+
+        $this->assertSame(
+            $expectedDriverCode,
+            (int) ($exception->errorInfo[1] ?? 0)
+        );
     }
 
     /**

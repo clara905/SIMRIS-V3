@@ -431,10 +431,10 @@ class PenilaianRisikoApiTest extends TestCase
             'deskripsi' => 'Deskripsi kerentanan pengujian.',
         ]);
 
-        $sumberAncaman = SumberAncaman::create([
-            'kode' => fake()->unique()->bothify('SA-####'),
-            'nama' => 'Sumber Ancaman Pengujian',
-        ]);
+        $sumberAncaman = SumberAncaman::firstOrCreate(
+            ['kode' => 'S'],
+            ['nama' => 'Sengaja']
+        );
 
         $pemilikRisiko = $user->pegawai_id
             ? Pegawai::findOrFail($user->pegawai_id)

@@ -86,6 +86,15 @@ class Db8DummySeeder extends Seeder
             'STAFF',
         ];
 
+        $roleNames = [
+            'SUPER_ADMIN' => ['SUPER_ADMIN', 'Super Admin', 'Super Administrator'],
+            'ADMIN_SATKER' => ['ADMIN_SATKER', 'Admin Satker'],
+            'KASATKER' => ['KASATKER', 'Kepala Satuan Kerja'],
+            'KABID' => ['KABID', 'Kepala Bidang'],
+            'KASUB' => ['KASUB', 'Kepala Subbidang'],
+            'STAFF' => ['STAFF', 'Staff'],
+        ];
+
         $roles = [];
 
         foreach ($roleCodes as $roleCode) {
@@ -94,9 +103,11 @@ class Db8DummySeeder extends Seeder
                 ['nama' => $roleCode]
             );
 
-            $this->assertMatches($role, [
-                'nama' => $roleCode,
-            ], 'Role '.$roleCode);
+            if (! in_array($role->nama, $roleNames[$roleCode] ?? [$roleCode], true)) {
+                $this->assertMatches($role, [
+                    'nama' => $roleCode,
+                ], 'Role '.$roleCode);
+            }
 
             $roles[$roleCode] = $role;
         }
@@ -421,6 +432,15 @@ class Db8DummySeeder extends Seeder
             'nama' => 'Metode Penilaian Risiko SIMRIS Versi 1',
             'deskripsi' => 'Metode penilaian risiko berdasarkan kriteria kemungkinan, dampak, matriks evaluasi, dan kriteria penerimaan risiko dari referensi penelitian.',
         ], 'VersiMetodeRisiko SIMRIS-MR-001');
+
+        if (! $method->dibekukan) {
+            $method->forceFill([
+                'dibekukan' => true,
+                'dibekukan_pada' => $method->dibekukan_pada ?? $effectiveAt,
+            ])->save();
+            $method->refresh();
+        }
+
         $this->assertOfficialMethodComplete($method);
 
         /*

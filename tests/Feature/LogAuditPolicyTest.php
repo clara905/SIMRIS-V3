@@ -3,7 +3,10 @@
 namespace Tests\Feature;
 
 use App\Models\LogAudit;
+use App\Models\Pegawai;
+use App\Models\PenempatanPegawai;
 use App\Models\Role;
+use App\Models\UnitOrganisasi;
 use App\Models\User;
 use App\Models\UserRoleScope;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -208,11 +211,41 @@ class LogAuditPolicyTest extends TestCase
         string $roleCode
     ): UserRoleScope {
         $role = Role::where('kode', $roleCode)->firstOrFail();
+        $unitType = match ($roleCode) {
+            'SUPER_ADMIN' => null,
+            'ADMIN_SATKER', 'KASATKER', 'STAFF' => 'SATKER',
+            'KABID' => 'BIDANG',
+            'KASUB' => 'SUBBIDANG',
+        };
+        $unit = $unitType === null
+            ? null
+            : UnitOrganisasi::factory()->create([
+                'jenis' => $unitType,
+            ]);
+
+        if ($roleCode === 'STAFF') {
+            $pegawai = Pegawai::create([
+                'nip' => fake()->unique()->numerify('198#########'),
+                'nama' => 'Pegawai Pengujian',
+                'email_kontak' => null,
+                'jenis_kepegawaian' => 'PNS',
+                'aktif' => true,
+            ]);
+
+            $user->update(['pegawai_id' => $pegawai->id]);
+
+            PenempatanPegawai::create([
+                'pegawai_id' => $pegawai->id,
+                'unit_id' => $unit->id,
+                'mulai' => today()->subDay()->toDateString(),
+                'selesai' => null,
+            ]);
+        }
 
         return UserRoleScope::create([
             'user_id' => $user->id,
             'role_id' => $role->id,
-            'unit_id' => null,
+            'unit_id' => $unit?->id,
             'mulai' => now()->subDay(),
             'selesai' => null,
         ]);
