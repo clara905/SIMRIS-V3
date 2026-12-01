@@ -57,6 +57,7 @@ export function AppRouter() {
             <Route path="/dokumentasi/library/:id" element={<DocumentDetail />} />
             <Route path="/sop" element={<SOPList />} />
             <Route path="/sop/:id" element={<SOPDetail />} />
+            <Route path="/sop/:id/edit" element={<SOPDetail />} />
             <Route path="/laporan" element={<ReportsPage />} />
             <Route path="/laporan/aset" element={<AssetReport />} />
             <Route path="/laporan/risiko" element={<RiskReport />} />

@@ -1,6 +1,20 @@
 /**
  * Reports & Analytics Service
  * 
+ * TASK 1 - AUTHORIZATION UPDATE:
+ * All 8 report methods now require userUnitId parameter with fail-closed validation.
+ * Implements strict unit-based authorization (Number.isInteger(userUnitId) && userUnitId > 0)
+ * 
+ * Methods updated:
+ * 1. getDashboardStats(userUnitId)
+ * 2. getAssetReportSummary(userUnitId)
+ * 3. getAssetReportData(filters, userUnitId)
+ * 4. getRiskReportSummary(userUnitId)
+ * 5. getRiskReportData(filters, userUnitId)
+ * 6. getTreatmentReportSummary(userUnitId)
+ * 7. getTreatmentReportData(filters, userUnitId)
+ * 8. getDocumentReportData(userUnitId)
+ * 
  * Consolidates data from existing modules:
  * - Asset Management (asset.service.ts)
  * - Risk Assessment (asesmen.service.ts - MOCK_RISIKO, MOCK_PENILAIAN, MOCK_RISIKO_ASET)
@@ -130,24 +144,102 @@ export interface TreatmentReportFilters {
   search?: string;
 }
 
+// ─── Authorization Helpers ───────────────────────────────────────────────────
+
+/**
+ * TASK 1: Validate unit authorization with fail-closed policy
+ * @param userUnitId - The user's unit ID to authorize
+ * @throws Error if userUnitId is invalid (not integer or <= 0)
+ */
+function validateUnitAuthorization(userUnitId: number | undefined | null): void {
+  if (!Number.isInteger(userUnitId) || userUnitId <= 0) {
+    throw new Error('[reportsService] Authorization failed: Invalid userUnitId. Must be integer > 0');
+  }
+}
+
+// ─── TASK 3: CSV Export Utilities ──────────────────────────────────────────
+
+/**
+ * Escape CSV field value: wrap in quotes if contains comma, quotes, or newlines
+ */
+function escapeCSVField(value: any): string {
+  if (value === null || value === undefined) return '';
+  
+  const str = String(value);
+  
+  // If contains comma, quotes, or newlines, wrap in quotes and escape internal quotes
+  if (str.includes(',') || str.includes('"') || str.includes('\n')) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  
+  return str;
+}
+
+/**
+ * Convert array of objects to CSV string with UTF-8 BOM for Excel
+ */
+function convertToCSV(data: any[], headers: string[]): string {
+  if (!data || data.length === 0) {
+    return 'No data available';
+  }
+  
+  // Build CSV header row
+  const csvHeader = headers.map(h => escapeCSVField(h)).join(',');
+  
+  // Build CSV data rows
+  const csvRows = data.map(row => 
+    headers.map(header => escapeCSVField(row[header])).join(',')
+  );
+  
+  // Combine header and rows
+  const csvContent = [csvHeader, ...csvRows].join('\n');
+  
+  // Add UTF-8 BOM for Excel compatibility
+  const BOM = '\uFEFF';
+  return BOM + csvContent;
+}
+
+/**
+ * Trigger browser download of CSV file
+ */
+function downloadCSV(csvContent: string, filename: string): void {
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const link = document.createElement('a');
+  const url = URL.createObjectURL(blob);
+  
+  link.setAttribute('href', url);
+  link.setAttribute('download', filename);
+  link.style.visibility = 'hidden';
+  
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  
+  URL.revokeObjectURL(url);
+}
+
 // ─── Service Functions ───────────────────────────────────────────────────────
 
 export const reportsService = {
   /**
-   * Get comprehensive dashboard statistics
-   * Phase 8.1: Uses real data from all existing services
+   * TASK 1: Get comprehensive dashboard statistics
+   * @param userUnitId - Required: User's unit ID for fail-closed authorization
    */
-  async getDashboardStats(): Promise<ReportDashboardStats> {
+  async getDashboardStats(userUnitId: number): Promise<ReportDashboardStats> {
+    // Fail-closed authorization validation
+    validateUnitAuthorization(userUnitId);
+    
     await new Promise(resolve => setTimeout(resolve, 400));
 
     // Get actual asset data (paginated - fetch all pages with safety checks)
+    // TASK 1: Filter by unit_id for authorization
     let allAssets: Asset[] = [];
     let currentPage = 1;
     let hasMorePages = true;
     const MAX_PAGES = 1000; // Safety limit to prevent infinite loops
     
     while (hasMorePages && currentPage <= MAX_PAGES) {
-      const assetResult = await assetService.list({ page: currentPage });
+      const assetResult = await assetService.list({ page: currentPage, unit_id: userUnitId });
       
       // Validate pagination response structure
       if (!assetResult || !assetResult.data || !assetResult.meta) {
@@ -216,15 +308,32 @@ export const reportsService = {
 
     // Risk statistics from actual risk assessment service
     const allRisiko = await risikoService.getAll();
+    const allAsesmen = await asesmenService.getAll();
     const allPenilaian = await penilaianService.getAll();
     
-    // Build a map of risk ID to assessment level
+    // Build assessment map: asesmen_id → unit_id
+    const asesmenUnitMap = new Map<number, number>();
+    allAsesmen.forEach(a => {
+      asesmenUnitMap.set(a.id, a.unit_id);
+    });
+    
+    // Filter risks by authorized unit (PHASE 8 TASK 6.2: UNIT-SCOPED FIX)
+    const authorizedRisks = allRisiko.filter(r => {
+      const riskoAsesmenId = r.asesmen_id;
+      const asesmenUnitId = asesmenUnitMap.get(riskoAsesmenId);
+      return asesmenUnitId === userUnitId;
+    });
+    
+    // Build a map of risk ID to assessment level (only for authorized risks)
     const riskLevelMap = new Map<number, { nama: string; warna: string }>();
     allPenilaian.forEach(p => {
-      riskLevelMap.set(p.risiko_id, {
-        nama: p.tingkat_risiko_nama,
-        warna: p.tingkat_risiko_warna
-      });
+      // Only include assessments for authorized risks
+      if (authorizedRisks.some(r => r.id === p.risiko_id)) {
+        riskLevelMap.set(p.risiko_id, {
+          nama: p.tingkat_risiko_nama,
+          warna: p.tingkat_risiko_warna
+        });
+      }
     });
 
     const levelCounts = {
@@ -235,7 +344,7 @@ export const reportsService = {
       'Sangat Rendah': 0,
     };
 
-    allRisiko.forEach(r => {
+    authorizedRisks.forEach(r => {
       const level = riskLevelMap.get(r.id);
       if (level && levelCounts.hasOwnProperty(level.nama)) {
         levelCounts[level.nama]++;
@@ -250,8 +359,23 @@ export const reportsService = {
       { level: 'Sangat Rendah', count: levelCounts['Sangat Rendah'], color: '#065F46' },
     ].filter(item => item.count > 0);
 
-    // Treatment statistics from actual treatment service
+    // Treatment statistics from actual treatment service (PHASE 8 TASK 6.2: UNIT-SCOPED FIX)
     const allTreatments = await rencanaPenangananService.getAll();
+    
+    // Build risk map: risk_id → asesmen_id
+    const riskoAsesmenMap = new Map<number, number>();
+    allRisiko.forEach(r => {
+      riskoAsesmenMap.set(r.id, r.asesmen_id);
+    });
+    
+    // Filter treatments by authorized unit
+    const authorizedTreatments = allTreatments.filter(t => {
+      const riskoAsesmenId = riskoAsesmenMap.get(t.risiko_id);
+      if (!riskoAsesmenId) return false;
+      
+      const asesmenUnitId = asesmenUnitMap.get(riskoAsesmenId);
+      return asesmenUnitId === userUnitId;
+    });
     
     const statusCounts = {
       'selesai': 0,
@@ -261,7 +385,7 @@ export const reportsService = {
     };
 
     const now = new Date();
-    allTreatments.forEach(t => {
+    authorizedTreatments.forEach(t => {
       const targetDate = new Date(t.tgl_target);
       if (t.status === 'selesai') {
         statusCounts['selesai']++;
@@ -298,13 +422,13 @@ export const reportsService = {
       assetsByCondition,
       assetsByStatus,
       
-      // Risks
-      totalRisks: allRisiko.length,
+      // Risks (UNIT-SCOPED)
+      totalRisks: authorizedRisks.length,
       risksByLevel,
       criticalRisks: levelCounts['Ekstrem'],
       
-      // Treatments
-      totalTreatments: allTreatments.length,
+      // Treatments (UNIT-SCOPED)
+      totalTreatments: authorizedTreatments.length,
       treatmentsByStatus,
       completedTreatments: statusCounts.selesai,
       inProgressTreatments: statusCounts.sedang_berjalan,
@@ -320,19 +444,24 @@ export const reportsService = {
   },
 
   /**
-   * Get asset report summary
+   * TASK 1: Get asset report summary
+   * @param userUnitId - Required: User's unit ID for fail-closed authorization
    */
-  async getAssetReportSummary(): Promise<AssetReportSummary> {
+  async getAssetReportSummary(userUnitId: number): Promise<AssetReportSummary> {
+    // Fail-closed authorization validation
+    validateUnitAuthorization(userUnitId);
+    
     await new Promise(resolve => setTimeout(resolve, 300));
 
     // Get actual asset data (paginated - fetch all pages with safety checks)
+    // TASK 1: Filter by unit_id for authorization
     let allAssets: Asset[] = [];
     let currentPage = 1;
     let hasMorePages = true;
     const MAX_PAGES = 1000; // Safety limit to prevent infinite loops
     
     while (hasMorePages && currentPage <= MAX_PAGES) {
-      const assetResult = await assetService.list({ page: currentPage });
+      const assetResult = await assetService.list({ page: currentPage, unit_id: userUnitId });
       
       // Validate pagination response structure
       if (!assetResult || !assetResult.data || !assetResult.meta) {
@@ -396,12 +525,18 @@ export const reportsService = {
   },
 
   /**
-   * Get filtered assets for reports
+   * TASK 1: Get filtered assets for reports
+   * @param filters - Report filter options
+   * @param userUnitId - Required: User's unit ID for fail-closed authorization
    */
-  async getAssetReportData(filters: AssetReportFilters) {
+  async getAssetReportData(filters: AssetReportFilters, userUnitId: number) {
+    // Fail-closed authorization validation
+    validateUnitAuthorization(userUnitId);
+    
     await new Promise(resolve => setTimeout(resolve, 300));
 
     // Get filtered asset data (paginated - fetch all pages with safety checks)
+    // TASK 1: Filter by unit_id for authorization
     let allAssets: Asset[] = [];
     let currentPage = 1;
     let hasMorePages = true;
@@ -410,6 +545,7 @@ export const reportsService = {
     while (hasMorePages && currentPage <= MAX_PAGES) {
       const result = await assetService.list({
         page: currentPage,
+        unit_id: userUnitId,
         q: filters.search,
         kategori: filters.category,
         kondisi: filters.condition,
@@ -449,19 +585,40 @@ export const reportsService = {
   },
 
   /**
-   * Get risk report summary
-   * Phase 8.1: Uses actual RISIKO + PENILAIAN_RISIKO data
+   * TASK 1: Get risk report summary
+   * @param userUnitId - Required: User's unit ID for fail-closed authorization
+   * PHASE 8 TASK 6.2: UNIT-SCOPED AUTHORIZATION FIX
+   * 
+   * Authorization Chain: Risk → Assessment → Unit
+   * Filter risks by authorized unit BEFORE aggregation
    */
-  async getRiskReportSummary(): Promise<RiskReportSummary> {
+  async getRiskReportSummary(userUnitId: number): Promise<RiskReportSummary> {
+    // Fail-closed authorization validation
+    validateUnitAuthorization(userUnitId);
+    
     await new Promise(resolve => setTimeout(resolve, 300));
 
     const allRisiko = await risikoService.getAll();
+    const allAsesmen = await asesmenService.getAll();
     const allPenilaian = await penilaianService.getAll();
 
-    // Build a map of risk ID to assessment
+    // Build assessment map: asesmen_id → unit_id
+    const asesmenUnitMap = new Map<number, number>();
+    allAsesmen.forEach(a => {
+      asesmenUnitMap.set(a.id, a.unit_id);
+    });
+
+    // Build risk assessment map: risk_id → assessment
     const riskAssessmentMap = new Map<number, typeof allPenilaian[0]>();
     allPenilaian.forEach(p => {
       riskAssessmentMap.set(p.risiko_id, p);
+    });
+
+    // Filter risks by authorized unit
+    const authorizedRisks = allRisiko.filter(r => {
+      const riskoAsesmenId = r.asesmen_id;
+      const asesmenUnitId = asesmenUnitMap.get(riskoAsesmenId);
+      return asesmenUnitId === userUnitId;
     });
 
     const byLevel: Record<string, number> = {};
@@ -471,7 +628,7 @@ export const reportsService = {
     let totalImpact = 0;
     let countWithAssessment = 0;
 
-    allRisiko.forEach(r => {
+    authorizedRisks.forEach(r => {
       const assessment = riskAssessmentMap.get(r.id);
       if (assessment) {
         const level = assessment.tingkat_risiko_nama;
@@ -484,13 +641,13 @@ export const reportsService = {
         }
       }
 
-      // Category by assessment (could group by threat type, unit, etc.)
+      // Category by assessment
       const asesmenName = r.asesmen_nama;
       byCategory[asesmenName] = (byCategory[asesmenName] || 0) + 1;
     });
 
     return {
-      totalRisks: allRisiko.length,
+      totalRisks: authorizedRisks.length,
       byLevel,
       byCategory,
       avgLikelihood: countWithAssessment > 0 ? totalLikelihood / countWithAssessment : 0,
@@ -499,15 +656,30 @@ export const reportsService = {
   },
 
   /**
-   * Get risk report data with filters
-   * Phase 8.1: Uses actual RISIKO + PENILAIAN_RISIKO + RISIKO_ASET data
+   * TASK 1: Get risk report data with filters
+   * @param filters - Report filter options
+   * @param userUnitId - Required: User's unit ID for fail-closed authorization
+   * PHASE 8 TASK 6.2: UNIT-SCOPED AUTHORIZATION FIX
+   * 
+   * Authorization Chain: Risk → Assessment → Unit
+   * Filter risks by authorized unit BEFORE aggregation and export
    */
-  async getRiskReportData(filters?: RiskReportFilters): Promise<RiskReportItem[]> {
+  async getRiskReportData(filters: RiskReportFilters | undefined, userUnitId: number): Promise<RiskReportItem[]> {
+    // Fail-closed authorization validation
+    validateUnitAuthorization(userUnitId);
+    
     await new Promise(resolve => setTimeout(resolve, 300));
 
     const allRisiko = await risikoService.getAll();
+    const allAsesmen = await asesmenService.getAll();
     const allPenilaian = await penilaianService.getAll();
     const allRisikoAset = await risikoAsetService.getAll();
+
+    // Build assessment map: asesmen_id → unit_id
+    const asesmenUnitMap = new Map<number, number>();
+    allAsesmen.forEach(a => {
+      asesmenUnitMap.set(a.id, a.unit_id);
+    });
 
     // Build maps
     const riskAssessmentMap = new Map<number, typeof allPenilaian[0]>();
@@ -523,8 +695,15 @@ export const reportsService = {
       riskAssetsMap.get(ra.risiko_id)!.push(ra.kode_aset_snapshot);
     });
 
+    // Filter risks by authorized unit
+    const authorizedRisks = allRisiko.filter(r => {
+      const riskoAsesmenId = r.asesmen_id;
+      const asesmenUnitId = asesmenUnitMap.get(riskoAsesmenId);
+      return asesmenUnitId === userUnitId;
+    });
+
     // Convert to report items
-    let items: RiskReportItem[] = allRisiko.map(r => {
+    let items: RiskReportItem[] = authorizedRisks.map(r => {
       const assessment = riskAssessmentMap.get(r.id);
       const assets = riskAssetsMap.get(r.id) || [];
 
@@ -558,13 +737,43 @@ export const reportsService = {
   },
 
   /**
-   * Get treatment report summary
-   * Phase 8.1: Uses actual RENCANA_PENANGANAN data
+   * TASK 1: Get treatment report summary
+   * @param userUnitId - Required: User's unit ID for fail-closed authorization
+   * PHASE 8 TASK 6.2: UNIT-SCOPED AUTHORIZATION FIX
+   * 
+   * Authorization Chain: Treatment → Risk → Assessment → Unit
+   * Filter treatments by authorized unit BEFORE aggregation
    */
-  async getTreatmentReportSummary(): Promise<TreatmentReportSummary> {
+  async getTreatmentReportSummary(userUnitId: number): Promise<TreatmentReportSummary> {
+    // Fail-closed authorization validation
+    validateUnitAuthorization(userUnitId);
+    
     await new Promise(resolve => setTimeout(resolve, 300));
 
     const allTreatments = await rencanaPenangananService.getAll();
+    const allRisiko = await risikoService.getAll();
+    const allAsesmen = await asesmenService.getAll();
+
+    // Build assessment map: asesmen_id → unit_id
+    const asesmenUnitMap = new Map<number, number>();
+    allAsesmen.forEach(a => {
+      asesmenUnitMap.set(a.id, a.unit_id);
+    });
+
+    // Build risk map: risk_id → asesmen_id
+    const riskoAsesmenMap = new Map<number, number>();
+    allRisiko.forEach(r => {
+      riskoAsesmenMap.set(r.id, r.asesmen_id);
+    });
+
+    // Filter treatments by authorized unit
+    const authorizedTreatments = allTreatments.filter(t => {
+      const riskoAsesmenId = riskoAsesmenMap.get(t.risiko_id);
+      if (!riskoAsesmenId) return false; // Orphaned treatment
+      
+      const asesmenUnitId = asesmenUnitMap.get(riskoAsesmenId);
+      return asesmenUnitId === userUnitId;
+    });
 
     const byStatus: Record<string, number> = {};
     const byStrategy: Record<string, number> = {};
@@ -573,8 +782,8 @@ export const reportsService = {
 
     const now = new Date();
 
-    // Calculate progress for each treatment
-    for (const treatment of allTreatments) {
+    // Calculate progress for each authorized treatment
+    for (const treatment of authorizedTreatments) {
       // Determine actual status (check for overdue)
       const targetDate = new Date(treatment.tgl_target);
       let actualStatus = treatment.status;
@@ -601,26 +810,57 @@ export const reportsService = {
     }
 
     return {
-      totalTreatments: allTreatments.length,
+      totalTreatments: authorizedTreatments.length,
       byStatus,
       byStrategy,
-      avgProgress: allTreatments.length > 0 ? totalProgress / allTreatments.length : 0,
+      avgProgress: authorizedTreatments.length > 0 ? totalProgress / authorizedTreatments.length : 0,
       overdueTreatments: overdue,
     };
   },
 
   /**
-   * Get treatment report data with filters
-   * Phase 8.1: Uses actual RENCANA_PENANGANAN data
+   * TASK 1: Get treatment report data with filters
+   * @param filters - Report filter options
+   * @param userUnitId - Required: User's unit ID for fail-closed authorization
+   * PHASE 8 TASK 6.2: UNIT-SCOPED AUTHORIZATION FIX
+   * 
+   * Authorization Chain: Treatment → Risk → Assessment → Unit
+   * Filter treatments by authorized unit BEFORE aggregation and export
    */
-  async getTreatmentReportData(filters?: TreatmentReportFilters): Promise<TreatmentReportItem[]> {
+  async getTreatmentReportData(filters: TreatmentReportFilters | undefined, userUnitId: number): Promise<TreatmentReportItem[]> {
+    // Fail-closed authorization validation
+    validateUnitAuthorization(userUnitId);
+    
     await new Promise(resolve => setTimeout(resolve, 300));
 
     const allTreatments = await rencanaPenangananService.getAll();
+    const allRisiko = await risikoService.getAll();
+    const allAsesmen = await asesmenService.getAll();
+
+    // Build assessment map: asesmen_id → unit_id
+    const asesmenUnitMap = new Map<number, number>();
+    allAsesmen.forEach(a => {
+      asesmenUnitMap.set(a.id, a.unit_id);
+    });
+
+    // Build risk map: risk_id → asesmen_id
+    const riskoAsesmenMap = new Map<number, number>();
+    allRisiko.forEach(r => {
+      riskoAsesmenMap.set(r.id, r.asesmen_id);
+    });
+
+    // Filter treatments by authorized unit
+    const authorizedTreatments = allTreatments.filter(t => {
+      const riskoAsesmenId = riskoAsesmenMap.get(t.risiko_id);
+      if (!riskoAsesmenId) return false; // Orphaned treatment
+      
+      const asesmenUnitId = asesmenUnitMap.get(riskoAsesmenId);
+      return asesmenUnitId === userUnitId;
+    });
 
     // Convert to report items with progress
     const items: TreatmentReportItem[] = await Promise.all(
-      allTreatments.map(async (t) => {
+      authorizedTreatments.map(async (t) => {
         // Get latest progress
         const progressEntries = await progresService.getByRencana(t.id_rencana);
         let progres = 0;
@@ -667,9 +907,13 @@ export const reportsService = {
   },
 
   /**
-   * Get document report data
+   * TASK 1: Get document report data
+   * @param userUnitId - Required: User's unit ID for fail-closed authorization
    */
-  async getDocumentReportData() {
+  async getDocumentReportData(userUnitId: number) {
+    // Fail-closed authorization validation
+    validateUnitAuthorization(userUnitId);
+    
     await new Promise(resolve => setTimeout(resolve, 300));
 
     const docStats = await documentService.getStats();
@@ -687,5 +931,101 @@ export const reportsService = {
       activeSOPs: sopResult.data.filter(s => s.status === 'aktif').length,
       sops: sopResult.data,
     };
+  },
+
+  // ─── TASK 3: CSV Export Methods ──────────────────────────────────────────
+
+  /**
+   * TASK 3: Export asset report data to CSV
+   * @param userUnitId - Required: User's unit ID for fail-closed authorization
+   */
+  async exportAssetReportCSV(userUnitId: number): Promise<void> {
+    validateUnitAuthorization(userUnitId);
+    
+    try {
+      const assets = await this.getAssetReportData({}, userUnitId);
+      
+      const data = assets.map(a => ({
+        'Kode': a.kode,
+        'Nama Aset': a.nama,
+        'Kategori': a.kategori,
+        'Pemilik': a.pemilik,
+        'Lokasi': a.lokasi,
+        'Kondisi': a.kondisi,
+        'Status': a.status,
+        'Nilai (Rp)': a.nilai_aset.toLocaleString('id-ID'),
+        'Kerahasiaan': a.kerahasiaan,
+        'Integritas': a.integritas,
+        'Ketersediaan': a.ketersediaan,
+      }));
+      
+      const headers = Object.keys(data[0] || {});
+      const csv = convertToCSV(data, headers);
+      const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, -5);
+      downloadCSV(csv, `laporan-aset-${timestamp}.csv`);
+    } catch (err) {
+      console.error('[reportsService.exportAssetReportCSV] Export failed:', err);
+      throw new Error('Gagal mengekspor laporan aset');
+    }
+  },
+
+  /**
+   * TASK 3: Export risk report data to CSV
+   * @param userUnitId - Required: User's unit ID for fail-closed authorization
+   */
+  async exportRiskReportCSV(userUnitId: number): Promise<void> {
+    validateUnitAuthorization(userUnitId);
+    
+    try {
+      const risks = await this.getRiskReportData({}, userUnitId);
+      
+      const data = risks.map(r => ({
+        'Kode': r.kode,
+        'Skenario': r.skenario,
+        'Level': r.level,
+        'Likelihood': r.kemungkinan ?? '-',
+        'Impact': r.dampak ?? '-',
+        'Aset Terkait': r.aset.join('; '),
+      }));
+      
+      const headers = Object.keys(data[0] || {});
+      const csv = convertToCSV(data, headers);
+      const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, -5);
+      downloadCSV(csv, `laporan-risiko-${timestamp}.csv`);
+    } catch (err) {
+      console.error('[reportsService.exportRiskReportCSV] Export failed:', err);
+      throw new Error('Gagal mengekspor laporan risiko');
+    }
+  },
+
+  /**
+   * TASK 3: Export treatment report data to CSV
+   * @param userUnitId - Required: User's unit ID for fail-closed authorization
+   */
+  async exportTreatmentReportCSV(userUnitId: number): Promise<void> {
+    validateUnitAuthorization(userUnitId);
+    
+    try {
+      const treatments = await this.getTreatmentReportData({}, userUnitId);
+      
+      const data = treatments.map(t => ({
+        'ID Treatment': t.id_rencana,
+        'ID Risiko': t.id_risiko,
+        'Deskripsi': t.deskripsi,
+        'Strategi': t.strategi,
+        'PIC': t.pic,
+        'Status': t.status,
+        'Progress (%)': t.progres ?? 0,
+        'Target': t.tgl_target,
+      }));
+      
+      const headers = Object.keys(data[0] || {});
+      const csv = convertToCSV(data, headers);
+      const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, -5);
+      downloadCSV(csv, `laporan-penanganan-${timestamp}.csv`);
+    } catch (err) {
+      console.error('[reportsService.exportTreatmentReportCSV] Export failed:', err);
+      throw new Error('Gagal mengekspor laporan penanganan');
+    }
   },
 };
