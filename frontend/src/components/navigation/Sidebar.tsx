@@ -53,6 +53,9 @@ export function Sidebar({ collapsed, mobileOpen, onMobileClose }: SidebarProps) 
                   <li key={item.path}>
                     <NavLink
                       to={item.path}
+                      onClick={() => {
+                        if (mobileOpen) onMobileClose();
+                      }}
                       title={collapsed ? item.label : undefined}
                       className={clsx(
                         'group flex items-center gap-3 rounded-md px-3 py-2.5 text-sm font-medium transition-colors',

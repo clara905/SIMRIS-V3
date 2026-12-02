@@ -3,6 +3,7 @@ import { Plus, Eye, Pencil, Trash2, X } from 'lucide-react';
 import { assetService, type AssetSummary } from '@/services/asset.service';
 import type { Asset, AssetCategory, AssetStatus, AssetCondition } from '@/types/risk.types';
 import type { PaginatedResponse } from '@/types/common.types';
+import { useAuth } from '@/contexts/AuthContext';
 import { PageHeader } from '@/components/common/PageHeader';
 import { SearchInput } from '@/components/common/SearchInput';
 import { Button } from '@/components/ui/Button';
@@ -89,6 +90,9 @@ function formatCurrency(value: number): string {
 // ─── Component ───────────────────────────────────────────────────────────────
 
 export function AssetsPage() {
+  const { user } = useAuth();
+  const userUnitId = user?.unit?.id;
+  
   const [summary, setSummary] = useState<AssetSummary | null>(null);
   const [result, setResult] = useState<PaginatedResponse<Asset> | null>(null);
   const [loading, setLoading] = useState(true);
@@ -104,33 +108,40 @@ export function AssetsPage() {
   const [viewTarget, setViewTarget] = useState<Asset | null>(null);
 
   const fetchData = useCallback(() => {
+    if (!userUnitId) return;
+    
     setLoading(true);
     Promise.all([
-      assetService.getSummary(),
+      assetService.getSummary(userUnitId),
       assetService.list({ 
         q: search, 
         kategori: category || undefined, 
         status: status || undefined,
         kondisi: kondisi || undefined,
-        page 
+        page,
+        userUnitId
       })
     ])
       .then(([summaryData, assetsData]) => {
         setSummary(summaryData);
         setResult(assetsData);
       })
+      .catch((error) => {
+        console.error('Failed to fetch assets:', error);
+        setResult(null);
+      })
       .finally(() => setLoading(false));
-  }, [search, category, status, kondisi, page]);
+  }, [search, category, status, kondisi, page, userUnitId]);
 
   useEffect(() => { 
     fetchData(); 
   }, [fetchData]);
 
   const handleDelete = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || !userUnitId) return;
     setDeleting(true);
     try {
-      await assetService.delete(deleteTarget.id);
+      await assetService.delete(deleteTarget.id, userUnitId);
       setDeleteTarget(null);
       fetchData();
     } catch (error) {

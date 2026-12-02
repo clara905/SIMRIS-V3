@@ -17,7 +17,7 @@ export interface Dokumen {
   kode_dokumen: string;
   judul: string;
   tipe_dokumen: string;
-  unit_pemilik: string | null;
+  unit_pemilik: number; // Changed from string | null to number
   nama_file_asli: string;
   ekstensi: string;
   mime_type: string | null;
@@ -46,7 +46,7 @@ export interface SOP {
   kode: string;
   judul: string;
   deskripsi: string | null;
-  unit_pemilik: string;
+  unit_pemilik: number; // Changed from string to number for authorization consistency
   versi_aktif: string | null;
   tanggal_terakhir_review: string | null;
   status: 'draft' | 'aktif' | 'revisi' | 'nonaktif';

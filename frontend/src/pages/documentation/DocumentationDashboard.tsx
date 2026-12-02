@@ -7,7 +7,9 @@ import {
   BookOpen,
   ArrowRight,
   Clock,
+  Plus,
 } from 'lucide-react';
+import { useAuth } from '@/contexts/AuthContext';
 import { documentService, type DocumentationStats } from '@/services/document.service';
 import type { Dokumen } from '@/types/document.types';
 import { getFileIcon, formatFileSize, getDocumentStatusBadge } from '@/types/document.types';
@@ -17,6 +19,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { PageLoader } from '@/components/ui/LoadingSpinner';
 import { PageHeader } from '@/components/common/PageHeader';
+import { DocumentModal } from './DocumentModal';
 
 function formatRelativeTime(dateString: string): string {
   const date = new Date(dateString);
@@ -32,22 +35,48 @@ function formatRelativeTime(dateString: string): string {
 }
 
 export function DocumentationDashboard() {
+  const { user } = useAuth();
+  const userUnitId = user?.unit?.id;
+  
   const [stats, setStats] = useState<DocumentationStats | null>(null);
   const [loading, setLoading] = useState(true);
+  const [modalOpen, setModalOpen] = useState(false);
 
-  useEffect(() => {
-    documentService.getStats()
+  const refreshStats = () => {
+    if (!userUnitId) return;
+    documentService
+      .getStats(userUnitId)
       .then(setStats)
       .finally(() => setLoading(false));
-  }, []);
+  };
+
+  useEffect(() => {
+    refreshStats();
+  }, [userUnitId]);
+
+  const handleModalSaved = () => {
+    setModalOpen(false);
+    refreshStats();
+  };
 
   if (loading) return <PageLoader />;
+
+  const recentDocuments = stats?.recentDocuments ?? [];
+  const hasDocuments = recentDocuments.length > 0;
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Dokumentasi"
         description="Kelola dokumen dan SOP keamanan informasi"
+        action={
+          <Button 
+            leftIcon={<Plus className="h-4 w-4" />}
+            onClick={() => setModalOpen(true)}
+          >
+            Tambah Dokumen
+          </Button>
+        }
       />
 
       {/* Stats */}
@@ -94,14 +123,22 @@ export function DocumentationDashboard() {
             </Link>
           </div>
           <div className="divide-y divide-border">
-            {!stats?.recentDocuments || stats.recentDocuments.length === 0 ? (
-              <div className="px-5 py-8 text-center">
+            {!hasDocuments ? (
+              <div className="px-5 py-12 text-center">
                 <FileText className="mx-auto h-10 w-10 text-text-muted" />
                 <p className="mt-2 text-sm font-medium text-text-primary">Belum ada dokumen</p>
-                <p className="mt-1 text-xs text-text-muted">Dokumen yang diunggah akan muncul di sini</p>
+                <p className="mt-1 text-xs text-text-muted">Mulai dengan menambahkan dokumen pertama Anda.</p>
+                <Button 
+                  className="mt-4"
+                  size="sm"
+                  leftIcon={<Plus className="h-4 w-4" />}
+                  onClick={() => setModalOpen(true)}
+                >
+                  Tambah Dokumen
+                </Button>
               </div>
             ) : (
-              stats.recentDocuments.map((doc) => {
+              stats?.recentDocuments?.map((doc) => {
                 const statusBadge = getDocumentStatusBadge(doc.status_scan);
                 return (
                   <Link
@@ -223,6 +260,14 @@ export function DocumentationDashboard() {
           </div>
         </div>
       </Card>
+
+      {/* Create Document Modal */}
+      <DocumentModal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        initialData={null}
+        onSaved={handleModalSaved}
+      />
     </div>
   );
 }

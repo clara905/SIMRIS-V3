@@ -1,7 +1,8 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Server, Download, Eye, TrendingUp, Package, AlertCircle } from 'lucide-react';
-import { reportsService, type AssetReportSummary, type AssetReportFilters } from '@/services/reports.service';
+import { reportsService, type AssetReportSummary } from '@/services/reports.service';
+import { useAuth } from '@/contexts/AuthContext';
 import type { Asset } from '@/types/risk.types';
 import { PageHeader, Breadcrumb } from '@/components/common/PageHeader';
 import { SearchInput } from '@/components/common/SearchInput';
@@ -81,6 +82,7 @@ function ciaLabel(val: number): string {
 
 export function AssetReport() {
   const navigate = useNavigate();
+  const { user } = useAuth();
   const [summary, setSummary] = useState<AssetReportSummary | null>(null);
   const [assets, setAssets] = useState<Asset[]>([]);
   const [loading, setLoading] = useState(true);
@@ -91,12 +93,19 @@ export function AssetReport() {
   const [status, setStatus] = useState('');
 
   const fetchData = useCallback(async () => {
+    // TASK 2: Fail-closed authorization - require user auth and unit
+    if (!user || !user.unit?.id) {
+      setError('Akses ditolak: Anda harus memiliki unit yang terkait untuk melihat laporan.');
+      setLoading(false);
+      return;
+    }
+
     setLoading(true);
     setError(null);
     try {
       const [summaryData, assetData] = await Promise.all([
-        reportsService.getAssetReportSummary(),
-        reportsService.getAssetReportData({ search, category, condition, status }),
+        reportsService.getAssetReportSummary(user.unit.id),
+        reportsService.getAssetReportData({ search, category, condition, status }, user.unit.id),
       ]);
       setSummary(summaryData);
       setAssets(assetData);
@@ -106,7 +115,7 @@ export function AssetReport() {
     } finally {
       setLoading(false);
     }
-  }, [search, category, condition, status]);
+  }, [user, search, category, condition, status]);
 
   useEffect(() => {
     fetchData();
@@ -132,11 +141,17 @@ export function AssetReport() {
     navigate(`/aset/${asset.id}`);
   };
 
-  const handleExport = () => {
-    alert('Fitur ekspor akan tersedia setelah integrasi backend.\n\nData yang akan diekspor:\n' +
-      `- Total Aset: ${summary?.totalAssets}\n` +
-      `- Kategori: ${Object.keys(summary?.byCategory || {}).length} kategori\n` +
-      `- Format: PDF / Excel`);
+  const handleExport = async () => {
+    try {
+      if (!user || !user.unit?.id) {
+        alert('Akses ditolak: Unit tidak ditemukan');
+        return;
+      }
+      await reportsService.exportAssetReportCSV(user.unit.id);
+    } catch (err) {
+      console.error('[AssetReport] Export failed:', err);
+      alert('Gagal mengekspor laporan. Silakan coba lagi.');
+    }
   };
 
   const hasFilters = search || category || condition || status;
@@ -262,7 +277,7 @@ export function AssetReport() {
                     innerRadius={55}
                     fill="#762127"
                   >
-                    {categoryData.map((entry, index) => (
+                    {categoryData.map((_entry, index) => (
                       <Cell key={`cell-${index}`} fill={`hsl(${index * 45}, 60%, 50%)`} />
                     ))}
                   </Pie>
@@ -337,19 +352,19 @@ export function AssetReport() {
           <div className="flex flex-wrap gap-2">
             <Select
               value={category}
-              onChange={handleCategoryChange}
+              onChange={(e) => handleCategoryChange(e.target.value)}
               options={CATEGORY_OPTIONS}
               className="w-40"
             />
             <Select
               value={condition}
-              onChange={handleConditionChange}
+              onChange={(e) => handleConditionChange(e.target.value)}
               options={CONDITION_OPTIONS}
               className="w-40"
             />
             <Select
               value={status}
-              onChange={handleStatusChange}
+              onChange={(e) => handleStatusChange(e.target.value)}
               options={STATUS_OPTIONS}
               className="w-40"
             />

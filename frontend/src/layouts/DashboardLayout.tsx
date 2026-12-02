@@ -1,11 +1,48 @@
-import { useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { Outlet } from 'react-router-dom';
 import { Sidebar } from '@/components/navigation/Sidebar';
 import { Topbar } from '@/components/navigation/Topbar';
+import { useAuth } from '@/contexts/AuthContext';
+import {
+  notificationService,
+  MOCK_NOTIFICATIONS_STORAGE_KEY,
+  NOTIFICATIONS_UPDATED_EVENT,
+} from '@/services/notification.service';
 
 export function DashboardLayout() {
+  const { user } = useAuth();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen,   setMobileMenuOpen  ] = useState(false);
+
+  const computeUnreadCount = useCallback(() => {
+    return notificationService.getUnreadCountSync({
+      userId: user?.id,
+      userUnitId: user?.unit?.id,
+      roleKode: user?.role?.kode,
+    });
+  }, [user?.id, user?.unit?.id, user?.role?.kode]);
+
+  const [unreadCount, setUnreadCount] = useState<number>(() => computeUnreadCount());
+
+  useEffect(() => {
+    setUnreadCount(computeUnreadCount());
+
+    const handleNotificationsUpdated = () => {
+      setUnreadCount(computeUnreadCount());
+    };
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === MOCK_NOTIFICATIONS_STORAGE_KEY || e.key === null) {
+        setUnreadCount(computeUnreadCount());
+      }
+    };
+
+    window.addEventListener(NOTIFICATIONS_UPDATED_EVENT, handleNotificationsUpdated);
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      window.removeEventListener(NOTIFICATIONS_UPDATED_EVENT, handleNotificationsUpdated);
+      window.removeEventListener('storage', handleStorage);
+    };
+  }, [computeUnreadCount]);
 
   return (
     <div className="flex h-screen overflow-hidden bg-surface-base">
@@ -50,7 +87,7 @@ export function DashboardLayout() {
           sidebarCollapsed={sidebarCollapsed}
           onToggleSidebar={() => setSidebarCollapsed(v => !v)}
           onMobileMenuOpen={() => setMobileMenuOpen(true)}
-          notificationCount={2}
+          notificationCount={unreadCount}
         />
 
         <main className="flex-1 overflow-y-auto">

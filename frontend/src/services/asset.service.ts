@@ -10,6 +10,13 @@ export interface AssetSummary {
   asetTidakAktif: number;
 }
 
+// ─── Authorization Helpers ──────────────────────────────────────────────────
+
+function isAssetAuthorizedForUnit(asset: Asset, userUnitId: number): boolean {
+  // Asset must belong to user's unit
+  return asset.unit_id === userUnitId;
+}
+
 // ─── Mock Data ───────────────────────────────────────────────────────────────
 
 let MOCK_ASSETS: Asset[] = [
@@ -252,28 +259,53 @@ function calculateSummary(): AssetSummary {
 
 export const assetService = {
   /**
-   * Get asset summary statistics
+   * Get asset summary statistics - STAFF user unit only
+   * Mandatory userUnitId: fail-closed authorization
    */
-  async getSummary(): Promise<AssetSummary> {
+  async getSummary(userUnitId: number): Promise<AssetSummary> {
     await delay(300);
-    return calculateSummary();
+    
+    // Validate authorization - must have valid userUnitId
+    if (!Number.isInteger(userUnitId) || userUnitId <= 0) {
+      throw new Error('User unit ID required - cannot determine authorization scope');
+    }
+    
+    // Filter to user's unit only
+    const assets = MOCK_ASSETS.filter(a => a.unit_id === userUnitId);
+    
+    return {
+      totalAset: assets.length,
+      asetAktif: assets.filter(a => a.status === 'Aktif').length,
+      asetPemeliharaan: assets.filter(a => a.status === 'Pemeliharaan').length,
+      asetTidakAktif: assets.filter(a => a.status === 'Tidak Aktif').length,
+    };
   },
 
   /**
-   * List assets with filtering and pagination
+   * List assets with filtering and pagination - STAFF user unit only
+   * Mandatory userUnitId: fail-closed authorization
    */
-  async list(params?: { 
+  async list(params: { 
     q?: string; 
     kategori?: string; 
     status?: string; 
     kondisi?: string;
     page?: number;
+    userUnitId: number;
   }): Promise<PaginatedResponse<Asset>> {
     await delay();
     const perPage = 10;
-    const page = params?.page ?? 1;
+    const page = params.page ?? 1;
+
+    // Validate authorization - must have valid userUnitId
+    if (!Number.isInteger(params.userUnitId) || params.userUnitId <= 0) {
+      throw new Error('User unit ID required - cannot determine authorization scope');
+    }
 
     let filtered = [...MOCK_ASSETS];
+    
+    // Filter by user's unit - MANDATORY authorization
+    filtered = filtered.filter((a) => a.unit_id === params.userUnitId);
     
     // Search by name or code
     if (params?.q) {
@@ -320,20 +352,41 @@ export const assetService = {
   },
 
   /**
-   * Get single asset by ID
+   * Get single asset by ID with authorization
+   * Mandatory userUnitId: fail-closed authorization
    */
-  async get(id: number): Promise<Asset> {
+  async get(id: number, userUnitId: number): Promise<Asset> {
     await delay(300);
+    
+    // Validate authorization - must have valid userUnitId
+    if (!Number.isInteger(userUnitId) || userUnitId <= 0) {
+      throw new Error('User unit ID required - cannot determine authorization scope');
+    }
+    
     const asset = MOCK_ASSETS.find((a) => a.id === id);
-    if (!asset) throw new Error('Aset tidak ditemukan.');
+    if (!asset) {
+      throw new Error('Aset tidak ditemukan.');
+    }
+    
+    // Verify asset belongs to user's unit
+    if (!isAssetAuthorizedForUnit(asset, userUnitId)) {
+      throw new Error('Aset milik unit lain - akses ditolak');
+    }
+    
     return asset;
   },
 
   /**
-   * Create new asset
+   * Create new asset with authorization
+   * Mandatory userUnitId: enforced assignment to authenticated user's unit
    */
-  async create(payload: Omit<Asset, 'id'>): Promise<Asset> {
+  async create(payload: Omit<Asset, 'id'>, userUnitId: number): Promise<Asset> {
     await delay(600);
+    
+    // Validate authorization - must have valid userUnitId
+    if (!Number.isInteger(userUnitId) || userUnitId <= 0) {
+      throw new Error('User unit ID required - cannot determine authorization scope');
+    }
     
     // Check for duplicate kode
     const exists = MOCK_ASSETS.find(a => a.kode === payload.kode);
@@ -341,18 +394,33 @@ export const assetService = {
       throw new Error(`Kode aset "${payload.kode}" sudah digunakan.`);
     }
     
-    const newAsset: Asset = { ...payload, id: nextId++ };
-    MOCK_ASSETS.push(newAsset);
-    return newAsset;
+    // Enforce asset belongs to user's unit
+    const assetWithUnit: Asset = { ...payload, id: nextId++, unit_id: userUnitId };
+    MOCK_ASSETS.push(assetWithUnit);
+    return assetWithUnit;
   },
 
   /**
-   * Update existing asset
+   * Update existing asset with authorization
+   * Mandatory userUnitId: ownership verification before modification
    */
-  async update(id: number, payload: Partial<Omit<Asset, 'id'>>): Promise<Asset> {
+  async update(id: number, payload: Partial<Omit<Asset, 'id'>>, userUnitId: number): Promise<Asset> {
     await delay(600);
+    
+    // Validate authorization - must have valid userUnitId
+    if (!Number.isInteger(userUnitId) || userUnitId <= 0) {
+      throw new Error('User unit ID required - cannot determine authorization scope');
+    }
+    
     const index = MOCK_ASSETS.findIndex((a) => a.id === id);
-    if (index === -1) throw new Error('Aset tidak ditemukan.');
+    if (index === -1) {
+      throw new Error('Aset tidak ditemukan.');
+    }
+    
+    // Verify asset belongs to user's unit before allowing update
+    if (!isAssetAuthorizedForUnit(MOCK_ASSETS[index], userUnitId)) {
+      throw new Error('Aset milik unit lain - akses ditolak');
+    }
     
     // Check for duplicate kode if updating kode
     if (payload.kode && payload.kode !== MOCK_ASSETS[index].kode) {
@@ -362,17 +430,36 @@ export const assetService = {
       }
     }
     
-    MOCK_ASSETS[index] = { ...MOCK_ASSETS[index], ...payload };
+    // Prevent changing unit_id via update
+    const updatePayload = { ...payload };
+    delete (updatePayload as any).unit_id;
+    
+    MOCK_ASSETS[index] = { ...MOCK_ASSETS[index], ...updatePayload };
     return MOCK_ASSETS[index];
   },
 
   /**
-   * Delete asset
+   * Delete asset with authorization
+   * Mandatory userUnitId: ownership verification before deletion
    */
-  async delete(id: number): Promise<void> {
+  async delete(id: number, userUnitId: number): Promise<void> {
     await delay(400);
+    
+    // Validate authorization - must have valid userUnitId
+    if (!Number.isInteger(userUnitId) || userUnitId <= 0) {
+      throw new Error('User unit ID required - cannot determine authorization scope');
+    }
+    
     const index = MOCK_ASSETS.findIndex((a) => a.id === id);
-    if (index === -1) throw new Error('Aset tidak ditemukan.');
+    if (index === -1) {
+      throw new Error('Aset tidak ditemukan.');
+    }
+    
+    // Verify asset belongs to user's unit before allowing delete
+    if (!isAssetAuthorizedForUnit(MOCK_ASSETS[index], userUnitId)) {
+      throw new Error('Aset milik unit lain - akses ditolak');
+    }
+    
     MOCK_ASSETS = MOCK_ASSETS.filter((a) => a.id !== id);
   },
 };

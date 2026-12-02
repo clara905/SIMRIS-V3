@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { useLocation, Link } from 'react-router-dom';
+import { useLocation, useNavigate, Link } from 'react-router-dom';
 import {
   Menu,
   PanelLeftClose,
@@ -20,6 +20,15 @@ interface TopbarProps {
   onMobileMenuOpen: () => void;
   notificationCount?: number;
 }
+
+const EXTRA_ROUTE_LABELS: Record<string, string> = {
+  '/notifikasi': 'Notifikasi',
+  '/dokumentasi/library': 'Library Dokumen',
+  '/laporan/aset': 'Laporan Aset',
+  '/laporan/risiko': 'Laporan Risiko',
+  '/laporan/penanganan': 'Laporan Penanganan',
+  '/laporan/dokumentasi': 'Laporan Dokumentasi',
+};
 
 function getInitials(name: string): string {
   // Handle edge cases: null, undefined, empty, or non-string
@@ -45,9 +54,12 @@ function useBreadcrumb(): { label: string; path: string }[] {
   let acc = '';
   for (const seg of segments) {
     acc += '/' + seg;
+    if (acc === '/dashboard') continue;
     const match = NAV_ITEMS.find((n) => n.path === acc);
-    if (match && acc !== '/dashboard') {
+    if (match) {
       crumbs.push({ label: match.label, path: acc });
+    } else if (EXTRA_ROUTE_LABELS[acc]) {
+      crumbs.push({ label: EXTRA_ROUTE_LABELS[acc], path: acc });
     }
   }
   return crumbs;
@@ -55,6 +67,7 @@ function useBreadcrumb(): { label: string; path: string }[] {
 
 export function Topbar({ sidebarCollapsed, onToggleSidebar, onMobileMenuOpen, notificationCount = 0 }: TopbarProps) {
   const { user, logout } = useAuth();
+  const navigate = useNavigate();
   const breadcrumbs = useBreadcrumb();
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -123,20 +136,25 @@ export function Topbar({ sidebarCollapsed, onToggleSidebar, onMobileMenuOpen, no
           <Search className="h-4 w-4" />
         </button>
 
-        {/* Notifications */}
-        <div className="relative">
-          <button
-            className="rounded p-1.5 text-text-muted hover:bg-surface-muted"
-            aria-label={`Notifikasi${notificationCount > 0 ? ` (${notificationCount} belum dibaca)` : ''}`}
-          >
-            <Bell className="h-4 w-4" />
-          </button>
+        {/* Notifications — entire button & badge target navigates directly to /notifikasi */}
+        <button
+          type="button"
+          data-testid="topbar-notification-bell"
+          onClick={() => navigate('/notifikasi')}
+          className="relative inline-flex cursor-pointer items-center justify-center rounded-md p-2 text-text-muted transition-colors hover:bg-surface-muted hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
+          title="Buka Notifikasi"
+          aria-label={`Buka Notifikasi${notificationCount > 0 ? ` (${notificationCount} belum dibaca)` : ''}`}
+        >
+          <Bell className="h-4 w-4" aria-hidden="true" />
           {notificationCount > 0 && (
-            <span className="absolute -right-0.5 -top-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-brand text-[10px] font-bold text-white">
+            <span
+              data-testid="topbar-notification-badge"
+              className="pointer-events-none absolute right-0.5 top-0.5 flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-brand px-1 text-[10px] font-bold leading-none text-white tabular-nums"
+            >
               {notificationCount > 9 ? '9+' : notificationCount}
             </span>
           )}
-        </div>
+        </button>
 
         {/* User dropdown */}
         <div className="relative" ref={dropdownRef}>

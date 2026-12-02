@@ -30,15 +30,6 @@ export interface StaffRecentActivity {
   tipe: 'asesmen' | 'aset' | 'penanganan';
 }
 
-export interface StaffNotification {
-  id: number;
-  judul: string;
-  isi: string;
-  tipe: 'penting' | 'peringatan' | 'info';
-  dibaca: boolean;
-  waktu: string;
-}
-
 // ─── Mock Data ───────────────────────────────────────────────────────────────
 
 const MOCK_STAFF_STATS: StaffDashboardStats = {
@@ -123,33 +114,6 @@ const MOCK_STAFF_ACTIVITIES: StaffRecentActivity[] = [
   },
 ];
 
-const MOCK_STAFF_NOTIFICATIONS: StaffNotification[] = [
-  {
-    id: 1,
-    judul: 'Tenggat Asesmen Mendekati',
-    isi: 'Asesmen risiko sistem email harus diselesaikan dalam 3 hari.',
-    tipe: 'penting',
-    dibaca: false,
-    waktu: '1 jam lalu',
-  },
-  {
-    id: 2,
-    judul: 'Update Data Aset Diperlukan',
-    isi: 'Mohon perbarui data aset server database sebelum 20 Desember.',
-    tipe: 'peringatan',
-    dibaca: false,
-    waktu: '5 jam lalu',
-  },
-  {
-    id: 3,
-    judul: 'SOP Baru Tersedia',
-    isi: 'SOP terbaru untuk pengelolaan backup telah dipublikasikan.',
-    tipe: 'info',
-    dibaca: true,
-    waktu: '1 hari lalu',
-  },
-];
-
 // ─── Service ─────────────────────────────────────────────────────────────────
 
 function delay(ms = 500): Promise<void> {
@@ -179,13 +143,5 @@ export const dashboardService = {
   async getStaffActivities(): Promise<StaffRecentActivity[]> {
     await delay(300);
     return MOCK_STAFF_ACTIVITIES;
-  },
-
-  /**
-   * Get STAFF notifications
-   */
-  async getStaffNotifications(): Promise<StaffNotification[]> {
-    await delay(300);
-    return MOCK_STAFF_NOTIFICATIONS;
   },
 };

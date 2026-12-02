@@ -1,7 +1,9 @@
 import { useEffect, useState, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { BookOpen, Eye, Calendar } from 'lucide-react';
+import { BookOpen, Eye, Calendar, Plus } from 'lucide-react';
+import { useAuth } from '@/contexts/AuthContext';
 import { documentService } from '@/services/document.service';
+import { SOPModal } from './SOPModal';
 import type { SOP } from '@/types/document.types';
 import { getSOPStatusBadge } from '@/types/document.types';
 import type { PaginatedResponse } from '@/types/common.types';
@@ -42,13 +44,17 @@ function formatDate(dateString: string | null): string {
 
 export function SOPList() {
   const navigate = useNavigate();
+  const { user } = useAuth();
   const [result, setResult] = useState<PaginatedResponse<SOP> | null>(null);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const [page, setPage] = useState(1);
+  const [modalOpen, setModalOpen] = useState(false);
 
   const fetchSOPs = useCallback(() => {
+    if (!user) return;
+    
     setLoading(true);
     documentService
       .getSOPs({
@@ -56,10 +62,15 @@ export function SOPList() {
         per_page: 15,
         search,
         status,
+        userUnitId: user.unitId,
       })
       .then(setResult)
+      .catch(err => {
+        console.error('Error fetching SOPs:', err);
+        setResult(null);
+      })
       .finally(() => setLoading(false));
-  }, [page, search, status]);
+  }, [page, search, status, user]);
 
   useEffect(() => {
     fetchSOPs();
@@ -79,15 +90,42 @@ export function SOPList() {
     navigate(`/sop/${sop.id}`);
   };
 
+  const handleCreateSOP = () => {
+    setModalOpen(true);
+  };
+
+  const handleSOPSaved = () => {
+    setModalOpen(false);
+    fetchSOPs();
+  };
+
+  if (!user) {
+    return (
+      <div className="flex items-center justify-center py-12">
+        <PageLoader />
+      </div>
+    );
+  }
+
   const sops = result?.data ?? [];
   const hasFilters = search || status;
 
   return (
     <div className="space-y-5">
-      <PageHeader
-        title="Standard Operating Procedure (SOP)"
-        description="Kelola SOP keamanan informasi dan kontrol terkait"
-      />
+      <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
+        <PageHeader
+          title="Standard Operating Procedure (SOP)"
+          description="Kelola SOP keamanan informasi dan kontrol terkait"
+        />
+        <Button
+          onClick={handleCreateSOP}
+          variant="primary"
+          size="sm"
+          icon={Plus}
+        >
+          Tambah SOP
+        </Button>
+      </div>
 
       {/* Filters */}
       <Card padding="md">
@@ -244,6 +282,14 @@ export function SOPList() {
           </div>
         </Card>
       )}
+
+      {/* SOP Modal for create */}
+      <SOPModal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        initialData={null}
+        onSaved={handleSOPSaved}
+      />
     </div>
   );
 }

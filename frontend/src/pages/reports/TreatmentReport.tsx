@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { ShieldCheck, Download, Eye, Clock, CheckCircle, AlertTriangle } from 'lucide-react';
 import { reportsService, type TreatmentReportSummary } from '@/services/reports.service';
+import { useAuth } from '@/contexts/AuthContext';
 import { PageHeader, Breadcrumb } from '@/components/common/PageHeader';
 import { SearchInput } from '@/components/common/SearchInput';
 import { Button } from '@/components/ui/Button';
@@ -28,7 +29,8 @@ const STATUS_OPTIONS = [
   { value: '', label: 'Semua Status' },
   { value: 'selesai', label: 'Selesai' },
   { value: 'sedang_berjalan', label: 'Sedang Berjalan' },
-  { value: 'belum_mulai', label: 'Belum Mulai' },
+  { value: 'belum_dimulai', label: 'Belum Mulai' },
+  { value: 'terlambat', label: 'Terlambat' },
 ];
 
 // ─── Helper Functions ────────────────────────────────────────────────────────
@@ -61,6 +63,7 @@ function formatDate(dateString: string): string {
 // ─── Component ───────────────────────────────────────────────────────────────
 
 export function TreatmentReport() {
+  const { user } = useAuth();
   const [summary, setSummary] = useState<TreatmentReportSummary | null>(null);
   const [treatments, setTreatments] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -69,22 +72,30 @@ export function TreatmentReport() {
   const [status, setStatus] = useState('');
 
   const fetchData = useCallback(async () => {
+    // TASK 2: Fail-closed authorization - require user auth, identity, and unit
+    if (!user || !user.id || !user.unit?.id) {
+      setError('Akses ditolak: Anda harus memiliki unit yang terkait untuk melihat laporan.');
+      setLoading(false);
+      return;
+    }
+
     setLoading(true);
     setError(null);
     try {
       const [summaryData, treatmentData] = await Promise.all([
-        reportsService.getTreatmentReportSummary(),
-        reportsService.getTreatmentReportData({ status, search }),
+        reportsService.getTreatmentReportSummary(user.unit.id, user.id),
+        reportsService.getTreatmentReportData({ status, search }, user.unit.id, user.id),
       ]);
       setSummary(summaryData);
       setTreatments(treatmentData);
     } catch (err) {
       console.error('[TreatmentReport] Failed to fetch treatment report data:', err);
-      setError('Gagal memuat data laporan penanganan. Silakan coba lagi.');
+      const detail = err instanceof Error && err.message ? ` (${err.message})` : '';
+      setError(`Gagal memuat data laporan penanganan${detail}. Silakan coba lagi.`);
     } finally {
       setLoading(false);
     }
-  }, [status, search]);
+  }, [user, status, search]);
 
   useEffect(() => {
     fetchData();
@@ -98,11 +109,17 @@ export function TreatmentReport() {
     setStatus(value);
   };
 
-  const handleExport = () => {
-    alert('Fitur ekspor akan tersedia setelah integrasi backend.\n\nData yang akan diekspor:\n' +
-      `- Total Treatment: ${summary?.totalTreatments}\n` +
-      `- Rata-rata Progress: ${summary?.avgProgress.toFixed(1)}%\n` +
-      `- Format: PDF / Excel`);
+  const handleExport = async () => {
+    try {
+      if (!user || !user.id || !user.unit?.id) {
+        alert('Akses ditolak: Unit tidak ditemukan');
+        return;
+      }
+      await reportsService.exportTreatmentReportCSV(user.unit.id, user.id);
+    } catch (err) {
+      console.error('[TreatmentReport] Export failed:', err);
+      alert('Gagal mengekspor laporan. Silakan coba lagi.');
+    }
   };
 
   const hasFilters = search || status;
@@ -302,7 +319,7 @@ export function TreatmentReport() {
           <div className="flex flex-wrap gap-2">
             <Select
               value={status}
-              onChange={handleStatusChange}
+              onChange={(e) => handleStatusChange(e.target.value)}
               options={STATUS_OPTIONS}
               className="w-48"
             />

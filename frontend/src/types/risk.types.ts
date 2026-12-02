@@ -415,6 +415,3 @@ export interface Dokumen {
   diunggah_oleh: number;
   diunggah_pada: string;
 }
-  progres: number;
-  catatan: string | null;
-}

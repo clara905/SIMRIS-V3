@@ -50,7 +50,7 @@ const MOCK_DOCUMENTS: Dokumen[] = [
     kode_dokumen: 'DOK-ASM-001',
     judul: 'Laporan Asesmen Risiko TI Q1 2024',
     tipe_dokumen: 'asesmen',
-    unit_pemilik: 'TI',
+    unit_pemilik: 1, // Unit 1 (TI)
     nama_file_asli: 'asesmen-risiko-ti-q1-2024.pdf',
     ekstensi: '.pdf',
     mime_type: 'application/pdf',
@@ -67,7 +67,7 @@ const MOCK_DOCUMENTS: Dokumen[] = [
     kode_dokumen: 'DOK-PEN-001',
     judul: 'Bukti Implementasi Firewall Enterprise',
     tipe_dokumen: 'penanganan',
-    unit_pemilik: 'TI',
+    unit_pemilik: 1, // Unit 1
     nama_file_asli: 'implementasi-firewall-2024.pdf',
     ekstensi: '.pdf',
     mime_type: 'application/pdf',
@@ -84,7 +84,7 @@ const MOCK_DOCUMENTS: Dokumen[] = [
     kode_dokumen: 'DOK-SOP-001',
     judul: 'SOP Backup Data Server v2.0',
     tipe_dokumen: 'sop',
-    unit_pemilik: 'TI',
+    unit_pemilik: 1, // Unit 1
     nama_file_asli: 'sop-backup-data-v2.0.docx',
     ekstensi: '.docx',
     mime_type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -101,7 +101,7 @@ const MOCK_DOCUMENTS: Dokumen[] = [
     kode_dokumen: 'DOK-ASM-002',
     judul: 'Hasil Vulnerability Assessment 2024',
     tipe_dokumen: 'asesmen',
-    unit_pemilik: 'TI',
+    unit_pemilik: 1, // Unit 1
     nama_file_asli: 'vulnerability-assessment-2024.xlsx',
     ekstensi: '.xlsx',
     mime_type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -118,7 +118,7 @@ const MOCK_DOCUMENTS: Dokumen[] = [
     kode_dokumen: 'DOK-AST-001',
     judul: 'Foto Kondisi Server Ruang Data',
     tipe_dokumen: 'kondisi_aset',
-    unit_pemilik: 'TI',
+    unit_pemilik: 1, // Unit 1
     nama_file_asli: 'server-room-condition-march-2024.jpg',
     ekstensi: '.jpg',
     mime_type: 'image/jpeg',
@@ -135,7 +135,7 @@ const MOCK_DOCUMENTS: Dokumen[] = [
     kode_dokumen: 'DOK-PEN-002',
     judul: 'Bukti Pelatihan Kesadaran Keamanan',
     tipe_dokumen: 'penanganan',
-    unit_pemilik: 'TI',
+    unit_pemilik: 1, // Unit 1
     nama_file_asli: 'pelatihan-security-awareness-2024.pdf',
     ekstensi: '.pdf',
     mime_type: 'application/pdf',
@@ -147,7 +147,41 @@ const MOCK_DOCUMENTS: Dokumen[] = [
     diunggah_oleh_nama: 'Ahmad Fauzi',
     diunggah_pada: '2024-02-20T13:00:00Z',
   },
+  // ─── Temporary Unit 2 test document for cross-unit authorization verification ───
+  {
+    id: 7,
+    kode_dokumen: 'DOK-TEST-UNIT2',
+    judul: 'Test Document - Unit 2 (Keuangan)',
+    tipe_dokumen: 'asesmen',
+    unit_pemilik: 2, // Unit 2 (Keuangan) - for cross-unit authorization testing
+    nama_file_asli: 'test-unit2-document.pdf',
+    ekstensi: '.pdf',
+    mime_type: 'application/pdf',
+    ukuran_byte: 512000,
+    path_penyimpanan: '/dokumen/2024/03/test-unit2-document.pdf',
+    checksum: 'g9l0h8i1j2k3l4m5n6o7p8q9r0s1t2u3',
+    status_scan: 'clean',
+    diunggah_oleh: 4,
+    diunggah_oleh_nama: 'Budi Keuangan',
+    diunggah_pada: '2024-03-15T10:00:00Z',
+  },
 ];
+
+let nextId = MOCK_DOCUMENTS.length + 1;
+
+// ─── Authorization Helpers ──────────────────────────────────────────────────
+
+function isDocumentAuthorizedForUnit(document: Dokumen, userUnitId: number): boolean {
+  // Document must belong to user's unit
+  return document.unit_pemilik === userUnitId;
+}
+
+function isSOPAuthorizedForUnit(sop: SOP, userUnitId: number): boolean {
+  // SOP must belong to user's unit
+  return sop.unit_pemilik === userUnitId;
+}
+
+// ─── Mock SOP Data ───────────────────────────────────────────────────────────
 
 const MOCK_SOPS: SOP[] = [
   {
@@ -155,7 +189,7 @@ const MOCK_SOPS: SOP[] = [
     kode: 'SOP-TI-001',
     judul: 'Prosedur Backup dan Recovery Data',
     deskripsi: 'Standar operasional prosedur untuk melakukan backup dan pemulihan data pada sistem informasi',
-    unit_pemilik: 'TI',
+    unit_pemilik: 1, // Changed from 'TI' to numeric Unit 1
     versi_aktif: '2.0',
     tanggal_terakhir_review: '2024-01-15',
     status: 'aktif',
@@ -169,7 +203,7 @@ const MOCK_SOPS: SOP[] = [
     kode: 'SOP-TI-002',
     judul: 'Pengelolaan Akses Pengguna Sistem',
     deskripsi: 'Prosedur standar untuk pemberian, perubahan, dan pencabutan hak akses pengguna',
-    unit_pemilik: 'TI',
+    unit_pemilik: 1, // Unit 1
     versi_aktif: '1.5',
     tanggal_terakhir_review: '2024-02-20',
     status: 'aktif',
@@ -183,7 +217,7 @@ const MOCK_SOPS: SOP[] = [
     kode: 'SOP-TI-003',
     judul: 'Manajemen Patch dan Update Sistem',
     deskripsi: 'Prosedur untuk melakukan update dan patching sistem operasi dan aplikasi',
-    unit_pemilik: 'TI',
+    unit_pemilik: 1, // Unit 1
     versi_aktif: '1.0',
     tanggal_terakhir_review: null,
     status: 'revisi',
@@ -197,7 +231,7 @@ const MOCK_SOPS: SOP[] = [
     kode: 'SOP-TI-004',
     judul: 'Respons Insiden Keamanan Informasi',
     deskripsi: 'Prosedur tanggap darurat untuk menangani insiden keamanan informasi',
-    unit_pemilik: 'TI',
+    unit_pemilik: 1, // Unit 1
     versi_aktif: '3.0',
     tanggal_terakhir_review: '2024-03-10',
     status: 'aktif',
@@ -206,7 +240,24 @@ const MOCK_SOPS: SOP[] = [
     dibuat_pada: '2023-01-05T08:30:00Z',
     diperbarui_pada: '2024-03-10T15:00:00Z',
   },
+  // ─── Temporary Unit 2 test SOP for cross-unit authorization verification ───
+  {
+    id: 5,
+    kode: 'SOP-TEST-UNIT2',
+    judul: 'Test SOP - Unit 2 (Keuangan)',
+    deskripsi: 'Test SOP belonging to Unit 2 for authorization testing',
+    unit_pemilik: 2, // Unit 2 (Keuangan) - for cross-unit authorization testing
+    versi_aktif: '1.0',
+    tanggal_terakhir_review: null,
+    status: 'draft',
+    dibuat_oleh: 4,
+    dibuat_oleh_nama: 'Budi Keuangan',
+    dibuat_pada: '2024-03-15T10:00:00Z',
+    diperbarui_pada: '2024-03-15T10:00:00Z',
+  },
 ];
+
+// ─── Service Functions ───────────────────────────────────────────────────────
 
 const MOCK_SOP_VERSIONS: SOPVersi[] = [
   {
@@ -556,21 +607,29 @@ const MOCK_PENANGANAN_SOP: PenangananSOP[] = [
 
 export const documentService = {
   /**
-   * Get documentation dashboard statistics
+   * Get documentation dashboard statistics - STAFF user unit only
    */
-  async getStats(): Promise<DocumentationStats> {
+  async getStats(userUnitId: number): Promise<DocumentationStats> {
     // Simulate API delay
     await new Promise(resolve => setTimeout(resolve, 300));
 
-    const recentDocs = [...MOCK_DOCUMENTS]
+    // Validate authorization
+    if (!Number.isInteger(userUnitId) || userUnitId <= 0) {
+      throw new Error('User unit ID required - cannot determine authorization scope');
+    }
+
+    // Filter to user's unit only
+    const userDocs = MOCK_DOCUMENTS.filter(d => d.unit_pemilik === userUnitId);
+
+    const recentDocs = [...userDocs]
       .sort((a, b) => new Date(b.diunggah_pada).getTime() - new Date(a.diunggah_pada).getTime())
       .slice(0, 5);
 
     return {
-      totalDokumen: MOCK_DOCUMENTS.length,
-      dokumenAsesmen: MOCK_DOCUMENTS.filter(d => d.tipe_dokumen === 'asesmen').length,
-      dokumenPenanganan: MOCK_DOCUMENTS.filter(d => d.tipe_dokumen === 'penanganan').length,
-      dokumenSOP: MOCK_DOCUMENTS.filter(d => d.tipe_dokumen === 'sop').length,
+      totalDokumen: userDocs.length,
+      dokumenAsesmen: userDocs.filter(d => d.tipe_dokumen === 'asesmen').length,
+      dokumenPenanganan: userDocs.filter(d => d.tipe_dokumen === 'penanganan').length,
+      dokumenSOP: userDocs.filter(d => d.tipe_dokumen === 'sop').length,
       recentDocuments: recentDocs,
       documentActivity: [
         {
@@ -596,7 +655,8 @@ export const documentService = {
   },
 
   /**
-   * Get paginated document list
+   * Get paginated document list - STAFF user unit only
+   * Mandatory userUnitId: fail-closed authorization
    */
   async getDocuments(params: {
     page?: number;
@@ -604,10 +664,19 @@ export const documentService = {
     search?: string;
     tipe_dokumen?: string;
     status_scan?: string;
+    userUnitId: number;
   }): Promise<PaginatedResponse<Dokumen>> {
     await new Promise(resolve => setTimeout(resolve, 400));
 
+    // Validate authorization - must have valid userUnitId
+    if (!Number.isInteger(params.userUnitId) || params.userUnitId <= 0) {
+      throw new Error('User unit ID required - cannot determine authorization scope');
+    }
+
     let filtered = [...MOCK_DOCUMENTS];
+
+    // Filter by user's unit - MANDATORY authorization
+    filtered = filtered.filter(d => d.unit_pemilik === params.userUnitId);
 
     // Filter by search
     if (params.search) {
@@ -664,25 +733,141 @@ export const documentService = {
   },
 
   /**
-   * Get document by ID
+   * Get document by ID with authorization
    */
-  async getDocument(id: number): Promise<Dokumen | null> {
+  async getDocument(id: number, userUnitId: number): Promise<Dokumen | null> {
     await new Promise(resolve => setTimeout(resolve, 200));
-    return MOCK_DOCUMENTS.find(d => d.id === id) || null;
+
+    // Validate authorization - must have valid userUnitId
+    if (!Number.isInteger(userUnitId) || userUnitId <= 0) {
+      throw new Error('User unit ID required - cannot determine authorization scope');
+    }
+
+    const document = MOCK_DOCUMENTS.find(d => d.id === id);
+    if (!document) {
+      return null;
+    }
+
+    // Verify document belongs to user's unit
+    if (!isDocumentAuthorizedForUnit(document, userUnitId)) {
+      throw new Error('Dokumen milik unit lain - akses ditolak');
+    }
+
+    return document;
   },
 
   /**
-   * Get SOP list
+   * Create new document with authorization
+   */
+  async create(data: Omit<Dokumen, 'id' | 'diunggah_pada'>, userUnitId: number): Promise<Dokumen> {
+    await new Promise(resolve => setTimeout(resolve, 600));
+
+    // Validate authorization - must have valid userUnitId
+    if (!Number.isInteger(userUnitId) || userUnitId <= 0) {
+      throw new Error('User unit ID required - cannot determine authorization scope');
+    }
+
+    // Check for duplicate kode
+    const exists = MOCK_DOCUMENTS.find(d => d.kode_dokumen === data.kode_dokumen);
+    if (exists) {
+      throw new Error(`Kode dokumen "${data.kode_dokumen}" sudah digunakan.`);
+    }
+
+    // Create new document with enforced unit assignment
+    const newDocument: Dokumen = {
+      ...data,
+      id: nextId++,
+      unit_pemilik: userUnitId,
+      diunggah_pada: new Date().toISOString(),
+    };
+
+    MOCK_DOCUMENTS.push(newDocument);
+    return newDocument;
+  },
+
+  /**
+   * Update existing document with authorization
+   */
+  async update(id: number, data: Partial<Omit<Dokumen, 'id' | 'diunggah_pada'>>, userUnitId: number): Promise<Dokumen> {
+    await new Promise(resolve => setTimeout(resolve, 600));
+
+    // Validate authorization - must have valid userUnitId
+    if (!Number.isInteger(userUnitId) || userUnitId <= 0) {
+      throw new Error('User unit ID required - cannot determine authorization scope');
+    }
+
+    const index = MOCK_DOCUMENTS.findIndex(d => d.id === id);
+    if (index === -1) {
+      throw new Error('Dokumen tidak ditemukan.');
+    }
+
+    // Verify document belongs to user's unit before allowing update
+    if (!isDocumentAuthorizedForUnit(MOCK_DOCUMENTS[index], userUnitId)) {
+      throw new Error('Dokumen milik unit lain - akses ditolak');
+    }
+
+    // Check for duplicate kode if updating kode
+    if (data.kode_dokumen && data.kode_dokumen !== MOCK_DOCUMENTS[index].kode_dokumen) {
+      const exists = MOCK_DOCUMENTS.find(d => d.kode_dokumen === data.kode_dokumen && d.id !== id);
+      if (exists) {
+        throw new Error(`Kode dokumen "${data.kode_dokumen}" sudah digunakan.`);
+      }
+    }
+
+    // Prevent changing unit_id via update
+    const updatePayload = { ...data };
+    delete (updatePayload as any).unit_pemilik;
+
+    MOCK_DOCUMENTS[index] = { ...MOCK_DOCUMENTS[index], ...updatePayload };
+    return MOCK_DOCUMENTS[index];
+  },
+
+  /**
+   * Delete document with authorization
+   */
+  async delete(id: number, userUnitId: number): Promise<void> {
+    await new Promise(resolve => setTimeout(resolve, 400));
+
+    // Validate authorization - must have valid userUnitId
+    if (!Number.isInteger(userUnitId) || userUnitId <= 0) {
+      throw new Error('User unit ID required - cannot determine authorization scope');
+    }
+
+    const index = MOCK_DOCUMENTS.findIndex(d => d.id === id);
+    if (index === -1) {
+      throw new Error('Dokumen tidak ditemukan.');
+    }
+
+    // Verify document belongs to user's unit before allowing delete
+    if (!isDocumentAuthorizedForUnit(MOCK_DOCUMENTS[index], userUnitId)) {
+      throw new Error('Dokumen milik unit lain - akses ditolak');
+    }
+
+    MOCK_DOCUMENTS.splice(index, 1);
+  },
+
+  /**
+   * Get SOP list - STAFF user unit only
+   * Mandatory userUnitId: fail-closed authorization
    */
   async getSOPs(params: {
     page?: number;
     per_page?: number;
     search?: string;
     status?: string;
+    userUnitId: number;
   }): Promise<PaginatedResponse<SOP>> {
     await new Promise(resolve => setTimeout(resolve, 400));
 
+    // Validate authorization - must have valid userUnitId
+    if (!Number.isInteger(params.userUnitId) || params.userUnitId <= 0) {
+      throw new Error('User unit ID required - cannot determine authorization scope');
+    }
+
     let filtered = [...MOCK_SOPS];
+
+    // Filter by user's unit - MANDATORY authorization
+    filtered = filtered.filter(s => s.unit_pemilik === params.userUnitId);
 
     // Filter by search
     if (params.search) {
@@ -733,37 +918,244 @@ export const documentService = {
   },
 
   /**
-   * Get SOP by ID
+   * Get SOP by ID with authorization
    */
-  async getSOP(id: number): Promise<SOP | null> {
+  async getSOP(id: number, userUnitId: number): Promise<SOP | null> {
     await new Promise(resolve => setTimeout(resolve, 200));
-    return MOCK_SOPS.find(s => s.id === id) || null;
+
+    // Validate authorization - must have valid userUnitId
+    if (!Number.isInteger(userUnitId) || userUnitId <= 0) {
+      throw new Error('User unit ID required - cannot determine authorization scope');
+    }
+
+    const sop = MOCK_SOPS.find(s => s.id === id);
+    if (!sop) {
+      return null;
+    }
+
+    // Verify SOP belongs to user's unit
+    if (!isSOPAuthorizedForUnit(sop, userUnitId)) {
+      throw new Error('SOP milik unit lain - akses ditolak');
+    }
+
+    return sop;
   },
 
   /**
-   * Get SOP versions
+   * Get SOP versions with authorization
    */
-  async getSOPVersions(sopId: number): Promise<SOPVersi[]> {
+  async getSOPVersions(sopId: number, userUnitId: number): Promise<SOPVersi[]> {
     await new Promise(resolve => setTimeout(resolve, 200));
+
+    // Validate authorization - must have valid userUnitId
+    if (!Number.isInteger(userUnitId) || userUnitId <= 0) {
+      throw new Error('User unit ID required - cannot determine authorization scope');
+    }
+
+    // Verify SOP ownership before returning versions
+    const sop = MOCK_SOPS.find(s => s.id === sopId);
+    if (!sop) {
+      throw new Error('SOP tidak ditemukan.');
+    }
+
+    if (!isSOPAuthorizedForUnit(sop, userUnitId)) {
+      throw new Error('SOP milik unit lain - akses ditolak');
+    }
+
     return MOCK_SOP_VERSIONS.filter(v => v.sop_id === sopId)
       .sort((a, b) => new Date(b.tanggal_versi).getTime() - new Date(a.tanggal_versi).getTime());
   },
 
   /**
-   * Get SOP reviews
+   * Get SOP reviews with authorization
    */
-  async getSOPReviews(sopId: number): Promise<SOPReview[]> {
+  async getSOPReviews(sopId: number, userUnitId: number): Promise<SOPReview[]> {
     await new Promise(resolve => setTimeout(resolve, 200));
+
+    // Validate authorization - must have valid userUnitId
+    if (!Number.isInteger(userUnitId) || userUnitId <= 0) {
+      throw new Error('User unit ID required - cannot determine authorization scope');
+    }
+
+    // Verify SOP ownership before returning reviews
+    const sop = MOCK_SOPS.find(s => s.id === sopId);
+    if (!sop) {
+      throw new Error('SOP tidak ditemukan.');
+    }
+
+    if (!isSOPAuthorizedForUnit(sop, userUnitId)) {
+      throw new Error('SOP milik unit lain - akses ditolak');
+    }
+
     return MOCK_SOP_REVIEWS.filter(r => r.sop_id === sopId)
       .sort((a, b) => new Date(b.direview_pada).getTime() - new Date(a.direview_pada).getTime());
   },
 
   /**
-   * Get SOP controls
+   * Get SOP controls with authorization
    */
-  async getSOPControls(sopId: number): Promise<SOPKontrol[]> {
+  async getSOPControls(sopId: number, userUnitId: number): Promise<SOPKontrol[]> {
     await new Promise(resolve => setTimeout(resolve, 200));
+
+    // Validate authorization - must have valid userUnitId
+    if (!Number.isInteger(userUnitId) || userUnitId <= 0) {
+      throw new Error('User unit ID required - cannot determine authorization scope');
+    }
+
+    // Verify SOP ownership before returning controls
+    const sop = MOCK_SOPS.find(s => s.id === sopId);
+    if (!sop) {
+      throw new Error('SOP tidak ditemukan.');
+    }
+
+    if (!isSOPAuthorizedForUnit(sop, userUnitId)) {
+      throw new Error('SOP milik unit lain - akses ditolak');
+    }
+
     return MOCK_SOP_CONTROLS.filter(c => c.sop_id === sopId);
+  },
+
+  /**
+   * Get SOP risk relationships with authorization
+   */
+  async getSOPRisks(sopId: number, userUnitId: number): Promise<RisikoSOP[]> {
+    await new Promise(resolve => setTimeout(resolve, 200));
+
+    // Validate authorization - must have valid userUnitId
+    if (!Number.isInteger(userUnitId) || userUnitId <= 0) {
+      throw new Error('User unit ID required - cannot determine authorization scope');
+    }
+
+    // Verify SOP ownership before returning risks
+    const sop = MOCK_SOPS.find(s => s.id === sopId);
+    if (!sop) {
+      throw new Error('SOP tidak ditemukan.');
+    }
+
+    if (!isSOPAuthorizedForUnit(sop, userUnitId)) {
+      throw new Error('SOP milik unit lain - akses ditolak');
+    }
+
+    return MOCK_RISIKO_SOP.filter(r => r.sop_id === sopId);
+  },
+
+  /**
+   * Get SOP treatment relationships with authorization
+   */
+  async getSOPTreatments(sopId: number, userUnitId: number): Promise<PenangananSOP[]> {
+    await new Promise(resolve => setTimeout(resolve, 200));
+
+    // Validate authorization - must have valid userUnitId
+    if (!Number.isInteger(userUnitId) || userUnitId <= 0) {
+      throw new Error('User unit ID required - cannot determine authorization scope');
+    }
+
+    // Verify SOP ownership before returning treatments
+    const sop = MOCK_SOPS.find(s => s.id === sopId);
+    if (!sop) {
+      throw new Error('SOP tidak ditemukan.');
+    }
+
+    if (!isSOPAuthorizedForUnit(sop, userUnitId)) {
+      throw new Error('SOP milik unit lain - akses ditolak');
+    }
+
+    return MOCK_PENANGANAN_SOP.filter(p => p.sop_id === sopId);
+  },
+
+  /**
+   * Create new SOP with authorization
+   */
+  async createSOP(data: Omit<SOP, 'id' | 'dibuat_pada' | 'diperbarui_pada' | 'unit_pemilik'>, userUnitId: number): Promise<SOP> {
+    await new Promise(resolve => setTimeout(resolve, 600));
+
+    // Validate authorization - must have valid userUnitId
+    if (!Number.isInteger(userUnitId) || userUnitId <= 0) {
+      throw new Error('User unit ID required - cannot determine authorization scope');
+    }
+
+    // Check for duplicate kode
+    const exists = MOCK_SOPS.find(s => s.kode === data.kode);
+    if (exists) {
+      throw new Error(`Kode SOP "${data.kode}" sudah digunakan.`);
+    }
+
+    // Create new SOP with enforced unit assignment
+    const newSOP: SOP = {
+      ...data,
+      id: MOCK_SOPS.length > 0 ? Math.max(...MOCK_SOPS.map(s => s.id)) + 1 : 1,
+      unit_pemilik: userUnitId, // Always enforce user's unit
+      dibuat_pada: new Date().toISOString(),
+      diperbarui_pada: new Date().toISOString(),
+    };
+
+    MOCK_SOPS.push(newSOP);
+    return newSOP;
+  },
+
+  /**
+   * Update existing SOP with authorization
+   */
+  async updateSOP(id: number, data: Partial<Omit<SOP, 'id' | 'dibuat_pada' | 'diperbarui_pada' | 'unit_pemilik'>>, userUnitId: number): Promise<SOP> {
+    await new Promise(resolve => setTimeout(resolve, 600));
+
+    // Validate authorization - must have valid userUnitId
+    if (!Number.isInteger(userUnitId) || userUnitId <= 0) {
+      throw new Error('User unit ID required - cannot determine authorization scope');
+    }
+
+    const index = MOCK_SOPS.findIndex(s => s.id === id);
+    if (index === -1) {
+      throw new Error('SOP tidak ditemukan.');
+    }
+
+    // Verify SOP belongs to user's unit before allowing update
+    if (!isSOPAuthorizedForUnit(MOCK_SOPS[index], userUnitId)) {
+      throw new Error('SOP milik unit lain - akses ditolak');
+    }
+
+    // Check for duplicate kode if updating kode
+    if (data.kode && data.kode !== MOCK_SOPS[index].kode) {
+      const exists = MOCK_SOPS.find(s => s.kode === data.kode && s.id !== id);
+      if (exists) {
+        throw new Error(`Kode SOP "${data.kode}" sudah digunakan.`);
+      }
+    }
+
+    // Prevent changing unit_id via update
+    const updatePayload = { ...data };
+    delete (updatePayload as any).unit_pemilik;
+
+    MOCK_SOPS[index] = { 
+      ...MOCK_SOPS[index], 
+      ...updatePayload,
+      diperbarui_pada: new Date().toISOString(),
+    };
+    return MOCK_SOPS[index];
+  },
+
+  /**
+   * Delete SOP with authorization
+   */
+  async deleteSOP(id: number, userUnitId: number): Promise<void> {
+    await new Promise(resolve => setTimeout(resolve, 400));
+
+    // Validate authorization - must have valid userUnitId
+    if (!Number.isInteger(userUnitId) || userUnitId <= 0) {
+      throw new Error('User unit ID required - cannot determine authorization scope');
+    }
+
+    const index = MOCK_SOPS.findIndex(s => s.id === id);
+    if (index === -1) {
+      throw new Error('SOP tidak ditemukan.');
+    }
+
+    // Verify SOP belongs to user's unit before allowing delete
+    if (!isSOPAuthorizedForUnit(MOCK_SOPS[index], userUnitId)) {
+      throw new Error('SOP milik unit lain - akses ditolak');
+    }
+
+    MOCK_SOPS.splice(index, 1);
   },
 
   /**
@@ -781,23 +1173,5 @@ export const documentService = {
       buktiPenanganan: MOCK_BUKTI_PENANGANAN.filter(b => b.dokumen_id === dokumenId),
       buktiKondisiAset: MOCK_BUKTI_KONDISI_ASET.filter(b => b.dokumen_id === dokumenId),
     };
-  },
-
-  /**
-   * Get SOP risk relationships (Phase 7.1)
-   * Returns all risks linked to a specific SOP
-   */
-  async getSOPRisks(sopId: number): Promise<RisikoSOP[]> {
-    await new Promise(resolve => setTimeout(resolve, 200));
-    return MOCK_RISIKO_SOP.filter(r => r.sop_id === sopId);
-  },
-
-  /**
-   * Get SOP treatment relationships (Phase 7.1)
-   * Returns all treatment plans linked to a specific SOP
-   */
-  async getSOPTreatments(sopId: number): Promise<PenangananSOP[]> {
-    await new Promise(resolve => setTimeout(resolve, 200));
-    return MOCK_PENANGANAN_SOP.filter(p => p.sop_id === sopId);
   },
 };

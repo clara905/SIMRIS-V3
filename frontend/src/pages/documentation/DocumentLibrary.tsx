@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { FileText, Search, Filter, Eye, Download } from 'lucide-react';
+import { FileText, Search, Filter, Eye, Download, Plus, Pencil, Trash2, X } from 'lucide-react';
+import { useAuth } from '@/contexts/AuthContext';
 import { documentService } from '@/services/document.service';
 import type { Dokumen } from '@/types/document.types';
 import { getFileIcon, formatFileSize, getDocumentStatusBadge } from '@/types/document.types';
@@ -14,7 +15,9 @@ import { Select } from '@/components/ui/Select';
 import { Pagination } from '@/components/ui/Pagination';
 import { PageLoader } from '@/components/ui/LoadingSpinner';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Table, TableHead, TableBody, TableRow, Th, Td, TableContainer } from '@/components/ui/Table';
+import { DocumentModal } from './DocumentModal';
 
 // ─── Filter Options ──────────────────────────────────────────────────────────
 
@@ -78,14 +81,23 @@ function getTipeDokumenBadge(tipe: string) {
 
 export function DocumentLibrary() {
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const userUnitId = user?.unit?.id;
+
   const [result, setResult] = useState<PaginatedResponse<Dokumen> | null>(null);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [tipeDokumen, setTipeDokumen] = useState('');
   const [statusScan, setStatusScan] = useState('');
   const [page, setPage] = useState(1);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editTarget, setEditTarget] = useState<Dokumen | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Dokumen | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const fetchDocuments = useCallback(() => {
+    if (!userUnitId) return;
+
     setLoading(true);
     documentService
       .getDocuments({
@@ -94,10 +106,15 @@ export function DocumentLibrary() {
         search,
         tipe_dokumen: tipeDokumen,
         status_scan: statusScan,
+        userUnitId,
       })
       .then(setResult)
+      .catch((error) => {
+        console.error('Failed to fetch documents:', error);
+        setResult(null);
+      })
       .finally(() => setLoading(false));
-  }, [page, search, tipeDokumen, statusScan]);
+  }, [page, search, tipeDokumen, statusScan, userUnitId]);
 
   useEffect(() => {
     fetchDocuments();
@@ -122,6 +139,20 @@ export function DocumentLibrary() {
     navigate(`/dokumentasi/library/${doc.id}`);
   };
 
+  const handleDelete = async () => {
+    if (!deleteTarget || !userUnitId) return;
+    setDeleting(true);
+    try {
+      await documentService.delete(deleteTarget.id, userUnitId);
+      setDeleteTarget(null);
+      fetchDocuments();
+    } catch (error) {
+      console.error('Delete failed:', error);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   const documents = result?.data ?? [];
   const hasFilters = search || tipeDokumen || statusScan;
 
@@ -137,6 +168,14 @@ export function DocumentLibrary() {
               { label: 'Library' },
             ]}
           />
+        }
+        action={
+          <Button 
+            leftIcon={<Plus className="h-4 w-4" />}
+            onClick={() => { setEditTarget(null); setModalOpen(true); }}
+          >
+            Tambah Dokumen
+          </Button>
         }
       />
 
@@ -267,6 +306,27 @@ export function DocumentLibrary() {
                             <button
                               onClick={(e) => {
                                 e.stopPropagation();
+                                setEditTarget(doc);
+                                setModalOpen(true);
+                              }}
+                              className="rounded p-1.5 text-text-muted hover:bg-surface-muted hover:text-brand"
+                              title="Edit"
+                            >
+                              <Pencil className="h-4 w-4" />
+                            </button>
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setDeleteTarget(doc);
+                              }}
+                              className="rounded p-1.5 text-text-muted hover:bg-red-50 hover:text-status-error"
+                              title="Hapus"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
                                 // Mock download - no actual file available
                                 alert('Download tidak tersedia dalam mode mock. File path: ' + doc.path_penyimpanan);
                               }}
@@ -316,6 +376,25 @@ export function DocumentLibrary() {
           </div>
         </Card>
       )}
+
+      {/* Create/Edit Modal */}
+      <DocumentModal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        initialData={editTarget}
+        onSaved={() => { setModalOpen(false); fetchDocuments(); }}
+      />
+
+      {/* Delete Confirmation */}
+      <ConfirmDialog
+        open={!!deleteTarget}
+        title="Hapus Dokumen"
+        message={`Yakin ingin menghapus dokumen "${deleteTarget?.judul}" (${deleteTarget?.kode_dokumen})? Tindakan ini tidak dapat dibatalkan.`}
+        confirmLabel="Hapus"
+        loading={deleting}
+        onConfirm={handleDelete}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 }

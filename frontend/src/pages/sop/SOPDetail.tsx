@@ -13,7 +13,10 @@ import {
   Clock,
   ShieldAlert,
   ShieldCheck,
+  Edit,
+  Trash2,
 } from 'lucide-react';
+import { useAuth } from '@/contexts/AuthContext';
 import { documentService } from '@/services/document.service';
 import type { SOP, SOPVersi, SOPReview, SOPKontrol, RisikoSOP, PenangananSOP } from '@/types/document.types';
 import { getSOPStatusBadge } from '@/types/document.types';
@@ -22,6 +25,7 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { PageLoader } from '@/components/ui/LoadingSpinner';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { clsx } from '@/utils/clsx';
 
 // ─── Helper Functions ────────────────────────────────────────────────────────
@@ -76,6 +80,7 @@ type TabType = 'overview' | 'versions' | 'reviews' | 'controls' | 'risks' | 'tre
 export function SOPDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const { user } = useAuth();
   const [sop, setSOP] = useState<SOP | null>(null);
   const [versions, setVersions] = useState<SOPVersi[]>([]);
   const [reviews, setReviews] = useState<SOPReview[]>([]);
@@ -84,18 +89,24 @@ export function SOPDetail() {
   const [treatments, setTreatments] = useState<PenangananSOP[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<TabType>('overview');
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
   useEffect(() => {
-    if (!id) return;
+    if (!id || !user) return;
     const sopId = parseInt(id);
     
+    setLoading(true);
+    setAuthError(null);
+
     Promise.all([
-      documentService.getSOP(sopId),
-      documentService.getSOPVersions(sopId),
-      documentService.getSOPReviews(sopId),
-      documentService.getSOPControls(sopId),
-      documentService.getSOPRisks(sopId), // Phase 7.1
-      documentService.getSOPTreatments(sopId), // Phase 7.1
+      documentService.getSOP(sopId, user.unitId),
+      documentService.getSOPVersions(sopId, user.unitId),
+      documentService.getSOPReviews(sopId, user.unitId),
+      documentService.getSOPControls(sopId, user.unitId),
+      documentService.getSOPRisks(sopId, user.unitId),
+      documentService.getSOPTreatments(sopId, user.unitId),
     ])
       .then(([sopData, versionsData, reviewsData, controlsData, risksData, treatmentsData]) => {
         setSOP(sopData);
@@ -105,8 +116,37 @@ export function SOPDetail() {
         setRisks(risksData);
         setTreatments(treatmentsData);
       })
+      .catch(err => {
+        console.error('Error fetching SOP:', err);
+        setAuthError(err.message);
+        setSOP(null);
+      })
       .finally(() => setLoading(false));
-  }, [id]);
+  }, [id, user]);
+
+  const handleDelete = async () => {
+    if (!sop || !user) return;
+    
+    setDeleting(true);
+    try {
+      await documentService.deleteSOP(sop.id, user.unitId);
+      navigate('/sop');
+    } catch (err) {
+      console.error('Error deleting SOP:', err);
+      alert(`Error menghapus SOP: ${err instanceof Error ? err.message : 'Terjadi kesalahan'}`);
+      setDeleting(false);
+    }
+  };
+
+  if (!user) {
+    return (
+      <div className="flex items-center justify-center py-12">
+        <PageLoader />
+      </div>
+    );
+  }
+
+  if (loading) return <PageLoader />;
 
   if (loading) return <PageLoader />;
 
@@ -114,13 +154,19 @@ export function SOPDetail() {
     return (
       <div className="space-y-5">
         <PageHeader
-          title="SOP Tidak Ditemukan"
-          description="SOP yang Anda cari tidak tersedia"
+          title={authError ? 'Akses Ditolak' : 'SOP Tidak Ditemukan'}
+          description={authError ? 'Anda tidak memiliki akses ke SOP ini' : 'SOP yang Anda cari tidak tersedia'}
         />
         <Card padding="lg">
           <div className="text-center">
-            <AlertCircle className="mx-auto h-12 w-12 text-red-600" />
-            <p className="mt-4 text-text-secondary">SOP dengan ID {id} tidak ditemukan.</p>
+            {authError ? (
+              <XCircle className="mx-auto h-12 w-12 text-red-600" />
+            ) : (
+              <AlertCircle className="mx-auto h-12 w-12 text-red-600" />
+            )}
+            <p className="mt-4 text-text-secondary">
+              {authError || `SOP dengan ID ${id} tidak ditemukan.`}
+            </p>
             <Button className="mt-4" onClick={() => navigate('/sop')}>
               Kembali ke Daftar SOP
             </Button>
@@ -146,13 +192,28 @@ export function SOPDetail() {
           />
         }
         action={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button
               variant="outline"
               leftIcon={<ChevronLeft className="h-4 w-4" />}
               onClick={() => navigate('/sop')}
             >
               Kembali
+            </Button>
+            <Button
+              variant="outline"
+              leftIcon={<Edit className="h-4 w-4" />}
+              onClick={() => navigate(`/sop/${sop.id}/edit`)}
+            >
+              Edit
+            </Button>
+            <Button
+              variant="outline"
+              leftIcon={<Trash2 className="h-4 w-4" />}
+              onClick={() => setShowDeleteConfirm(true)}
+              disabled={deleting}
+            >
+              Hapus
             </Button>
           </div>
         }
@@ -593,6 +654,20 @@ export function SOPDetail() {
           </Card>
         )}
       </div>
+
+      {/* Delete Confirmation Dialog */}
+      {showDeleteConfirm && (
+        <ConfirmDialog
+          title="Hapus SOP"
+          description={`Apakah Anda yakin ingin menghapus SOP "${sop.judul}"? Tindakan ini tidak dapat diurungkan.`}
+          confirmLabel="Hapus"
+          cancelLabel="Batal"
+          variant="destructive"
+          onConfirm={handleDelete}
+          onCancel={() => setShowDeleteConfirm(false)}
+          loading={deleting}
+        />
+      )}
     </div>
   );
 }

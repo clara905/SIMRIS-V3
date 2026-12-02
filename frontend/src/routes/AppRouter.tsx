@@ -5,6 +5,8 @@ import { ProtectedRoute } from './ProtectedRoute';
 
 import { LoginPage } from '@/pages/auth/LoginPage';
 import { DashboardPage } from '@/pages/dashboard/DashboardPage';
+import { NotificationsPage } from '@/pages/notifications/NotificationsPage';
+import { ROLES } from '@/constants/roles';
 import { AssetsPage } from '@/pages/assets/AssetsPage';
 import { RiskAssessmentPage } from '@/pages/risk-assessment/RiskAssessmentPage';
 import { RiskTreatmentPage } from '@/pages/risk-treatment/RiskTreatmentPage';
@@ -49,6 +51,9 @@ export function AppRouter() {
             <Route path="/dashboard" element={<DashboardPage />} />
             <Route path="/asesmen-risiko" element={<RiskAssessmentPage />} />
             <Route path="/penanganan-risiko" element={<RiskTreatmentPage />} />
+            <Route element={<ProtectedRoute allowedRoles={[ROLES.STAFF]} />}>
+              <Route path="/notifikasi" element={<NotificationsPage />} />
+            </Route>
             
             {/* Data */}
             <Route path="/aset" element={<AssetsPage />} />

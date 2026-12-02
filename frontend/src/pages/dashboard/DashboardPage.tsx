@@ -14,14 +14,12 @@ import type {
   StaffDashboardStats,
   StaffTask,
   StaffRecentActivity,
-  StaffNotification,
 } from '@/services/dashboard.service';
 import { StatCard } from '@/components/ui/StatCard';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { PageLoader } from '@/components/ui/LoadingSpinner';
-import { PageHeader } from '@/components/common/PageHeader';
 import { useAuth } from '@/contexts/AuthContext';
 import type { BadgeVariant } from '@/types/badge.types';
 
@@ -33,30 +31,34 @@ function taskPriorityLabel(priority: StaffTask['prioritas']): string {
   return { tinggi: 'Tinggi', sedang: 'Sedang', rendah: 'Rendah' }[priority];
 }
 
-function notifVariant(tipe: StaffNotification['tipe']): BadgeVariant {
-  return { penting: 'high', peringatan: 'warning', info: 'info' }[tipe] as BadgeVariant;
-}
-
 export function DashboardPage() {
   const { user } = useAuth();
   const [stats, setStats] = useState<StaffDashboardStats | null>(null);
   const [tasks, setTasks] = useState<StaffTask[]>([]);
   const [activities, setActivities] = useState<StaffRecentActivity[]>([]);
-  const [notifications, setNotifications] = useState<StaffNotification[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let active = true;
+
     Promise.all([
       dashboardService.getStaffStats(),
       dashboardService.getStaffTasks(),
       dashboardService.getStaffActivities(),
-      dashboardService.getStaffNotifications(),
-    ]).then(([s, t, a, n]) => {
-      setStats(s);
-      setTasks(t);
-      setActivities(a);
-      setNotifications(n);
-    }).finally(() => setLoading(false));
+    ])
+      .then(([s, t, a]) => {
+        if (!active) return;
+        setStats(s);
+        setTasks(t);
+        setActivities(a);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   if (loading) return <PageLoader />;
@@ -148,9 +150,8 @@ export function DashboardPage() {
           </div>
         </Card>
 
-        {/* Quick Actions + Notifications */}
-        <div className="space-y-4">
-          {/* Quick Actions */}
+        {/* Quick Actions */}
+        <div>
           <Card padding="md">
             <CardHeader title="Aksi Cepat" className="mb-4" />
             <div className="space-y-2">
@@ -169,33 +170,6 @@ export function DashboardPage() {
                   Lihat Penanganan
                 </Button>
               </Link>
-            </div>
-          </Card>
-
-          {/* Notifications */}
-          <Card padding="none">
-            <div className="border-b border-border px-5 py-4">
-              <h3 className="text-base font-semibold text-text-primary">Notifikasi</h3>
-            </div>
-            <div className="divide-y divide-border">
-              {notifications.length === 0 ? (
-                <div className="px-5 py-6 text-center text-xs text-text-muted">
-                  Tidak ada notifikasi baru
-                </div>
-              ) : (
-                notifications.map((notif) => (
-                  <div key={notif.id} className={`px-5 py-3 ${!notif.dibaca ? 'bg-brand-muted/20' : ''}`}>
-                    <div className="flex items-start justify-between gap-2">
-                      <p className="text-xs font-medium text-text-primary">{notif.judul}</p>
-                      <Badge variant={notifVariant(notif.tipe)} className="shrink-0 text-[10px]">
-                        {notif.tipe === 'penting' ? 'Penting' : notif.tipe === 'peringatan' ? 'Peringatan' : 'Info'}
-                      </Badge>
-                    </div>
-                    <p className="mt-1 text-xs text-text-secondary">{notif.isi}</p>
-                    <p className="mt-1 text-[10px] text-text-muted">{notif.waktu}</p>
-                  </div>
-                ))
-              )}
             </div>
           </Card>
         </div>

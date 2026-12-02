@@ -17,6 +17,7 @@ import {
   FileCheck,
   Package,
 } from 'lucide-react';
+import { useAuth } from '@/contexts/AuthContext';
 import { documentService } from '@/services/document.service';
 import type { Dokumen, BuktiPenilaian, BuktiPenanganan, BuktiKondisiAset } from '@/types/document.types';
 import { getFileIcon, formatFileSize, getDocumentStatusBadge } from '@/types/document.types';
@@ -58,6 +59,9 @@ function getTipeDokumenLabel(tipe: string): string {
 export function DocumentDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const userUnitId = user?.unit?.id;
+  
   const [document, setDocument] = useState<Dokumen | null>(null);
   const [relationships, setRelationships] = useState<{
     buktiPenilaian: BuktiPenilaian[];
@@ -66,24 +70,63 @@ export function DocumentDetail() {
   } | null>(null);
   const [loading, setLoading] = useState(true);
   const [relationshipsLoading, setRelationshipsLoading] = useState(true);
+  const [authError, setAuthError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!id) return;
+    if (!id || !userUnitId) return;
     const docId = parseInt(id);
     
+    // Try to fetch document with authorization check
     documentService
-      .getDocument(docId)
-      .then(setDocument)
-      .finally(() => setLoading(false));
-    
-    // Load evidence relationships (Phase 7.1)
-    documentService
-      .getDocumentEvidenceRelationships(docId)
-      .then(setRelationships)
-      .finally(() => setRelationshipsLoading(false));
-  }, [id]);
+      .getDocument(docId, userUnitId)
+      .then((doc) => {
+        setDocument(doc);
+        if (doc) {
+          // Load evidence relationships (Phase 7.1)
+          return documentService.getDocumentEvidenceRelationships(docId);
+        }
+        return null;
+      })
+      .then((rel) => {
+        if (rel) {
+          setRelationships(rel);
+        }
+      })
+      .catch((error) => {
+        if (error instanceof Error && error.message.includes('akses ditolak')) {
+          setAuthError('Anda tidak memiliki akses ke dokumen ini. Dokumen ini milik unit lain.');
+        } else {
+          console.error('Failed to fetch document:', error);
+        }
+      })
+      .finally(() => {
+        setLoading(false);
+        setRelationshipsLoading(false);
+      });
+  }, [id, userUnitId]);
 
   if (loading) return <PageLoader />;
+
+  // Handle authorization error
+  if (authError) {
+    return (
+      <div className="space-y-5">
+        <PageHeader
+          title="Akses Ditolak"
+          description="Anda tidak memiliki akses ke dokumen ini"
+        />
+        <Card padding="lg">
+          <div className="text-center">
+            <Shield className="mx-auto h-12 w-12 text-red-600" />
+            <p className="mt-4 text-text-secondary">{authError}</p>
+            <Button className="mt-4" onClick={() => navigate('/dokumentasi/library')}>
+              Kembali ke Library
+            </Button>
+          </div>
+        </Card>
+      </div>
+    );
+  }
 
   if (!document) {
     return (

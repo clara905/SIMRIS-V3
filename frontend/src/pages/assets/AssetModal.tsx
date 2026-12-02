@@ -6,6 +6,7 @@ import { Modal } from '@/components/ui/Modal';
 import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
 import { Button } from '@/components/ui/Button';
+import { useAuth } from '@/contexts/AuthContext';
 import { assetService } from '@/services/asset.service';
 import type { Asset, AssetCategory, AssetCondition, AssetStatus, CIALevel } from '@/types/risk.types';
 
@@ -71,6 +72,8 @@ interface AssetModalProps {
 }
 
 export function AssetModal({ open, onClose, initialData, onSaved }: AssetModalProps) {
+  const { user } = useAuth();
+  const userUnitId = user?.unit?.id;
   const isEdit = initialData !== null;
 
   const { register, handleSubmit, reset, setError, formState: { errors, isSubmitting } } = useForm<FormValues>({
@@ -118,6 +121,11 @@ export function AssetModal({ open, onClose, initialData, onSaved }: AssetModalPr
   }, [open, initialData, reset]);
 
   const onSubmit = async (data: FormValues) => {
+    if (!userUnitId) {
+      setError('kode', { message: 'Identitas unit tidak ditemukan - silakan login kembali' });
+      return;
+    }
+
     try {
       const payload = {
         ...data,
@@ -128,19 +136,21 @@ export function AssetModal({ open, onClose, initialData, onSaved }: AssetModalPr
         integritas: data.integritas as CIALevel,
         ketersediaan: data.ketersediaan as CIALevel,
         pic: data.pic || null,
-        unit_id: null,
+        unit_id: null, // Will be set by service
         deskripsi: data.deskripsi || null,
       };
 
       if (isEdit && initialData) {
-        await assetService.update(initialData.id, payload);
+        await assetService.update(initialData.id, payload, userUnitId);
       } else {
-        await assetService.create(payload);
+        await assetService.create(payload, userUnitId);
       }
       onSaved();
     } catch (error) {
       if (error instanceof Error && error.message.includes('sudah digunakan')) {
         setError('kode', { message: error.message });
+      } else if (error instanceof Error && error.message.includes('akses ditolak')) {
+        setError('kode', { message: 'Aset milik unit lain - tidak dapat diubah' });
       } else {
         throw error;
       }

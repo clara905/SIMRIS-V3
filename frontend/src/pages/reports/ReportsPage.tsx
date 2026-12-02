@@ -1,15 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { 
   FileText, 
-  BarChart2, 
-  PieChart as PieChartIcon, 
-  TrendingUp, 
   Server,
   ShieldCheck,
   AlertTriangle,
   CheckCircle,
-  Clock,
   BookOpen,
 } from 'lucide-react';
 import {
@@ -17,6 +13,7 @@ import {
   PieChart as RechartsPieChart, Pie, Cell, Legend,
 } from 'recharts';
 import { reportsService, type ReportDashboardStats } from '@/services/reports.service';
+import { useAuth } from '@/contexts/AuthContext';
 import { PageHeader } from '@/components/common/PageHeader';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { StatCard } from '@/components/ui/StatCard';
@@ -25,19 +22,34 @@ import { Badge } from '@/components/ui/Badge';
 import { PageLoader } from '@/components/ui/LoadingSpinner';
 
 export function ReportsPage() {
+  const { user } = useAuth();
   const [stats, setStats] = useState<ReportDashboardStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    reportsService.getDashboardStats()
+  const fetchStats = useCallback(() => {
+    // TASK 2: Fail-closed authorization - require user auth, identity, and unit
+    if (!user || !user.id || !user.unit?.id) {
+      setError('Akses ditolak: Anda harus memiliki unit yang terkait untuk melihat laporan.');
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+    reportsService.getDashboardStats(user.unit.id, user.id)
       .then(setStats)
       .catch((err) => {
         console.error('[ReportsPage] Failed to fetch dashboard stats:', err);
-        setError('Gagal memuat data laporan. Silakan muat ulang halaman.');
+        const detail = err instanceof Error && err.message ? ` (${err.message})` : '';
+        setError(`Gagal memuat data laporan${detail}. Silakan muat ulang halaman.`);
       })
       .finally(() => setLoading(false));
-  }, []);
+  }, [user]);
+
+  useEffect(() => {
+    fetchStats();
+  }, [fetchStats]);
 
   if (loading) return <PageLoader />;
 
@@ -51,9 +63,9 @@ export function ReportsPage() {
           <Button
             variant="primary"
             className="mt-4"
-            onClick={() => window.location.reload()}
+            onClick={fetchStats}
           >
-            Muat Ulang Halaman
+            Muat Ulang Laporan
           </Button>
         </Card>
       </div>
@@ -73,6 +85,22 @@ export function ReportsPage() {
         title="Laporan & Analitik" 
         description="Ringkasan dan analisis manajemen risiko keamanan informasi"
       />
+
+      {stats?.sectionErrors && stats.sectionErrors.length > 0 && (
+        <Card padding="md" className="border-l-[3px] border-l-amber-600 bg-amber-50/50">
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="h-5 w-5 shrink-0 text-amber-700" />
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-medium text-amber-900">
+                Sebagian data laporan gagal dimuat
+              </p>
+              <p className="mt-1 text-xs text-amber-800">
+                Bagian yang bermasalah: {stats.sectionErrors.join(', ')}. Bagian laporan lainnya tetap ditampilkan.
+              </p>
+            </div>
+          </div>
+        </Card>
+      )}
 
       {/* Summary Stats */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">

@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { AlertTriangle, Download, Eye, TrendingUp } from 'lucide-react';
 import { reportsService, type RiskReportSummary } from '@/services/reports.service';
+import { useAuth } from '@/contexts/AuthContext';
 import { PageHeader, Breadcrumb } from '@/components/common/PageHeader';
 import { SearchInput } from '@/components/common/SearchInput';
 import { Button } from '@/components/ui/Button';
@@ -44,18 +45,10 @@ function getRiskLevelBadge(level: string) {
   return <Badge variant="neutral">{level}</Badge>;
 }
 
-function getRiskLevelColor(level: string): string {
-  if (level === 'Ekstrem') return '#762127';
-  if (level === 'Tinggi') return '#A65316';
-  if (level === 'Sedang') return '#8A6B00';
-  if (level === 'Rendah') return '#16A34A';
-  if (level === 'Sangat Rendah') return '#065F46';
-  return '#9CA3AF';
-}
-
 // ─── Component ───────────────────────────────────────────────────────────────
 
 export function RiskReport() {
+  const { user } = useAuth();
   const [summary, setSummary] = useState<RiskReportSummary | null>(null);
   const [risks, setRisks] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -64,12 +57,19 @@ export function RiskReport() {
   const [level, setLevel] = useState('');
 
   const fetchData = useCallback(async () => {
+    // TASK 2: Fail-closed authorization - require user auth and unit
+    if (!user || !user.unit?.id) {
+      setError('Akses ditolak: Anda harus memiliki unit yang terkait untuk melihat laporan.');
+      setLoading(false);
+      return;
+    }
+
     setLoading(true);
     setError(null);
     try {
       const [summaryData, riskData] = await Promise.all([
-        reportsService.getRiskReportSummary(),
-        reportsService.getRiskReportData({ level, search }),
+        reportsService.getRiskReportSummary(user.unit.id),
+        reportsService.getRiskReportData({ level, search }, user.unit.id),
       ]);
       setSummary(summaryData);
       setRisks(riskData);
@@ -79,7 +79,7 @@ export function RiskReport() {
     } finally {
       setLoading(false);
     }
-  }, [level, search]);
+  }, [user, level, search]);
 
   useEffect(() => {
     fetchData();
@@ -93,11 +93,17 @@ export function RiskReport() {
     setLevel(value);
   };
 
-  const handleExport = () => {
-    alert('Fitur ekspor akan tersedia setelah integrasi backend.\n\nData yang akan diekspor:\n' +
-      `- Total Risiko: ${summary?.totalRisks}\n` +
-      `- Risiko Ekstrem: ${summary?.byLevel['Ekstrem'] || 0}\n` +
-      `- Format: PDF / Excel`);
+  const handleExport = async () => {
+    try {
+      if (!user || !user.unit?.id) {
+        alert('Akses ditolak: Unit tidak ditemukan');
+        return;
+      }
+      await reportsService.exportRiskReportCSV(user.unit.id);
+    } catch (err) {
+      console.error('[RiskReport] Export failed:', err);
+      alert('Gagal mengekspor laporan. Silakan coba lagi.');
+    }
   };
 
   const hasFilters = search || level;
@@ -268,7 +274,7 @@ export function RiskReport() {
           <div className="flex flex-wrap gap-2">
             <Select
               value={level}
-              onChange={handleLevelChange}
+              onChange={(e) => handleLevelChange(e.target.value)}
               options={LEVEL_OPTIONS}
               className="w-40"
             />
@@ -341,12 +347,12 @@ export function RiskReport() {
                       </Td>
                       <Td align="center">
                         <div className="inline-flex items-center justify-center h-8 w-8 rounded-full bg-amber-100 text-amber-900 font-semibold text-sm">
-                          {risk.kemungkinan}
+                          {risk.kemungkinan ?? '-'}
                         </div>
                       </Td>
                       <Td align="center">
                         <div className="inline-flex items-center justify-center h-8 w-8 rounded-full bg-red-100 text-red-900 font-semibold text-sm">
-                          {risk.dampak}
+                          {risk.dampak ?? '-'}
                         </div>
                       </Td>
                       <Td>{getRiskLevelBadge(risk.level)}</Td>

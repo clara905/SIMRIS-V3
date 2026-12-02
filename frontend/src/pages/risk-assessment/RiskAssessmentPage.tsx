@@ -14,6 +14,7 @@ import { PageLoader } from '@/components/ui/LoadingSpinner';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Select } from '@/components/ui/Select';
+import { AssesmenModal } from './AssesmenModal';
 
 
 // ─── Helper Functions ────────────────────────────────────────────────────────
@@ -45,6 +46,8 @@ export function RiskAssessmentPage() {
   const [page, setPage] = useState(1);
   const [deleteTarget, setDeleteTarget] = useState<AsesmenRisiko | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editTarget, setEditTarget] = useState<AsesmenRisiko | null>(null);
 
   const fetchData = useCallback(() => {
     setLoading(true);
@@ -105,7 +108,7 @@ export function RiskAssessmentPage() {
         title="Asesmen Risiko"
         description="Kelola asesmen risiko keamanan informasi untuk aset dan sistem organisasi."
         action={
-          <Button leftIcon={<Plus className="h-4 w-4" />} onClick={() => alert('Fitur dalam pengembangan')}>
+          <Button leftIcon={<Plus className="h-4 w-4" />} onClick={() => { setEditTarget(null); setModalOpen(true); }}>
             Buat Asesmen Baru
           </Button>
         }
@@ -258,7 +261,7 @@ export function RiskAssessmentPage() {
                           <Eye className="h-4 w-4" />
                         </button>
                         <button
-                          onClick={() => alert('Fitur edit dalam pengembangan')}
+                          onClick={() => { setEditTarget(asesmen); setModalOpen(true); }}
                           className="rounded p-1.5 text-text-muted hover:bg-surface-muted hover:text-text-primary transition-colors"
                           title="Edit"
                         >
@@ -297,6 +300,18 @@ export function RiskAssessmentPage() {
         loading={deleting}
         onConfirm={handleDelete}
         onCancel={() => setDeleteTarget(null)}
+      />
+
+      {/* Asesmen Modal */}
+      <AssesmenModal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        initialData={editTarget}
+        onSaved={() => {
+          setModalOpen(false);
+          setEditTarget(null);
+          fetchData();
+        }}
       />
     </div>
   );

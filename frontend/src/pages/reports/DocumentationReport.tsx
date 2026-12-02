@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { FileText, Download, BookOpen, Eye } from 'lucide-react';
 import { reportsService } from '@/services/reports.service';
+import { useAuth } from '@/contexts/AuthContext';
 import { getFileIcon, formatFileSize, getDocumentStatusBadge, getSOPStatusBadge } from '@/types/document.types';
 import { PageHeader, Breadcrumb } from '@/components/common/PageHeader';
 import { Button } from '@/components/ui/Button';
@@ -32,22 +33,77 @@ function formatDate(dateString: string): string {
 // ─── Component ───────────────────────────────────────────────────────────────
 
 export function DocumentationReport() {
+  const { user } = useAuth();
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const fetchData = useCallback(() => {
+    // TASK 2: Fail-closed authorization - require user auth and unit
+    if (!user || !user.unit?.id) {
+      setError('Akses ditolak: Anda harus memiliki unit yang terkait untuk melihat laporan.');
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+    reportsService.getDocumentReportData(user.unit.id)
+      .then(setData)
+      .catch((err) => {
+        console.error('[DocumentationReport] Failed to fetch document report data:', err);
+        const detail = err instanceof Error && err.message ? ` (${err.message})` : '';
+        setError(`Gagal memuat data laporan dokumentasi${detail}. Silakan coba lagi.`);
+      })
+      .finally(() => setLoading(false));
+  }, [user]);
 
   useEffect(() => {
-    reportsService.getDocumentReportData()
-      .then(setData)
-      .finally(() => setLoading(false));
-  }, []);
+    fetchData();
+  }, [fetchData]);
 
   if (loading) return <PageLoader />;
 
-  const handleExport = () => {
-    alert('Fitur ekspor akan tersedia setelah integrasi backend.\n\nData yang akan diekspor:\n' +
+  if (error) {
+    return (
+      <div className="space-y-5">
+        <PageHeader
+          title="Laporan Dokumentasi & SOP"
+          description="Ringkasan dokumen dan Standard Operating Procedure"
+          breadcrumb={
+            <Breadcrumb
+              items={[
+                { label: 'Laporan', to: '/laporan' },
+                { label: 'Dokumentasi' },
+              ]}
+            />
+          }
+        />
+        <div className="flex min-h-[400px] items-center justify-center">
+          <Card padding="md" className="max-w-md text-center">
+            <FileText className="mx-auto h-12 w-12 text-status-error" />
+            <h3 className="mt-4 text-lg font-semibold text-text-primary">Gagal Memuat Laporan</h3>
+            <p className="mt-2 text-sm text-text-secondary">{error}</p>
+            <Button
+              variant="primary"
+              className="mt-4"
+              onClick={fetchData}
+            >
+              Coba Lagi
+            </Button>
+          </Card>
+        </div>
+      </div>
+    );
+  }
+
+  if (!data) return <PageLoader />;
+
+  const handleExport = async () => {
+    alert('Fitur ekspor dokumentasi akan tersedia setelah integrasi backend.\n\nData yang akan diekspor:\n' +
       `- Total Dokumen: ${data?.totalDocuments}\n` +
       `- Total SOP: ${data?.totalSOPs}\n` +
-      `- Format: PDF / Excel`);
+      `- Format: CSV (UTF-8 untuk Excel)`);
   };
 
   // Chart data
@@ -136,7 +192,7 @@ export function DocumentationReport() {
                     outerRadius={90}
                     innerRadius={55}
                   >
-                    {docTypeData.map((entry: any, index: number) => (
+                    {docTypeData.map((_entry: any, index: number) => (
                       <Cell key={`cell-${index}`} fill={docTypeColors[index % docTypeColors.length]} />
                     ))}
                   </Pie>

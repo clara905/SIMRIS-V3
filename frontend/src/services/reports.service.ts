@@ -30,8 +30,16 @@ import { assetService } from './asset.service';
 import { documentService } from './document.service';
 import { asesmenService, risikoService, penilaianService, risikoAsetService } from './asesmen.service';
 import { rencanaPenangananService, progresService } from './penanganan.service';
-import type { Asset, AssetCategory, AssetCondition, AssetStatus } from '@/types/risk.types';
-import type { Dokumen, SOP } from '@/types/document.types';
+import type {
+  AsesmenRisiko,
+  Asset,
+  AssetCategory,
+  AssetCondition,
+  AssetStatus,
+  PenilaianRisiko,
+  RencanaPenanganan,
+  Risiko,
+} from '@/types/risk.types';
 
 // ─── Report Dashboard Stats ──────────────────────────────────────────────────
 
@@ -42,12 +50,12 @@ export interface ReportDashboardStats {
   assetsByCondition: { condition: AssetCondition; count: number }[];
   assetsByStatus: { status: AssetStatus; count: number }[];
   
-  // Risks (from existing mock data - will connect to asesmen service)
+  // Risks (unit-scoped via Assessment -> Unit)
   totalRisks: number;
   risksByLevel: { level: string; count: number; color: string }[];
   criticalRisks: number;
   
-  // Treatments (from existing mock data - will connect to penanganan service)
+  // Treatments (unit-scoped via Treatment -> Risk -> Assessment -> Unit)
   totalTreatments: number;
   treatmentsByStatus: { status: string; count: number; color: string }[];
   completedTreatments: number;
@@ -60,6 +68,9 @@ export interface ReportDashboardStats {
   // SOPs
   totalSOPs: number;
   activeSOPs: number;
+
+  // Non-fatal partial section errors (when at least one section loads)
+  sectionErrors?: string[];
 }
 
 // ─── Asset Report Data ───────────────────────────────────────────────────────
@@ -151,10 +162,182 @@ export interface TreatmentReportFilters {
  * @param userUnitId - The user's unit ID to authorize
  * @throws Error if userUnitId is invalid (not integer or <= 0)
  */
-function validateUnitAuthorization(userUnitId: number | undefined | null): void {
-  if (!Number.isInteger(userUnitId) || userUnitId <= 0) {
+function validateUnitAuthorization(userUnitId: number | undefined | null): asserts userUnitId is number {
+  if (!Number.isInteger(userUnitId) || (userUnitId as number) <= 0) {
     throw new Error('[reportsService] Authorization failed: Invalid userUnitId. Must be integer > 0');
   }
+}
+
+function validateUserAuthorization(userId: number | undefined | null): asserts userId is number {
+  if (!Number.isInteger(userId) || (userId as number) <= 0) {
+    throw new Error('[reportsService] Authorization failed: Invalid userId. Must be integer > 0');
+  }
+}
+
+function isAuthorizationError(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  const msg = err.message.toLowerCase();
+  return (
+    msg.includes('authorization') ||
+    msg.includes('user unit') ||
+    msg.includes('user id required') ||
+    msg.includes('akses ditolak') ||
+    msg.includes('unauthorized') ||
+    msg.includes('access denied') ||
+    msg.includes('different unit')
+  );
+}
+
+// ─── Shared Unit-Scoped Data Fetchers ────────────────────────────────────────
+
+async function fetchAuthorizedAssets(
+  filters: Omit<AssetReportFilters, 'classification'>,
+  userUnitId: number,
+  callerName: string,
+): Promise<Asset[]> {
+  let allAssets: Asset[] = [];
+  let currentPage = 1;
+  let hasMorePages = true;
+  const MAX_PAGES = 1000;
+
+  while (hasMorePages && currentPage <= MAX_PAGES) {
+    const result = await assetService.list({
+      page: currentPage,
+      userUnitId,
+      q: filters.search || undefined,
+      kategori: filters.category || undefined,
+      kondisi: filters.condition || undefined,
+      status: filters.status || undefined,
+    });
+
+    if (!result || !result.data || !result.meta) {
+      console.error(`[${callerName}] Invalid pagination response structure:`, result);
+      throw new Error('Invalid pagination response from asset service');
+    }
+
+    const lastPage = result.meta.last_page;
+    if (
+      typeof lastPage !== 'number' ||
+      !isFinite(lastPage) ||
+      lastPage < 1 ||
+      !Number.isInteger(lastPage)
+    ) {
+      console.error(`[${callerName}] Invalid last_page value:`, lastPage);
+      throw new Error('Invalid pagination metadata: last_page must be a positive integer');
+    }
+
+    allAssets = allAssets.concat(result.data);
+    hasMorePages = currentPage < lastPage;
+    currentPage++;
+  }
+
+  if (currentPage > MAX_PAGES && hasMorePages) {
+    console.error(`[${callerName}] Pagination limit exceeded while more pages remain`);
+    throw new Error(`Pagination exceeded maximum limit of ${MAX_PAGES} pages. Dataset too large or pagination metadata invalid.`);
+  }
+
+  // Defense-in-depth unit check
+  return allAssets.filter((a) => a.unit_id === userUnitId);
+}
+
+async function fetchAuthorizedUnitRisks(
+  userUnitId: number,
+  includeAssets = false,
+): Promise<{
+  risks: Risiko[];
+  assessmentsByRiskId: Map<number, PenilaianRisiko>;
+  assetsByRiskId: Map<number, string[]>;
+}> {
+  const allAssessments: AsesmenRisiko[] = [];
+  let currentPage = 1;
+  let hasMorePages = true;
+  const MAX_PAGES = 1000;
+
+  while (hasMorePages && currentPage <= MAX_PAGES) {
+    const res = await asesmenService.list({ page: currentPage });
+    if (!res || !res.data || !res.meta) {
+      throw new Error('Invalid pagination response from asesmen service');
+    }
+
+    const lastPage = res.meta.last_page;
+    if (
+      typeof lastPage !== 'number' ||
+      !isFinite(lastPage) ||
+      lastPage < 1 ||
+      !Number.isInteger(lastPage)
+    ) {
+      throw new Error('Invalid pagination metadata from asesmen service');
+    }
+
+    allAssessments.push(...res.data);
+    hasMorePages = currentPage < lastPage;
+    currentPage++;
+  }
+
+  // Filter assessments by authorized unit BEFORE fetching child risks
+  const unitAssessments = allAssessments.filter((a) => a.unit_id === userUnitId);
+
+  const riskLists = await Promise.all(
+    unitAssessments.map((a) => risikoService.listByAsesmen(a.id)),
+  );
+  const authorizedRisks = riskLists.flat();
+
+  const assessmentsByRiskId = new Map<number, PenilaianRisiko>();
+  const assetsByRiskId = new Map<number, string[]>();
+
+  await Promise.all(
+    authorizedRisks.map(async (risk) => {
+      const evaluations = await penilaianService.listByRisiko(risk.id);
+      if (evaluations.length > 0) {
+        const latest = [...evaluations].sort(
+          (a, b) => new Date(b.dinilai_pada).getTime() - new Date(a.dinilai_pada).getTime(),
+        )[0];
+        assessmentsByRiskId.set(risk.id, latest);
+      }
+
+      if (includeAssets) {
+        const riskAssets = await risikoAsetService.listByRisiko(risk.id);
+        assetsByRiskId.set(
+          risk.id,
+          riskAssets.map((ra) => ra.kode_aset_snapshot),
+        );
+      }
+    }),
+  );
+
+  return { risks: authorizedRisks, assessmentsByRiskId, assetsByRiskId };
+}
+
+async function fetchAuthorizedTreatmentsWithProgress(
+  userUnitId: number,
+  userId: number | undefined,
+): Promise<Array<{ treatment: RencanaPenanganan; progressPct: number; actualStatus: string }>> {
+  validateUserAuthorization(userId);
+  const authorizedTreatments = await rencanaPenangananService.getAll(userId, userUnitId);
+  const now = new Date();
+
+  return Promise.all(
+    authorizedTreatments.map(async (treatment) => {
+      const targetDate = new Date(treatment.tanggal_selesai_rencana);
+      const actualStatus =
+        treatment.status !== 'selesai' && targetDate < now ? 'terlambat' : treatment.status;
+
+      const progressEntries = await progresService.getByRencana(treatment.id, userId, userUnitId);
+      let progressPct = 0;
+      if (progressEntries.length > 0) {
+        const latest = [...progressEntries].sort(
+          (a, b) => new Date(b.tanggal_progres).getTime() - new Date(a.tanggal_progres).getTime(),
+        )[0];
+        progressPct = latest.progres_persen;
+      } else if (treatment.status === 'selesai') {
+        progressPct = 100;
+      } else {
+        progressPct = treatment.progres_persen ?? 0;
+      }
+
+      return { treatment, progressPct, actualStatus };
+    }),
+  );
 }
 
 // ─── TASK 3: CSV Export Utilities ──────────────────────────────────────────
@@ -224,119 +407,68 @@ export const reportsService = {
   /**
    * TASK 1: Get comprehensive dashboard statistics
    * @param userUnitId - Required: User's unit ID for fail-closed authorization
+   * @param userId - Required: Authenticated user ID for unit-scoped treatment queries
    */
-  async getDashboardStats(userUnitId: number): Promise<ReportDashboardStats> {
+  async getDashboardStats(userUnitId: number, userId?: number): Promise<ReportDashboardStats> {
     // Fail-closed authorization validation
     validateUnitAuthorization(userUnitId);
+    validateUserAuthorization(userId);
     
     await new Promise(resolve => setTimeout(resolve, 400));
 
-    // Get actual asset data (paginated - fetch all pages with safety checks)
-    // TASK 1: Filter by unit_id for authorization
-    let allAssets: Asset[] = [];
-    let currentPage = 1;
-    let hasMorePages = true;
-    const MAX_PAGES = 1000; // Safety limit to prevent infinite loops
-    
-    while (hasMorePages && currentPage <= MAX_PAGES) {
-      const assetResult = await assetService.list({ page: currentPage, unit_id: userUnitId });
-      
-      // Validate pagination response structure
-      if (!assetResult || !assetResult.data || !assetResult.meta) {
-        console.error('[reportsService.getDashboardStats] Invalid pagination response structure:', assetResult);
-        throw new Error('Invalid pagination response from asset service');
-      }
-      
-      // Validate last_page is a valid positive integer
-      const lastPage = assetResult.meta.last_page;
-      if (
-        typeof lastPage !== 'number' || 
-        !isFinite(lastPage) || 
-        lastPage < 1 || 
-        !Number.isInteger(lastPage)
-      ) {
-        console.error('[reportsService.getDashboardStats] Invalid last_page value:', lastPage);
-        throw new Error('Invalid pagination metadata: last_page must be a positive integer');
-      }
-      
-      allAssets = allAssets.concat(assetResult.data);
-      hasMorePages = currentPage < lastPage;
-      currentPage++;
-    }
-    
-    // Check if pagination was truncated
-    if (currentPage > MAX_PAGES && hasMorePages) {
-      console.error('[reportsService.getDashboardStats] Pagination limit exceeded while more pages remain');
-      throw new Error(`Pagination exceeded maximum limit of ${MAX_PAGES} pages. Dataset too large or pagination metadata invalid.`);
-    }
-    
-    const assets = allAssets;
+    const [assetsRes, risksRes, treatmentsRes, docsRes] = await Promise.allSettled([
+      fetchAuthorizedAssets({}, userUnitId, 'reportsService.getDashboardStats'),
+      fetchAuthorizedUnitRisks(userUnitId, false),
+      rencanaPenangananService.getAll(userId, userUnitId),
+      Promise.all([
+        documentService.getStats(userUnitId),
+        documentService.getSOPs({ page: 1, per_page: 1000, userUnitId }),
+      ]),
+    ]);
 
-    // Calculate asset statistics from real data
-    const assetsByCategory: { category: AssetCategory; count: number }[] = [];
+    // Fail-closed: any authorization failure must immediately abort the entire dashboard
+    for (const res of [assetsRes, risksRes, treatmentsRes, docsRes]) {
+      if (res.status === 'rejected' && isAuthorizationError(res.reason)) {
+        throw res.reason;
+      }
+    }
+
+    const sectionErrors: string[] = [];
+
+    // 1. Assets
+    let assets: Asset[] = [];
+    if (assetsRes.status === 'fulfilled') {
+      assets = assetsRes.value;
+    } else {
+      console.error('[reportsService.getDashboardStats] Asset section failed:', assetsRes.reason);
+      sectionErrors.push('Laporan Aset');
+    }
+
     const categoryMap = new Map<AssetCategory, number>();
-    
+    const conditionMap = new Map<AssetCondition, number>();
+    const statusMap = new Map<AssetStatus, number>();
     assets.forEach(asset => {
       categoryMap.set(asset.kategori, (categoryMap.get(asset.kategori) || 0) + 1);
-    });
-    
-    categoryMap.forEach((count, category) => {
-      assetsByCategory.push({ category, count });
-    });
-
-    const assetsByCondition: { condition: AssetCondition; count: number }[] = [];
-    const conditionMap = new Map<AssetCondition, number>();
-    
-    assets.forEach(asset => {
       conditionMap.set(asset.kondisi, (conditionMap.get(asset.kondisi) || 0) + 1);
-    });
-    
-    conditionMap.forEach((count, condition) => {
-      assetsByCondition.push({ condition, count });
-    });
-
-    const assetsByStatus: { status: AssetStatus; count: number }[] = [];
-    const statusMap = new Map<AssetStatus, number>();
-    
-    assets.forEach(asset => {
       statusMap.set(asset.status, (statusMap.get(asset.status) || 0) + 1);
     });
-    
-    statusMap.forEach((count, status) => {
-      assetsByStatus.push({ status, count });
-    });
 
-    // Risk statistics from actual risk assessment service
-    const allRisiko = await risikoService.getAll();
-    const allAsesmen = await asesmenService.getAll();
-    const allPenilaian = await penilaianService.getAll();
-    
-    // Build assessment map: asesmen_id → unit_id
-    const asesmenUnitMap = new Map<number, number>();
-    allAsesmen.forEach(a => {
-      asesmenUnitMap.set(a.id, a.unit_id);
-    });
-    
-    // Filter risks by authorized unit (PHASE 8 TASK 6.2: UNIT-SCOPED FIX)
-    const authorizedRisks = allRisiko.filter(r => {
-      const riskoAsesmenId = r.asesmen_id;
-      const asesmenUnitId = asesmenUnitMap.get(riskoAsesmenId);
-      return asesmenUnitId === userUnitId;
-    });
-    
-    // Build a map of risk ID to assessment level (only for authorized risks)
-    const riskLevelMap = new Map<number, { nama: string; warna: string }>();
-    allPenilaian.forEach(p => {
-      // Only include assessments for authorized risks
-      if (authorizedRisks.some(r => r.id === p.risiko_id)) {
-        riskLevelMap.set(p.risiko_id, {
-          nama: p.tingkat_risiko_nama,
-          warna: p.tingkat_risiko_warna
-        });
-      }
-    });
+    const assetsByCategory = Array.from(categoryMap.entries()).map(([category, count]) => ({ category, count }));
+    const assetsByCondition = Array.from(conditionMap.entries()).map(([condition, count]) => ({ condition, count }));
+    const assetsByStatus = Array.from(statusMap.entries()).map(([status, count]) => ({ status, count }));
 
-    const levelCounts = {
+    // 2. Risks (UNIT-SCOPED)
+    let authorizedRisks: Risiko[] = [];
+    let assessmentsByRiskId = new Map<number, PenilaianRisiko>();
+    if (risksRes.status === 'fulfilled') {
+      authorizedRisks = risksRes.value.risks;
+      assessmentsByRiskId = risksRes.value.assessmentsByRiskId;
+    } else {
+      console.error('[reportsService.getDashboardStats] Risk section failed:', risksRes.reason);
+      sectionErrors.push('Laporan Risiko');
+    }
+
+    const levelCounts: Record<string, number> = {
       'Ekstrem': 0,
       'Tinggi': 0,
       'Sedang': 0,
@@ -345,9 +477,9 @@ export const reportsService = {
     };
 
     authorizedRisks.forEach(r => {
-      const level = riskLevelMap.get(r.id);
-      if (level && levelCounts.hasOwnProperty(level.nama)) {
-        levelCounts[level.nama]++;
+      const evaluation = assessmentsByRiskId.get(r.id);
+      if (evaluation && Object.prototype.hasOwnProperty.call(levelCounts, evaluation.tingkat_risiko_nama ?? '')) {
+        levelCounts[evaluation.tingkat_risiko_nama!]++;
       }
     });
 
@@ -359,39 +491,30 @@ export const reportsService = {
       { level: 'Sangat Rendah', count: levelCounts['Sangat Rendah'], color: '#065F46' },
     ].filter(item => item.count > 0);
 
-    // Treatment statistics from actual treatment service (PHASE 8 TASK 6.2: UNIT-SCOPED FIX)
-    const allTreatments = await rencanaPenangananService.getAll();
-    
-    // Build risk map: risk_id → asesmen_id
-    const riskoAsesmenMap = new Map<number, number>();
-    allRisiko.forEach(r => {
-      riskoAsesmenMap.set(r.id, r.asesmen_id);
-    });
-    
-    // Filter treatments by authorized unit
-    const authorizedTreatments = allTreatments.filter(t => {
-      const riskoAsesmenId = riskoAsesmenMap.get(t.risiko_id);
-      if (!riskoAsesmenId) return false;
-      
-      const asesmenUnitId = asesmenUnitMap.get(riskoAsesmenId);
-      return asesmenUnitId === userUnitId;
-    });
-    
+    // 3. Treatments (UNIT-SCOPED)
+    let authorizedTreatments: RencanaPenanganan[] = [];
+    if (treatmentsRes.status === 'fulfilled') {
+      authorizedTreatments = treatmentsRes.value;
+    } else {
+      console.error('[reportsService.getDashboardStats] Treatment section failed:', treatmentsRes.reason);
+      sectionErrors.push('Laporan Penanganan');
+    }
+
     const statusCounts = {
-      'selesai': 0,
-      'sedang_berjalan': 0,
-      'belum_mulai': 0,
-      'terlambat': 0,
+      selesai: 0,
+      sedang_berjalan: 0,
+      belum_dimulai: 0,
+      terlambat: 0,
     };
 
     const now = new Date();
     authorizedTreatments.forEach(t => {
-      const targetDate = new Date(t.tgl_target);
+      const targetDate = new Date(t.tanggal_selesai_rencana);
       if (t.status === 'selesai') {
-        statusCounts['selesai']++;
-      } else if (targetDate < now && t.status !== 'selesai') {
-        statusCounts['terlambat']++;
-      } else {
+        statusCounts.selesai++;
+      } else if (targetDate < now) {
+        statusCounts.terlambat++;
+      } else if (Object.prototype.hasOwnProperty.call(statusCounts, t.status)) {
         statusCounts[t.status as keyof typeof statusCounts]++;
       }
     });
@@ -399,47 +522,57 @@ export const reportsService = {
     const treatmentsByStatus = [
       { status: 'Selesai', count: statusCounts.selesai, color: '#16A34A' },
       { status: 'Berjalan', count: statusCounts.sedang_berjalan, color: '#2563EB' },
-      { status: 'Belum Mulai', count: statusCounts.belum_mulai, color: '#9CA3AF' },
+      { status: 'Belum Mulai', count: statusCounts.belum_dimulai, color: '#9CA3AF' },
       { status: 'Terlambat', count: statusCounts.terlambat, color: '#DC2626' },
     ];
 
-    // Document statistics
-    const docStats = await documentService.getStats();
-    const docsByType = [
-      { type: 'Asesmen', count: docStats.dokumenAsesmen },
-      { type: 'Penanganan', count: docStats.dokumenPenanganan },
-      { type: 'SOP', count: docStats.dokumenSOP },
+    // 4. Documents & SOPs (UNIT-SCOPED)
+    let totalDocuments = 0;
+    let docsByType: { type: string; count: number }[] = [
+      { type: 'Asesmen', count: 0 },
+      { type: 'Penanganan', count: 0 },
+      { type: 'SOP', count: 0 },
     ];
+    let totalSOPs = 0;
+    let activeSOPs = 0;
 
-    // SOP statistics
-    const sopResult = await documentService.getSOPs({ page: 1, per_page: 1000 });
-    const activeSOPs = sopResult.data.filter(s => s.status === 'aktif').length;
+    if (docsRes.status === 'fulfilled') {
+      const [docStats, sopResult] = docsRes.value;
+      totalDocuments = docStats.totalDokumen;
+      docsByType = [
+        { type: 'Asesmen', count: docStats.dokumenAsesmen },
+        { type: 'Penanganan', count: docStats.dokumenPenanganan },
+        { type: 'SOP', count: docStats.dokumenSOP },
+      ];
+      totalSOPs = sopResult.data.length;
+      activeSOPs = sopResult.data.filter(s => s.status === 'aktif').length;
+    } else {
+      console.error('[reportsService.getDashboardStats] Documentation section failed:', docsRes.reason);
+      sectionErrors.push('Laporan Dokumentasi & SOP');
+    }
+
+    // If all 4 sections failed, treat as a full dashboard load failure
+    if (sectionErrors.length === 4) {
+      throw new Error('Semua sumber data laporan gagal dimuat.');
+    }
 
     return {
-      // Assets
       totalAssets: assets.length,
       assetsByCategory,
       assetsByCondition,
       assetsByStatus,
-      
-      // Risks (UNIT-SCOPED)
       totalRisks: authorizedRisks.length,
       risksByLevel,
       criticalRisks: levelCounts['Ekstrem'],
-      
-      // Treatments (UNIT-SCOPED)
       totalTreatments: authorizedTreatments.length,
       treatmentsByStatus,
       completedTreatments: statusCounts.selesai,
       inProgressTreatments: statusCounts.sedang_berjalan,
-      
-      // Documents
-      totalDocuments: docStats.totalDokumen,
+      totalDocuments,
       documentsByType: docsByType,
-      
-      // SOPs
-      totalSOPs: sopResult.data.length,
+      totalSOPs,
       activeSOPs,
+      ...(sectionErrors.length > 0 ? { sectionErrors } : {}),
     };
   },
 
@@ -448,51 +581,11 @@ export const reportsService = {
    * @param userUnitId - Required: User's unit ID for fail-closed authorization
    */
   async getAssetReportSummary(userUnitId: number): Promise<AssetReportSummary> {
-    // Fail-closed authorization validation
     validateUnitAuthorization(userUnitId);
     
     await new Promise(resolve => setTimeout(resolve, 300));
 
-    // Get actual asset data (paginated - fetch all pages with safety checks)
-    // TASK 1: Filter by unit_id for authorization
-    let allAssets: Asset[] = [];
-    let currentPage = 1;
-    let hasMorePages = true;
-    const MAX_PAGES = 1000; // Safety limit to prevent infinite loops
-    
-    while (hasMorePages && currentPage <= MAX_PAGES) {
-      const assetResult = await assetService.list({ page: currentPage, unit_id: userUnitId });
-      
-      // Validate pagination response structure
-      if (!assetResult || !assetResult.data || !assetResult.meta) {
-        console.error('[reportsService.getAssetReportSummary] Invalid pagination response structure:', assetResult);
-        throw new Error('Invalid pagination response from asset service');
-      }
-      
-      // Validate last_page is a valid positive integer
-      const lastPage = assetResult.meta.last_page;
-      if (
-        typeof lastPage !== 'number' || 
-        !isFinite(lastPage) || 
-        lastPage < 1 || 
-        !Number.isInteger(lastPage)
-      ) {
-        console.error('[reportsService.getAssetReportSummary] Invalid last_page value:', lastPage);
-        throw new Error('Invalid pagination metadata: last_page must be a positive integer');
-      }
-      
-      allAssets = allAssets.concat(assetResult.data);
-      hasMorePages = currentPage < lastPage;
-      currentPage++;
-    }
-    
-    // Check if pagination was truncated
-    if (currentPage > MAX_PAGES && hasMorePages) {
-      console.error('[reportsService.getAssetReportSummary] Pagination limit exceeded while more pages remain');
-      throw new Error(`Pagination exceeded maximum limit of ${MAX_PAGES} pages. Dataset too large or pagination metadata invalid.`);
-    }
-    
-    const assets = allAssets;
+    const assets = await fetchAuthorizedAssets({}, userUnitId, 'reportsService.getAssetReportSummary');
 
     const byCategory: Record<string, number> = {};
     const byCondition: Record<string, number> = {};
@@ -530,96 +623,23 @@ export const reportsService = {
    * @param userUnitId - Required: User's unit ID for fail-closed authorization
    */
   async getAssetReportData(filters: AssetReportFilters, userUnitId: number) {
-    // Fail-closed authorization validation
     validateUnitAuthorization(userUnitId);
     
     await new Promise(resolve => setTimeout(resolve, 300));
 
-    // Get filtered asset data (paginated - fetch all pages with safety checks)
-    // TASK 1: Filter by unit_id for authorization
-    let allAssets: Asset[] = [];
-    let currentPage = 1;
-    let hasMorePages = true;
-    const MAX_PAGES = 1000; // Safety limit to prevent infinite loops
-    
-    while (hasMorePages && currentPage <= MAX_PAGES) {
-      const result = await assetService.list({
-        page: currentPage,
-        unit_id: userUnitId,
-        q: filters.search,
-        kategori: filters.category,
-        kondisi: filters.condition,
-        status: filters.status,
-      });
-      
-      // Validate pagination response structure
-      if (!result || !result.data || !result.meta) {
-        console.error('[reportsService.getAssetReportData] Invalid pagination response structure:', result);
-        throw new Error('Invalid pagination response from asset service');
-      }
-      
-      // Validate last_page is a valid positive integer
-      const lastPage = result.meta.last_page;
-      if (
-        typeof lastPage !== 'number' || 
-        !isFinite(lastPage) || 
-        lastPage < 1 || 
-        !Number.isInteger(lastPage)
-      ) {
-        console.error('[reportsService.getAssetReportData] Invalid last_page value:', lastPage);
-        throw new Error('Invalid pagination metadata: last_page must be a positive integer');
-      }
-      
-      allAssets = allAssets.concat(result.data);
-      hasMorePages = currentPage < lastPage;
-      currentPage++;
-    }
-    
-    // Check if pagination was truncated
-    if (currentPage > MAX_PAGES && hasMorePages) {
-      console.error('[reportsService.getAssetReportData] Pagination limit exceeded while more pages remain');
-      throw new Error(`Pagination exceeded maximum limit of ${MAX_PAGES} pages. Dataset too large or pagination metadata invalid.`);
-    }
-
-    return allAssets;
+    return fetchAuthorizedAssets(filters, userUnitId, 'reportsService.getAssetReportData');
   },
 
   /**
    * TASK 1: Get risk report summary
    * @param userUnitId - Required: User's unit ID for fail-closed authorization
-   * PHASE 8 TASK 6.2: UNIT-SCOPED AUTHORIZATION FIX
-   * 
-   * Authorization Chain: Risk → Assessment → Unit
-   * Filter risks by authorized unit BEFORE aggregation
    */
   async getRiskReportSummary(userUnitId: number): Promise<RiskReportSummary> {
-    // Fail-closed authorization validation
     validateUnitAuthorization(userUnitId);
     
     await new Promise(resolve => setTimeout(resolve, 300));
 
-    const allRisiko = await risikoService.getAll();
-    const allAsesmen = await asesmenService.getAll();
-    const allPenilaian = await penilaianService.getAll();
-
-    // Build assessment map: asesmen_id → unit_id
-    const asesmenUnitMap = new Map<number, number>();
-    allAsesmen.forEach(a => {
-      asesmenUnitMap.set(a.id, a.unit_id);
-    });
-
-    // Build risk assessment map: risk_id → assessment
-    const riskAssessmentMap = new Map<number, typeof allPenilaian[0]>();
-    allPenilaian.forEach(p => {
-      riskAssessmentMap.set(p.risiko_id, p);
-    });
-
-    // Filter risks by authorized unit
-    const authorizedRisks = allRisiko.filter(r => {
-      const riskoAsesmenId = r.asesmen_id;
-      const asesmenUnitId = asesmenUnitMap.get(riskoAsesmenId);
-      return asesmenUnitId === userUnitId;
-    });
+    const { risks: authorizedRisks, assessmentsByRiskId } = await fetchAuthorizedUnitRisks(userUnitId, false);
 
     const byLevel: Record<string, number> = {};
     const byCategory: Record<string, number> = {};
@@ -629,9 +649,9 @@ export const reportsService = {
     let countWithAssessment = 0;
 
     authorizedRisks.forEach(r => {
-      const assessment = riskAssessmentMap.get(r.id);
+      const assessment = assessmentsByRiskId.get(r.id);
       if (assessment) {
-        const level = assessment.tingkat_risiko_nama;
+        const level = assessment.tingkat_risiko_nama ?? 'Belum Dinilai';
         byLevel[level] = (byLevel[level] || 0) + 1;
 
         if (assessment.kemungkinan !== null && assessment.dampak !== null) {
@@ -641,8 +661,7 @@ export const reportsService = {
         }
       }
 
-      // Category by assessment
-      const asesmenName = r.asesmen_nama;
+      const asesmenName = r.asesmen_nama ?? `Asesmen #${r.asesmen_id}`;
       byCategory[asesmenName] = (byCategory[asesmenName] || 0) + 1;
     });
 
@@ -659,53 +678,20 @@ export const reportsService = {
    * TASK 1: Get risk report data with filters
    * @param filters - Report filter options
    * @param userUnitId - Required: User's unit ID for fail-closed authorization
-   * PHASE 8 TASK 6.2: UNIT-SCOPED AUTHORIZATION FIX
-   * 
-   * Authorization Chain: Risk → Assessment → Unit
-   * Filter risks by authorized unit BEFORE aggregation and export
    */
   async getRiskReportData(filters: RiskReportFilters | undefined, userUnitId: number): Promise<RiskReportItem[]> {
-    // Fail-closed authorization validation
     validateUnitAuthorization(userUnitId);
     
     await new Promise(resolve => setTimeout(resolve, 300));
 
-    const allRisiko = await risikoService.getAll();
-    const allAsesmen = await asesmenService.getAll();
-    const allPenilaian = await penilaianService.getAll();
-    const allRisikoAset = await risikoAsetService.getAll();
+    const { risks: authorizedRisks, assessmentsByRiskId, assetsByRiskId } = await fetchAuthorizedUnitRisks(
+      userUnitId,
+      true,
+    );
 
-    // Build assessment map: asesmen_id → unit_id
-    const asesmenUnitMap = new Map<number, number>();
-    allAsesmen.forEach(a => {
-      asesmenUnitMap.set(a.id, a.unit_id);
-    });
-
-    // Build maps
-    const riskAssessmentMap = new Map<number, typeof allPenilaian[0]>();
-    allPenilaian.forEach(p => {
-      riskAssessmentMap.set(p.risiko_id, p);
-    });
-
-    const riskAssetsMap = new Map<number, string[]>();
-    allRisikoAset.forEach(ra => {
-      if (!riskAssetsMap.has(ra.risiko_id)) {
-        riskAssetsMap.set(ra.risiko_id, []);
-      }
-      riskAssetsMap.get(ra.risiko_id)!.push(ra.kode_aset_snapshot);
-    });
-
-    // Filter risks by authorized unit
-    const authorizedRisks = allRisiko.filter(r => {
-      const riskoAsesmenId = r.asesmen_id;
-      const asesmenUnitId = asesmenUnitMap.get(riskoAsesmenId);
-      return asesmenUnitId === userUnitId;
-    });
-
-    // Convert to report items
     let items: RiskReportItem[] = authorizedRisks.map(r => {
-      const assessment = riskAssessmentMap.get(r.id);
-      const assets = riskAssetsMap.get(r.id) || [];
+      const assessment = assessmentsByRiskId.get(r.id);
+      const assets = assetsByRiskId.get(r.id) || [];
 
       return {
         id: r.id,
@@ -714,13 +700,12 @@ export const reportsService = {
         level: assessment?.tingkat_risiko_nama || 'Belum Dinilai',
         levelColor: assessment?.tingkat_risiko_warna || '#6B7280',
         aset: assets,
-        kemungkinan: assessment?.kemungkinan || null,
-        dampak: assessment?.dampak || null,
+        kemungkinan: assessment?.kemungkinan ?? null,
+        dampak: assessment?.dampak ?? null,
         tingkat_risiko_nama: assessment?.tingkat_risiko_nama || null,
       };
     });
 
-    // Apply filters
     if (filters?.level) {
       items = items.filter(r => r.level === filters.level);
     }
@@ -739,81 +724,34 @@ export const reportsService = {
   /**
    * TASK 1: Get treatment report summary
    * @param userUnitId - Required: User's unit ID for fail-closed authorization
-   * PHASE 8 TASK 6.2: UNIT-SCOPED AUTHORIZATION FIX
-   * 
-   * Authorization Chain: Treatment → Risk → Assessment → Unit
-   * Filter treatments by authorized unit BEFORE aggregation
+   * @param userId - Required: Authenticated user ID
    */
-  async getTreatmentReportSummary(userUnitId: number): Promise<TreatmentReportSummary> {
-    // Fail-closed authorization validation
+  async getTreatmentReportSummary(userUnitId: number, userId?: number): Promise<TreatmentReportSummary> {
     validateUnitAuthorization(userUnitId);
     
     await new Promise(resolve => setTimeout(resolve, 300));
 
-    const allTreatments = await rencanaPenangananService.getAll();
-    const allRisiko = await risikoService.getAll();
-    const allAsesmen = await asesmenService.getAll();
-
-    // Build assessment map: asesmen_id → unit_id
-    const asesmenUnitMap = new Map<number, number>();
-    allAsesmen.forEach(a => {
-      asesmenUnitMap.set(a.id, a.unit_id);
-    });
-
-    // Build risk map: risk_id → asesmen_id
-    const riskoAsesmenMap = new Map<number, number>();
-    allRisiko.forEach(r => {
-      riskoAsesmenMap.set(r.id, r.asesmen_id);
-    });
-
-    // Filter treatments by authorized unit
-    const authorizedTreatments = allTreatments.filter(t => {
-      const riskoAsesmenId = riskoAsesmenMap.get(t.risiko_id);
-      if (!riskoAsesmenId) return false; // Orphaned treatment
-      
-      const asesmenUnitId = asesmenUnitMap.get(riskoAsesmenId);
-      return asesmenUnitId === userUnitId;
-    });
+    const entries = await fetchAuthorizedTreatmentsWithProgress(userUnitId, userId);
 
     const byStatus: Record<string, number> = {};
     const byStrategy: Record<string, number> = {};
     let totalProgress = 0;
     let overdue = 0;
 
-    const now = new Date();
-
-    // Calculate progress for each authorized treatment
-    for (const treatment of authorizedTreatments) {
-      // Determine actual status (check for overdue)
-      const targetDate = new Date(treatment.tgl_target);
-      let actualStatus = treatment.status;
-      
-      if (targetDate < now && treatment.status !== 'selesai') {
-        actualStatus = 'terlambat';
+    for (const { treatment, progressPct, actualStatus } of entries) {
+      if (actualStatus === 'terlambat') {
         overdue++;
       }
-
       byStatus[actualStatus] = (byStatus[actualStatus] || 0) + 1;
       byStrategy[treatment.strategi] = (byStrategy[treatment.strategi] || 0) + 1;
-
-      // Calculate progress: get latest progress entry
-      const progressEntries = await progresService.getByRencana(treatment.id_rencana);
-      if (progressEntries.length > 0) {
-        // Sort by date and get latest
-        const latest = progressEntries.sort((a, b) => 
-          new Date(b.tgl_progres).getTime() - new Date(a.tgl_progres).getTime()
-        )[0];
-        totalProgress += latest.persentase_progres;
-      } else if (treatment.status === 'selesai') {
-        totalProgress += 100;
-      }
+      totalProgress += progressPct;
     }
 
     return {
-      totalTreatments: authorizedTreatments.length,
+      totalTreatments: entries.length,
       byStatus,
       byStrategy,
-      avgProgress: authorizedTreatments.length > 0 ? totalProgress / authorizedTreatments.length : 0,
+      avgProgress: entries.length > 0 ? totalProgress / entries.length : 0,
       overdueTreatments: overdue,
     };
   },
@@ -822,88 +760,44 @@ export const reportsService = {
    * TASK 1: Get treatment report data with filters
    * @param filters - Report filter options
    * @param userUnitId - Required: User's unit ID for fail-closed authorization
-   * PHASE 8 TASK 6.2: UNIT-SCOPED AUTHORIZATION FIX
-   * 
-   * Authorization Chain: Treatment → Risk → Assessment → Unit
-   * Filter treatments by authorized unit BEFORE aggregation and export
+   * @param userId - Required: Authenticated user ID
    */
-  async getTreatmentReportData(filters: TreatmentReportFilters | undefined, userUnitId: number): Promise<TreatmentReportItem[]> {
-    // Fail-closed authorization validation
+  async getTreatmentReportData(
+    filters: TreatmentReportFilters | undefined,
+    userUnitId: number,
+    userId?: number,
+  ): Promise<TreatmentReportItem[]> {
     validateUnitAuthorization(userUnitId);
     
     await new Promise(resolve => setTimeout(resolve, 300));
 
-    const allTreatments = await rencanaPenangananService.getAll();
-    const allRisiko = await risikoService.getAll();
-    const allAsesmen = await asesmenService.getAll();
+    const entries = await fetchAuthorizedTreatmentsWithProgress(userUnitId, userId);
 
-    // Build assessment map: asesmen_id → unit_id
-    const asesmenUnitMap = new Map<number, number>();
-    allAsesmen.forEach(a => {
-      asesmenUnitMap.set(a.id, a.unit_id);
-    });
-
-    // Build risk map: risk_id → asesmen_id
-    const riskoAsesmenMap = new Map<number, number>();
-    allRisiko.forEach(r => {
-      riskoAsesmenMap.set(r.id, r.asesmen_id);
-    });
-
-    // Filter treatments by authorized unit
-    const authorizedTreatments = allTreatments.filter(t => {
-      const riskoAsesmenId = riskoAsesmenMap.get(t.risiko_id);
-      if (!riskoAsesmenId) return false; // Orphaned treatment
-      
-      const asesmenUnitId = asesmenUnitMap.get(riskoAsesmenId);
-      return asesmenUnitId === userUnitId;
-    });
-
-    // Convert to report items with progress
-    const items: TreatmentReportItem[] = await Promise.all(
-      authorizedTreatments.map(async (t) => {
-        // Get latest progress
-        const progressEntries = await progresService.getByRencana(t.id_rencana);
-        let progres = 0;
-        
-        if (progressEntries.length > 0) {
-          const latest = progressEntries.sort((a, b) => 
-            new Date(b.tgl_progres).getTime() - new Date(a.tgl_progres).getTime()
-          )[0];
-          progres = latest.persentase_progres;
-        } else if (t.status === 'selesai') {
-          progres = 100;
-        }
-
-        return {
-          id_rencana: t.id_rencana,
-          id_risiko: t.id_risiko,
-          deskripsi: t.deskripsi,
-          strategi: t.strategi,
-          status: t.status,
-          progres,
-          pic: t.pic,
-          tgl_target: t.tgl_target,
-        };
-      })
-    );
-
-    // Apply filters
-    let filtered = items;
+    let items: TreatmentReportItem[] = entries.map(({ treatment: t, progressPct, actualStatus }) => ({
+      id_rencana: t.kode,
+      id_risiko: t.risiko_kode || `Risiko #${t.risiko_id}`,
+      deskripsi: t.deskripsi || t.nama,
+      strategi: t.strategi,
+      status: actualStatus,
+      progres: progressPct,
+      pic: t.penanggung_jawab_nama || `Pegawai #${t.penanggung_jawab_id}`,
+      tgl_target: t.tanggal_selesai_rencana,
+    }));
 
     if (filters?.status) {
-      filtered = filtered.filter(t => t.status === filters.status);
+      items = items.filter(t => t.status === filters.status);
     }
 
     if (filters?.search) {
       const search = filters.search.toLowerCase();
-      filtered = filtered.filter(t =>
+      items = items.filter(t =>
         t.id_rencana.toLowerCase().includes(search) ||
         t.id_risiko.toLowerCase().includes(search) ||
         t.deskripsi.toLowerCase().includes(search)
       );
     }
 
-    return filtered;
+    return items;
   },
 
   /**
@@ -911,13 +805,14 @@ export const reportsService = {
    * @param userUnitId - Required: User's unit ID for fail-closed authorization
    */
   async getDocumentReportData(userUnitId: number) {
-    // Fail-closed authorization validation
     validateUnitAuthorization(userUnitId);
     
     await new Promise(resolve => setTimeout(resolve, 300));
 
-    const docStats = await documentService.getStats();
-    const sopResult = await documentService.getSOPs({ page: 1, per_page: 1000 });
+    const [docStats, sopResult] = await Promise.all([
+      documentService.getStats(userUnitId),
+      documentService.getSOPs({ page: 1, per_page: 1000, userUnitId }),
+    ]);
 
     return {
       totalDocuments: docStats.totalDokumen,
@@ -1001,12 +896,13 @@ export const reportsService = {
   /**
    * TASK 3: Export treatment report data to CSV
    * @param userUnitId - Required: User's unit ID for fail-closed authorization
+   * @param userId - Required: Authenticated user ID
    */
-  async exportTreatmentReportCSV(userUnitId: number): Promise<void> {
+  async exportTreatmentReportCSV(userUnitId: number, userId?: number): Promise<void> {
     validateUnitAuthorization(userUnitId);
     
     try {
-      const treatments = await this.getTreatmentReportData({}, userUnitId);
+      const treatments = await this.getTreatmentReportData({}, userUnitId, userId);
       
       const data = treatments.map(t => ({
         'ID Treatment': t.id_rencana,

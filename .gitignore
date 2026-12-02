@@ -9,5 +9,31 @@
 /STAFF_FRONTEND_CORRECTION_REPORT.md
 /STAFF_UI_COMPARISON.md
 
-# Local vendor directory
+# Local vendor and dependencies
 /vendor/
+/node_modules/
+
+# Build artifacts and logs
+/public/build/
+/frontend/dist/
+/frontend/*.log
+/*.log
+
+# Local environment and sqlite files
+.env
+.env.*
+!.env.example
+/database/*.sqlite
+
+# Local phase/audit/verification reports & guides (root)
+/PHASE*.md
+/PHASE*.txt
+/TASK_*.md
+/TASK_*.txt
+/STAFF_*.md
+/AUTHORIZATION_GAP_FINDINGS.md
+/INTEGRATION_TEST_GUIDE.md
+/MANUAL_TEST_EXECUTION_GUIDE.md
+/START_HERE_*.txt
+/VERIFICATION_CHECKLIST.md
+/WHITE_SCREEN_INVESTIGATION_REPORT.md
