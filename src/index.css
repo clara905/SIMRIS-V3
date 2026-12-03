@@ -1,0 +1,44 @@
+@import '@fontsource/plus-jakarta-sans/400.css';
+@import '@fontsource/plus-jakarta-sans/500.css';
+@import '@fontsource/plus-jakarta-sans/600.css';
+@import '@fontsource/plus-jakarta-sans/700.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 240 7% 97%;
+    --foreground: 220 13% 18%;
+  }
+
+  body {
+    background-color: #F6F6F8;
+    color: #1F2937;
+    @apply font-sans antialiased;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  /* Bento Card & UI Utilities */
+  .bento-card {
+    @apply bg-white rounded-3xl border border-slate-200/60 shadow-[0_2px_12px_-4px_rgba(15,23,42,0.05)];
+  }
+
+  .btn-pill-primary {
+    @apply rounded-full bg-[#7A0C12] hover:bg-[#5C080D] text-white font-medium shadow-sm transition-all;
+  }
+
+  .btn-pill-secondary {
+    @apply rounded-full bg-white border border-slate-200 hover:border-[#C59B27] text-slate-700 font-medium transition-all;
+  }
+
+  /* Strict rule: Use tabular nums for metrics, scores, tables */
+  .tabular-nums,
+  table,
+  td,
+  th,
+  .metric-num {
+    font-variant-numeric: tabular-nums;
+  }
+}
