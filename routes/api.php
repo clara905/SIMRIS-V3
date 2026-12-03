@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AsesmenExportController;
 use App\Http\Controllers\AsesmenRisikoController;
 use App\Http\Controllers\AsetController;
 use App\Http\Controllers\AssessmentWorkflowController;
@@ -14,6 +15,7 @@ use App\Http\Controllers\KontrolKeamananController;
 use App\Http\Controllers\LogAuditController;
 use App\Http\Controllers\MasterRiskController;
 use App\Http\Controllers\MetodeRisikoController;
+use App\Http\Controllers\NotifikasiController;
 use App\Http\Controllers\PegawaiController;
 use App\Http\Controllers\PenempatanPegawaiController;
 use App\Http\Controllers\PengajuanAkunController;
@@ -21,6 +23,7 @@ use App\Http\Controllers\PengajuanPemindahanController;
 use App\Http\Controllers\PenilaianRisikoController;
 use App\Http\Controllers\PenugasanAsetController;
 use App\Http\Controllers\PeriodePenilaianController;
+use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ProgresPenangananController;
 use App\Http\Controllers\RencanaPenangananController;
 use App\Http\Controllers\RiskIdentificationController;
@@ -33,6 +36,12 @@ use App\Http\Controllers\UserAdministrationController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->group(function () {
+    Route::get('/auth/check-nip', [AuthController::class, 'checkNip'])
+        ->middleware('throttle:20,1');
+    Route::post('/auth/prepare-email-verification', [AuthController::class, 'prepareEmailVerification'])
+        ->middleware('throttle:10,1');
+    Route::post('/auth/register', [AuthController::class, 'register'])
+        ->middleware('throttle:10,1');
     Route::post('/auth/firebase', [AuthController::class, 'firebaseLogin']);
     Route::post('/auth/dev-login', [AuthController::class, 'devLogin']);
 
@@ -42,6 +51,9 @@ Route::prefix('v1')->group(function () {
     ])->group(function () {
         Route::get('/auth/me', [AuthController::class, 'me']);
         Route::post('/auth/logout', [AuthController::class, 'logout']);
+        Route::put('/auth/profile', [ProfileController::class, 'update']);
+        Route::post('/auth/profile/avatar', [ProfileController::class, 'uploadAvatar']);
+        Route::delete('/auth/profile/avatar', [ProfileController::class, 'deleteAvatar']);
     });
 });
 
@@ -145,6 +157,11 @@ Route::prefix('v1')
         Route::get(
             '/pengajuan-pemindahan',
             [PengajuanPemindahanController::class, 'index']
+        );
+
+        Route::get(
+            '/pengajuan-pemindahan/unit-options',
+            [PengajuanPemindahanController::class, 'unitOptions']
         );
 
         Route::get(
@@ -354,6 +371,12 @@ Route::prefix('v1')
         Route::get('/dokumen', [DokumenController::class, 'index']);
         Route::post('/dokumen', [DokumenController::class, 'store']);
         Route::get('/dokumen/{dokumen}', [DokumenController::class, 'show']);
+        Route::put('/dokumen/{dokumen}', [DokumenController::class, 'update']);
+        Route::delete('/dokumen/{dokumen}', [DokumenController::class, 'destroy']);
+        Route::get('/dokumen/{dokumen}/preview', [
+            DokumenController::class,
+            'preview',
+        ]);
         Route::get('/dokumen/{dokumen}/download', [
             DokumenController::class,
             'download',
@@ -428,6 +451,7 @@ Route::prefix('v1')
         Route::get('/periode-penilaian/{periode}', [PeriodePenilaianController::class, 'show']);
         Route::put('/periode-penilaian/{periode}', [PeriodePenilaianController::class, 'update']);
         Route::patch('/periode-penilaian/{periode}/status', [PeriodePenilaianController::class, 'updateStatus']);
+        Route::delete('/periode-penilaian/{periode}', [PeriodePenilaianController::class, 'destroy']);
 
         Route::get('/seri-asesmen', [SeriAsesmenController::class, 'index']);
         Route::post('/seri-asesmen', [SeriAsesmenController::class, 'store']);
@@ -437,6 +461,11 @@ Route::prefix('v1')
         Route::get('/asesmen/{asesmen}', [AsesmenRisikoController::class, 'show']);
         Route::put('/asesmen/{asesmen}', [AsesmenRisikoController::class, 'update']);
         Route::post('/asesmen/{asesmen}/revisi', [AsesmenRisikoController::class, 'revise']);
+        Route::get('/asesmen/{asesmen}/export/pdf', [AsesmenExportController::class, 'exportPdf']);
+        Route::get('/asesmen/{asesmen}/export/xlsx', [AsesmenExportController::class, 'exportXlsx']);
+
+        // Notifikasi Terpadu Seluruh Role
+        Route::get('/notifikasi', [NotifikasiController::class, 'index']);
 
         // --- FASE 3B: Endpoint Read/List Data Transaksional ---
         Route::get('/asesmen/{asesmen}/risiko', [RiskIdentificationController::class, 'index']);
@@ -446,26 +475,41 @@ Route::prefix('v1')
 
         // --- FASE 3B: Master Risiko (Sumber Ancaman, Jenis Ancaman, Ancaman, Jenis Kerentanan, Kerentanan, Standar Kontrol) ---
         Route::get('/sumber-ancaman', [MasterRiskController::class, 'sumberAncaman']);
+        Route::put('/sumber-ancaman/{sumberAncaman}', [MasterRiskController::class, 'sumberAncamanUpdate']);
 
         Route::get('/jenis-ancaman', [MasterRiskController::class, 'jenisAncamanIndex']);
         Route::post('/jenis-ancaman', [MasterRiskController::class, 'jenisAncamanStore']);
+        Route::get('/jenis-ancaman/{jenisAncaman}', [MasterRiskController::class, 'showJenisAncaman']);
         Route::put('/jenis-ancaman/{jenisAncaman}', [MasterRiskController::class, 'jenisAncamanUpdate']);
+        Route::delete('/jenis-ancaman/{jenisAncaman}', [MasterRiskController::class, 'destroyJenisAncaman']);
 
         Route::get('/ancaman', [MasterRiskController::class, 'ancamanIndex']);
         Route::post('/ancaman', [MasterRiskController::class, 'ancamanStore']);
+        Route::post('/ancaman/batch', [MasterRiskController::class, 'ancamanBatch']);
+        Route::get('/ancaman/{ancaman}', [MasterRiskController::class, 'showAncaman']);
         Route::put('/ancaman/{ancaman}', [MasterRiskController::class, 'ancamanUpdate']);
+        Route::delete('/ancaman/{ancaman}', [MasterRiskController::class, 'destroyAncaman']);
 
         Route::get('/jenis-kerentanan', [MasterRiskController::class, 'jenisKerentananIndex']);
         Route::post('/jenis-kerentanan', [MasterRiskController::class, 'jenisKerentananStore']);
+        Route::get('/jenis-kerentanan/{jenisKerentanan}', [MasterRiskController::class, 'showJenisKerentanan']);
         Route::put('/jenis-kerentanan/{jenisKerentanan}', [MasterRiskController::class, 'jenisKerentananUpdate']);
+        Route::delete('/jenis-kerentanan/{jenisKerentanan}', [MasterRiskController::class, 'destroyJenisKerentanan']);
 
         Route::get('/kerentanan', [MasterRiskController::class, 'kerentananIndex']);
         Route::post('/kerentanan', [MasterRiskController::class, 'kerentananStore']);
+        Route::post('/kerentanan/batch', [MasterRiskController::class, 'kerentananBatch']);
+        Route::get('/kerentanan/{kerentanan}', [MasterRiskController::class, 'showKerentanan']);
         Route::put('/kerentanan/{kerentanan}', [MasterRiskController::class, 'kerentananUpdate']);
+        Route::delete('/kerentanan/{kerentanan}', [MasterRiskController::class, 'destroyKerentanan']);
 
         Route::get('/standar-kontrol', [MasterRiskController::class, 'standarKontrolIndex']);
         Route::post('/standar-kontrol', [MasterRiskController::class, 'standarKontrolStore']);
+        Route::get('/standar-kontrol/{standarKontrol}', [MasterRiskController::class, 'showStandarKontrol']);
         Route::put('/standar-kontrol/{standarKontrol}', [MasterRiskController::class, 'standarKontrolUpdate']);
+        Route::delete('/standar-kontrol/{standarKontrol}', [MasterRiskController::class, 'standarKontrolDestroy']);
+        Route::get('/standar-kontrol/{standarKontrol}/preview', [MasterRiskController::class, 'standarKontrolPreview']);
+        Route::get('/standar-kontrol/{standarKontrol}/download', [MasterRiskController::class, 'standarKontrolDownload']);
 
         // --- FASE 3B: Master Kontrol Keamanan & SOP (Unit Operasional) ---
         Route::get('/kontrol-keamanan', [KontrolKeamananController::class, 'index']);
