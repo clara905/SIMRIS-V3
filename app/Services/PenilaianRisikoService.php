@@ -90,14 +90,7 @@ class PenilaianRisikoService
                 );
             }
 
-            $matriks = MatriksRisiko::query()
-                ->with([
-                    'kemungkinan',
-                    'dampak',
-                    'tingkatRisiko',
-                ])
-                ->lockForUpdate()
-                ->findOrFail($data['matriks_id']);
+            $matriks = $this->resolveMatriksRisiko($asesmen->versi_metode_id, $data);
 
             if (
                 (int) $matriks->versi_metode_id
@@ -153,5 +146,34 @@ class PenilaianRisikoService
                 'penilai.pegawai',
             ]);
         });
+    }
+
+    private function resolveMatriksRisiko(int $versiMetodeId, array $data): MatriksRisiko
+    {
+        if (! empty($data['matriks_id'])) {
+            return MatriksRisiko::query()
+                ->with(['kemungkinan', 'dampak', 'tingkatRisiko'])
+                ->lockForUpdate()
+                ->findOrFail((int) $data['matriks_id']);
+        }
+
+        $nilaiK = (int) ($data['nilai_kemungkinan'] ?? 0);
+        $nilaiD = (int) ($data['nilai_dampak'] ?? 0);
+
+        $matriks = MatriksRisiko::query()
+            ->with(['kemungkinan', 'dampak', 'tingkatRisiko'])
+            ->where('versi_metode_id', $versiMetodeId)
+            ->whereHas('kemungkinan', fn ($q) => $q->where('nilai', $nilaiK))
+            ->whereHas('dampak', fn ($q) => $q->where('nilai', $nilaiD))
+            ->lockForUpdate()
+            ->first();
+
+        if (! $matriks) {
+            throw new LogicException(
+                "Sel matriks risiko untuk K{$nilaiK} x D{$nilaiD} tidak ditemukan pada versi metode asesmen ini."
+            );
+        }
+
+        return $matriks;
     }
 }

@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'unit_id',
     'dibuat_oleh',
     'nama_periode',
+    'deskripsi',
     'tanggal_mulai',
     'tanggal_selesai',
     'status',
@@ -46,6 +47,11 @@ class PeriodePenilaian extends Model
     }
 
     public function asesmen(): HasMany
+    {
+        return $this->hasMany(AsesmenRisiko::class, 'periode_id');
+    }
+
+    public function asesmenRisiko(): HasMany
     {
         return $this->hasMany(AsesmenRisiko::class, 'periode_id');
     }

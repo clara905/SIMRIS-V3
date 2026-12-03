@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 
@@ -55,6 +56,16 @@ class Risiko extends Model
     public function sumberAncaman(): BelongsTo
     {
         return $this->belongsTo(SumberAncaman::class, 'sumber_ancaman_id');
+    }
+
+    public function sumberAncamanList(): BelongsToMany
+    {
+        return $this->belongsToMany(
+            SumberAncaman::class,
+            'risiko_sumber_ancaman',
+            'risiko_id',
+            'sumber_ancaman_id'
+        );
     }
 
     public function kerentanan(): BelongsTo

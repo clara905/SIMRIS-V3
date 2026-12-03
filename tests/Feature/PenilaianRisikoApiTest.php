@@ -99,6 +99,34 @@ class PenilaianRisikoApiTest extends TestCase
         ]);
     }
 
+    public function test_staff_can_create_assessment_using_nilai_kemungkinan_and_nilai_dampak_fallback(): void
+    {
+        $fixture = $this->createRiskFixture();
+
+        Sanctum::actingAs($fixture['user']);
+
+        $this->postJson(
+            "/api/v1/risiko/{$fixture['risiko']->id}/penilaian",
+            [
+                'nilai_kemungkinan' => $fixture['matriks']->kemungkinan->nilai,
+                'nilai_dampak' => $fixture['matriks']->dampak->nilai,
+                'jenis_penilaian' => 'INHEREN',
+                'alasan_kemungkinan' => 'Alasan kemungkinan fallback K x D.',
+                'alasan_dampak' => 'Alasan dampak fallback K x D.',
+                'kesimpulan' => 'Kesimpulan fallback K x D.',
+            ]
+        )
+            ->assertCreated()
+            ->assertJsonPath('data.matriks.id', $fixture['matriks']->id)
+            ->assertJsonPath('data.jenis_penilaian', 'INHEREN');
+
+        $this->assertDatabaseHas('penilaian_risiko', [
+            'risiko_id' => $fixture['risiko']->id,
+            'matriks_id' => $fixture['matriks']->id,
+            'jenis_penilaian' => 'INHEREN',
+        ]);
+    }
+
     public function test_duplicate_inherent_assessment_returns_conflict_without_adding_history(): void
     {
         $fixture = $this->createRiskFixture();

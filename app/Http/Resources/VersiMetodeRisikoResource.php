@@ -19,22 +19,28 @@ class VersiMetodeRisikoResource extends JsonResource
 
             'skala_kemungkinan' => $this->whenLoaded(
                 'skalaKemungkinan',
-                fn () => $this->skalaKemungkinan->map(fn ($item) => [
-                    'id' => $item->id,
-                    'nilai' => $item->nilai,
-                    'nama' => $item->nama,
-                    'deskripsi' => $item->deskripsi,
-                ])->values()
+                fn () => $this->skalaKemungkinan
+                    ->sortBy('nilai')
+                    ->values()
+                    ->map(fn ($item) => [
+                        'id' => $item->id,
+                        'nilai' => $item->nilai,
+                        'nama' => $item->nama,
+                        'deskripsi' => $item->deskripsi,
+                    ])
             ),
 
             'skala_dampak' => $this->whenLoaded(
                 'skalaDampak',
-                fn () => $this->skalaDampak->map(fn ($item) => [
-                    'id' => $item->id,
-                    'nilai' => $item->nilai,
-                    'nama' => $item->nama,
-                    'deskripsi' => $item->deskripsi,
-                ])->values()
+                fn () => $this->skalaDampak
+                    ->sortBy('nilai')
+                    ->values()
+                    ->map(fn ($item) => [
+                        'id' => $item->id,
+                        'nilai' => $item->nilai,
+                        'nama' => $item->nama,
+                        'deskripsi' => $item->deskripsi,
+                    ])
             ),
 
             'tingkat_risiko' => $this->whenLoaded(
@@ -52,28 +58,45 @@ class VersiMetodeRisikoResource extends JsonResource
 
             'matriks' => $this->whenLoaded(
                 'matriksRisiko',
-                fn () => $this->matriksRisiko->map(fn ($item) => [
-                    'id' => $item->id,
-                    'kemungkinan' => [
-                        'id' => $item->kemungkinan?->id,
-                        'nilai' => $item->kemungkinan?->nilai,
-                        'nama' => $item->kemungkinan?->nama,
-                    ],
-                    'dampak' => [
-                        'id' => $item->dampak?->id,
-                        'nilai' => $item->dampak?->nilai,
-                        'nama' => $item->dampak?->nama,
-                    ],
-                    'tingkat_risiko' => [
-                        'id' => $item->tingkatRisiko?->id,
-                        'kode' => $item->tingkatRisiko?->kode,
-                        'nama' => $item->tingkatRisiko?->nama,
-                        'urutan' => $item->tingkatRisiko?->urutan,
-                    ],
-                    'skor' => $item->skor,
-                    'rekomendasi_keputusan' => $item->rekomendasi_keputusan,
-                ])->values()
+                fn () => $this->formatMatriksRisiko()
+            ),
+
+            'matriks_risiko' => $this->whenLoaded(
+                'matriksRisiko',
+                fn () => $this->formatMatriksRisiko()
             ),
         ];
+    }
+
+    private function formatMatriksRisiko()
+    {
+        return $this->matriksRisiko->map(fn ($item) => [
+            'id' => $item->id,
+            'kemungkinan_id' => $item->kemungkinan_id,
+            'dampak_id' => $item->dampak_id,
+            'tingkat_risiko_id' => $item->tingkat_risiko_id,
+            'nilai_kemungkinan' => $item->kemungkinan?->nilai,
+            'nilai_dampak' => $item->dampak?->nilai,
+            'kemungkinan' => [
+                'id' => $item->kemungkinan?->id,
+                'nilai' => $item->kemungkinan?->nilai,
+                'nama' => $item->kemungkinan?->nama,
+                'deskripsi' => $item->kemungkinan?->deskripsi,
+            ],
+            'dampak' => [
+                'id' => $item->dampak?->id,
+                'nilai' => $item->dampak?->nilai,
+                'nama' => $item->dampak?->nama,
+                'deskripsi' => $item->dampak?->deskripsi,
+            ],
+            'tingkat_risiko' => [
+                'id' => $item->tingkatRisiko?->id,
+                'kode' => $item->tingkatRisiko?->kode,
+                'nama' => $item->tingkatRisiko?->nama,
+                'urutan' => $item->tingkatRisiko?->urutan,
+            ],
+            'skor' => $item->skor,
+            'rekomendasi_keputusan' => $item->rekomendasi_keputusan,
+        ])->values();
     }
 }

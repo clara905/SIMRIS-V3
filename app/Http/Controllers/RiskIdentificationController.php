@@ -37,6 +37,7 @@ class RiskIdentificationController extends Controller
             ->with([
                 'ancaman',
                 'sumberAncaman',
+                'sumberAncamanList:id,kode,nama',
                 'kerentanan',
                 'pemilikRisiko',
                 'risikoAset.aset',
@@ -67,6 +68,7 @@ class RiskIdentificationController extends Controller
             'asesmen',
             'ancaman',
             'sumberAncaman',
+            'sumberAncamanList:id,kode,nama',
             'kerentanan',
             'pemilikRisiko',
             'risikoAset.aset',

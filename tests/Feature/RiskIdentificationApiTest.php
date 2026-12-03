@@ -130,6 +130,88 @@ class RiskIdentificationApiTest extends TestCase
             'aksi' => 'IDENTIFIKASI_RISIKO_DIBUAT',
             'entitas_id' => $risk->id,
         ]);
+        $this->assertDatabaseHas('risiko_sumber_ancaman', [
+            'risiko_id' => $risk->id,
+            'sumber_ancaman_id' => $fixture['source']->id,
+        ]);
+        $response->assertJsonCount(1, 'data.sumber_ancaman_list');
+        $response->assertJsonPath('data.sumber_ancaman_list.0.id', $fixture['source']->id);
+    }
+
+    public function test_staff_can_create_risk_with_multiple_threat_sources_explicitly_and_via_ancaman_mapping(): void
+    {
+        $fixture = $this->createRiskFixture();
+        $sourceS = $fixture['source'];
+        $sourceTS = SumberAncaman::firstOrCreate(['kode' => 'TS'], ['nama' => 'Tidak Sengaja']);
+        $sourceL = SumberAncaman::firstOrCreate(['kode' => 'L'], ['nama' => 'Lingkungan']);
+
+        $fixture['ancaman']->sumberAncaman()->sync([$sourceS->id, $sourceTS->id, $sourceL->id]);
+
+        Sanctum::actingAs($fixture['staff']);
+
+        // 1. Explicit sumber_ancaman_ids
+        $explicitPayload = $this->riskPayload($fixture);
+        unset($explicitPayload['sumber_ancaman_id']);
+        $explicitPayload['kode'] = 'RISK-MULTI-1';
+        $explicitPayload['sumber_ancaman_ids'] = [$sourceS->id, $sourceTS->id, $sourceL->id];
+
+        $resExplicit = $this->postJson(
+            '/api/v1/asesmen/'.$fixture['assessment']->id.'/risiko',
+            $explicitPayload
+        )->assertCreated();
+
+        $risk1Id = $resExplicit->json('data.id');
+        $resExplicit->assertJsonPath('data.sumber_ancaman_id', $sourceS->id);
+        $resExplicit->assertJsonCount(3, 'data.sumber_ancaman_list');
+
+        foreach ([$sourceS->id, $sourceTS->id, $sourceL->id] as $sid) {
+            $this->assertDatabaseHas('risiko_sumber_ancaman', [
+                'risiko_id' => $risk1Id,
+                'sumber_ancaman_id' => $sid,
+            ]);
+        }
+
+        // 2. Auto-resolve from ancaman mapping (no sumber_ancaman_id / sumber_ancaman_ids sent)
+        $autoPayload = $this->riskPayload($fixture);
+        unset($autoPayload['sumber_ancaman_id']);
+        $autoPayload['kode'] = 'RISK-MULTI-2';
+
+        $resAuto = $this->postJson(
+            '/api/v1/asesmen/'.$fixture['assessment']->id.'/risiko',
+            $autoPayload
+        )->assertCreated();
+
+        $risk2Id = $resAuto->json('data.id');
+        $resAuto->assertJsonCount(3, 'data.sumber_ancaman_list');
+
+        foreach ([$sourceS->id, $sourceTS->id, $sourceL->id] as $sid) {
+            $this->assertDatabaseHas('risiko_sumber_ancaman', [
+                'risiko_id' => $risk2Id,
+                'sumber_ancaman_id' => $sid,
+            ]);
+        }
+
+        // 3. Verify GET index and GET show return sumber_ancaman_list
+        $this->getJson('/api/v1/asesmen/'.$fixture['assessment']->id.'/risiko')
+            ->assertOk()
+            ->assertJsonCount(3, 'data.0.sumber_ancaman_list')
+            ->assertJsonCount(3, 'data.1.sumber_ancaman_list');
+
+        $this->getJson('/api/v1/risiko/'.$risk1Id)
+            ->assertOk()
+            ->assertJsonCount(3, 'data.sumber_ancaman_list');
+
+        // 4. Reject with 422 when no sumber_ancaman sent and ancaman has no mapping
+        $fixture['ancaman']->sumberAncaman()->detach();
+        $emptyPayload = $this->riskPayload($fixture);
+        unset($emptyPayload['sumber_ancaman_id']);
+        $emptyPayload['kode'] = 'RISK-EMPTY-SRC';
+
+        $this->postJson(
+            '/api/v1/asesmen/'.$fixture['assessment']->id.'/risiko',
+            $emptyPayload
+        )->assertUnprocessable()
+            ->assertJsonPath('message', 'Sumber ancaman wajib dipilih atau dipetakan pada ancaman terkait.');
     }
 
     public function test_risk_creation_rolls_back_when_audit_recording_fails(): void

@@ -239,6 +239,95 @@ class Phase3aApiTest extends TestCase
             ->assertJsonPath('message', 'Unit organisasi tidak dapat dinonaktifkan karena masih memiliki penempatan pegawai aktif.');
     }
 
+    public function test_admin_satker_can_manage_sub_units_in_own_satker(): void
+    {
+        $satker = $this->createUnit('SATKER');
+        $adminSatker = $this->createUser();
+        $this->assignRole($adminSatker, 'ADMIN_SATKER', $satker->id);
+
+        Sanctum::actingAs($adminSatker);
+
+        // 1. ADMIN_SATKER berhasil membuat BIDANG di Satker-nya
+        $resBidang = $this->postJson('/api/v1/unit-organisasi', [
+            'kode' => 'BIDANG-ADM-1',
+            'nama' => 'Bidang Kelola Admin',
+            'jenis' => 'BIDANG',
+            'parent_id' => $satker->id,
+        ]);
+        $resBidang->assertCreated()
+            ->assertJsonPath('data.parent_id', $satker->id);
+        $bidangId = $resBidang->json('data.id');
+
+        // 2. ADMIN_SATKER berhasil membuat SUBBIDANG di bawah BIDANG tersebut
+        $resSub = $this->postJson('/api/v1/unit-organisasi', [
+            'kode' => 'SUB-ADM-1',
+            'nama' => 'Subbidang Kelola Admin',
+            'jenis' => 'SUBBIDANG',
+            'parent_id' => $bidangId,
+        ]);
+        $resSub->assertCreated()
+            ->assertJsonPath('data.parent_id', $bidangId);
+        $subId = $resSub->json('data.id');
+
+        // 3. ADMIN_SATKER berhasil mengubah nama SUBBIDANG
+        $this->putJson("/api/v1/unit-organisasi/{$subId}", [
+            'nama' => 'Subbidang Kelola Admin Update',
+        ])->assertOk()
+            ->assertJsonPath('data.nama', 'Subbidang Kelola Admin Update');
+
+        // 4. ADMIN_SATKER berhasil menonaktifkan SUBBIDANG (tanpa child/pegawai)
+        $this->patchJson("/api/v1/unit-organisasi/{$subId}/nonaktifkan")
+            ->assertOk()
+            ->assertJsonPath('data.aktif', false);
+
+        // 5. ADMIN_SATKER berhasil mengaktifkan kembali SUBBIDANG
+        $this->patchJson("/api/v1/unit-organisasi/{$subId}/aktifkan-kembali")
+            ->assertOk()
+            ->assertJsonPath('data.aktif', true);
+    }
+
+    public function test_admin_satker_forbidden_to_manage_satker_level_or_outside_scope(): void
+    {
+        $satkerA = $this->createUnit('SATKER');
+        $satkerB = $this->createUnit('SATKER');
+        $bidangB = $this->createUnit('BIDANG', $satkerB->id);
+
+        $adminSatkerA = $this->createUser();
+        $this->assignRole($adminSatkerA, 'ADMIN_SATKER', $satkerA->id);
+
+        Sanctum::actingAs($adminSatkerA);
+
+        // a. Coba buat unit tingkat SATKER -> wajib 403 Forbidden
+        $this->postJson('/api/v1/unit-organisasi', [
+            'kode' => 'SATKER-ILLEGAL',
+            'nama' => 'Satker Baru Ilegal',
+            'jenis' => 'SATKER',
+            'parent_id' => null,
+        ])->assertForbidden();
+
+        // b. Coba buat unit dengan parent_id di Satker lain (Satker B) -> wajib 403 Forbidden
+        $this->postJson('/api/v1/unit-organisasi', [
+            'kode' => 'BIDANG-OUTSIDE',
+            'nama' => 'Bidang di Luar Satker',
+            'jenis' => 'BIDANG',
+            'parent_id' => $satkerB->id,
+        ])->assertForbidden();
+
+        // c. Coba edit Satker-nya sendiri -> wajib 403 Forbidden
+        $this->putJson("/api/v1/unit-organisasi/{$satkerA->id}", [
+            'nama' => 'Ubah Nama Satker Sendiri',
+        ])->assertForbidden();
+
+        // d. Coba nonaktifkan Satker-nya sendiri -> wajib 403 Forbidden
+        $this->patchJson("/api/v1/unit-organisasi/{$satkerA->id}/nonaktifkan")
+            ->assertForbidden();
+
+        // e. Coba edit unit milik Satker B -> wajib 403 Forbidden
+        $this->putJson("/api/v1/unit-organisasi/{$bidangB->id}", [
+            'nama' => 'Ubah Unit Milik Satker Lain',
+        ])->assertForbidden();
+    }
+
     /*
     |--------------------------------------------------------------------------
     | Modul 3: Log Audit & Koreksi

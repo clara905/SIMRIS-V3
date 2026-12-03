@@ -12,11 +12,28 @@ class RisikoResource extends JsonResource
         return [
             'id' => $this->id,
             'asesmen_id' => $this->asesmen_id,
+            'sumber_ancaman_id' => $this->sumber_ancaman_id,
             'kode' => $this->kode,
             'skenario' => $this->skenario,
             'uraian_kerentanan' => $this->uraian_kerentanan,
             'uraian_dampak' => $this->uraian_dampak,
             'arah_dampak' => $this->arah_dampak,
+            'sumber_ancaman' => $this->whenLoaded(
+                'sumberAncaman',
+                fn () => $this->sumberAncaman ? [
+                    'id' => $this->sumberAncaman->id,
+                    'kode' => $this->sumberAncaman->kode,
+                    'nama' => $this->sumberAncaman->nama,
+                ] : null
+            ),
+            'sumber_ancaman_list' => $this->whenLoaded(
+                'sumberAncamanList',
+                fn () => $this->sumberAncamanList->map(fn ($sumber) => [
+                    'id' => $sumber->id,
+                    'kode' => $sumber->kode,
+                    'nama' => $sumber->nama,
+                ])->values()
+            ),
             'aset' => $this->whenLoaded(
                 'risikoAset',
                 fn () => $this->risikoAset->map(fn ($relasi) => [

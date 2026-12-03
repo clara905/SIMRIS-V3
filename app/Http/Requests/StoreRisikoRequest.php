@@ -16,7 +16,9 @@ class StoreRisikoRequest extends FormRequest
         return [
             'aset_idx' => ['required', 'integer', 'exists:aset,idx'],
             'ancaman_id' => ['required', 'integer', 'exists:ancaman,id'],
-            'sumber_ancaman_id' => ['required', 'integer', 'exists:sumber_ancaman,id'],
+            'sumber_ancaman_id' => ['nullable', 'integer', 'exists:sumber_ancaman,id'],
+            'sumber_ancaman_ids' => ['nullable', 'array', 'min:1'],
+            'sumber_ancaman_ids.*' => ['integer', 'exists:sumber_ancaman,id'],
             'kerentanan_id' => ['required', 'integer', 'exists:kerentanan,id'],
             'pemilik_risiko_id' => ['required', 'integer', 'exists:pegawai,id'],
             'kode' => ['required', 'string', 'max:100'],

@@ -149,6 +149,6 @@ class RisikoTest extends TestCase
 
         $this->assertSame('sumber_ancaman', $sumber->getTable());
         $this->assertFalse($sumber->usesTimestamps());
-        $this->assertSame(['kode', 'nama'], $sumber->getFillable());
+        $this->assertSame(['kode', 'nama', 'deskripsi'], $sumber->getFillable());
     }
 }

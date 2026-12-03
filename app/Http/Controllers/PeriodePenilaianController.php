@@ -29,13 +29,23 @@ class PeriodePenilaianController extends Controller
 
         $query = PeriodePenilaian::query()->with(['unit', 'pembuat']);
 
+        // Perluas unit scope: unit yang dapat diakses + seluruh ancestor-nya (mis. Satker untuk Subbidang)
+        $allowedUnitIds = null;
         if ($accessibleUnitIds !== null) {
-            $query->whereIn('unit_id', $accessibleUnitIds);
+            $allowedSet = [];
+            foreach ($accessibleUnitIds as $uId) {
+                $ancestors = $this->unitAccessService->getAncestorUnitIds($uId, true);
+                foreach ($ancestors as $aId) {
+                    $allowedSet[$aId] = true;
+                }
+            }
+            $allowedUnitIds = array_keys($allowedSet);
+            $query->whereIn('unit_id', $allowedUnitIds);
         }
 
         if ($request->filled('unit_id')) {
             $unitId = (int) $request->query('unit_id');
-            if ($accessibleUnitIds !== null && ! in_array($unitId, $accessibleUnitIds, true)) {
+            if ($allowedUnitIds !== null && ! in_array($unitId, $allowedUnitIds, true)) {
                 return response()->json([
                     'message' => 'Unit berada di luar cakupan akses Anda.',
                 ], 403);
@@ -71,6 +81,7 @@ class PeriodePenilaianController extends Controller
         $validated = $request->validate([
             'unit_id' => ['required', 'integer', 'exists:unit_organisasi,id'],
             'nama_periode' => ['required', 'string', 'max:255'],
+            'deskripsi' => ['nullable', 'string', 'max:2000'],
             'tanggal_mulai' => ['required', 'date'],
             'tanggal_selesai' => ['required', 'date', 'after_or_equal:tanggal_mulai'],
             'status' => ['nullable', 'string', Rule::in(['DRAFT', 'AKTIF'])],
@@ -90,6 +101,7 @@ class PeriodePenilaianController extends Controller
                 'unit_id' => $validated['unit_id'],
                 'dibuat_oleh' => $request->user()->id,
                 'nama_periode' => $validated['nama_periode'],
+                'deskripsi' => $validated['deskripsi'] ?? null,
                 'tanggal_mulai' => $validated['tanggal_mulai'],
                 'tanggal_selesai' => $validated['tanggal_selesai'],
                 'status' => $status,
@@ -105,6 +117,7 @@ class PeriodePenilaianController extends Controller
                 [
                     'unit_id' => $created->unit_id,
                     'nama_periode' => $created->nama_periode,
+                    'deskripsi' => $created->deskripsi,
                     'status' => $created->status,
                 ],
                 'Periode penilaian dibuat.'
@@ -125,6 +138,7 @@ class PeriodePenilaianController extends Controller
 
         $validated = $request->validate([
             'nama_periode' => ['sometimes', 'required', 'string', 'max:255'],
+            'deskripsi' => ['sometimes', 'nullable', 'string', 'max:2000'],
             'tanggal_mulai' => ['sometimes', 'required', 'date'],
             'tanggal_selesai' => ['sometimes', 'required', 'date'],
         ]);
@@ -140,6 +154,7 @@ class PeriodePenilaianController extends Controller
 
         $oldData = [
             'nama_periode' => $periode->nama_periode,
+            'deskripsi' => $periode->deskripsi,
             'tanggal_mulai' => $periode->tanggal_mulai->format('Y-m-d'),
             'tanggal_selesai' => $periode->tanggal_selesai->format('Y-m-d'),
         ];
@@ -154,6 +169,7 @@ class PeriodePenilaianController extends Controller
                 $oldData,
                 [
                     'nama_periode' => $periode->nama_periode,
+                    'deskripsi' => $periode->deskripsi,
                     'tanggal_mulai' => $periode->tanggal_mulai->format('Y-m-d'),
                     'tanggal_selesai' => $periode->tanggal_selesai->format('Y-m-d'),
                 ],
@@ -210,6 +226,50 @@ class PeriodePenilaianController extends Controller
         return response()->json([
             'message' => 'Status periode penilaian berhasil diperbarui.',
             'data' => $periode->fresh(['unit', 'pembuat']),
+        ]);
+    }
+
+    public function destroy(PeriodePenilaian $periode): JsonResponse
+    {
+        Gate::authorize('delete', $periode);
+
+        DB::transaction(function () use ($periode) {
+            $lockedPeriode = PeriodePenilaian::query()
+                ->whereKey($periode->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($lockedPeriode->status !== 'DRAFT') {
+                abort(409, 'Periode penilaian hanya dapat dihapus saat berstatus DRAFT.');
+            }
+
+            if ($lockedPeriode->asesmenRisiko()->exists()) {
+                abort(409, 'Periode penilaian tidak dapat dihapus karena sudah digunakan pada berkas asesmen risiko.');
+            }
+
+            $oldData = [
+                'unit_id' => $lockedPeriode->unit_id,
+                'nama_periode' => $lockedPeriode->nama_periode,
+                'deskripsi' => $lockedPeriode->deskripsi,
+                'tanggal_mulai' => $lockedPeriode->tanggal_mulai?->format('Y-m-d'),
+                'tanggal_selesai' => $lockedPeriode->tanggal_selesai?->format('Y-m-d'),
+                'status' => $lockedPeriode->status,
+            ];
+
+            $this->auditService->record(
+                'DELETE_PERIODE_PENILAIAN',
+                'periode_penilaian',
+                (int) $lockedPeriode->id,
+                $oldData,
+                null,
+                'Periode penilaian dihapus.'
+            );
+
+            $lockedPeriode->delete();
+        });
+
+        return response()->json([
+            'message' => 'Periode penilaian berhasil dihapus.',
         ]);
     }
 }

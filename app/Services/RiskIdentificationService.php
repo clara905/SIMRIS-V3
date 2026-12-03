@@ -98,8 +98,8 @@ class RiskIdentificationService
                 );
             }
 
-            Ancaman::query()->findOrFail((int) $data['ancaman_id']);
-            SumberAncaman::query()->findOrFail((int) $data['sumber_ancaman_id']);
+            $ancaman = Ancaman::query()->findOrFail((int) $data['ancaman_id']);
+            $resolvedSumberIds = $this->resolveSumberAncamanIds($ancaman, $data);
             Kerentanan::query()->findOrFail((int) $data['kerentanan_id']);
 
             $riskOwner = Pegawai::query()
@@ -145,7 +145,7 @@ class RiskIdentificationService
             $risk = Risiko::query()->create([
                 'asesmen_id' => $lockedAssessment->id,
                 'ancaman_id' => (int) $data['ancaman_id'],
-                'sumber_ancaman_id' => (int) $data['sumber_ancaman_id'],
+                'sumber_ancaman_id' => $resolvedSumberIds[0],
                 'kerentanan_id' => (int) $data['kerentanan_id'],
                 'pemilik_risiko_id' => (int) $data['pemilik_risiko_id'],
                 'dibuat_oleh' => $user->id,
@@ -156,6 +156,8 @@ class RiskIdentificationService
                 'arah_dampak' => (bool) $data['arah_dampak'],
                 'dibuat_pada' => now(),
             ]);
+
+            $risk->sumberAncamanList()->sync($resolvedSumberIds);
 
             $assetRelation = RisikoAset::query()->create([
                 'risiko_id' => $risk->id,
@@ -193,9 +195,47 @@ class RiskIdentificationService
             );
 
             return $risk->load([
+                'sumberAncaman',
+                'sumberAncamanList:id,kode,nama',
                 'risikoAset',
                 'buktiKondisiAset',
             ]);
         });
+    }
+
+    /**
+     * Resolve threat source IDs from explicit list, single ID, or threat mapping.
+     *
+     * @return list<int>
+     */
+    private function resolveSumberAncamanIds(Ancaman $ancaman, array $data): array
+    {
+        if (! empty($data['sumber_ancaman_ids']) && is_array($data['sumber_ancaman_ids'])) {
+            $ids = array_values(array_unique(array_map('intval', $data['sumber_ancaman_ids'])));
+        } elseif (! empty($data['sumber_ancaman_id'])) {
+            $ids = [(int) $data['sumber_ancaman_id']];
+        } else {
+            $ids = $ancaman->sumberAncaman()
+                ->pluck('sumber_ancaman.id')
+                ->map(fn ($id) => (int) $id)
+                ->unique()
+                ->values()
+                ->all();
+        }
+
+        if ($ids === []) {
+            throw new LogicException(
+                'Sumber ancaman wajib dipilih atau dipetakan pada ancaman terkait.'
+            );
+        }
+
+        $existingCount = SumberAncaman::query()->whereIn('id', $ids)->count();
+        if ($existingCount !== count($ids)) {
+            throw new LogicException(
+                'Sebagian sumber ancaman tidak ditemukan.'
+            );
+        }
+
+        return $ids;
     }
 }

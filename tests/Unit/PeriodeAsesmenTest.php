@@ -36,6 +36,7 @@ class PeriodeAsesmenTest extends TestCase
             'unit_id',
             'dibuat_oleh',
             'nama_periode',
+            'deskripsi',
             'tanggal_mulai',
             'tanggal_selesai',
             'status',

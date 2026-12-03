@@ -16,9 +16,22 @@ class StorePenilaianRisikoRequest extends FormRequest
     {
         return [
             'matriks_id' => [
-                'required',
+                'required_without_all:nilai_kemungkinan,nilai_dampak',
+                'nullable',
                 'integer',
                 'exists:matriks_risiko,id',
+            ],
+            'nilai_kemungkinan' => [
+                'required_without:matriks_id',
+                'nullable',
+                'integer',
+                'between:1,5',
+            ],
+            'nilai_dampak' => [
+                'required_without:matriks_id',
+                'nullable',
+                'integer',
+                'between:1,5',
             ],
             'jenis_penilaian' => [
                 'required',

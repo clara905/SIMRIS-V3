@@ -118,6 +118,14 @@ class AsesmenRisikoController extends Controller
             ], 422);
         }
 
+        // Periode harus dimiliki oleh unit asesmen itu sendiri atau unit ancestor-nya (mis. Satker)
+        $validUnitIdsForPeriode = $this->unitAccessService->getAncestorUnitIds((int) $validated['unit_id'], true);
+        if (! in_array((int) $periode->unit_id, $validUnitIdsForPeriode, true)) {
+            return response()->json([
+                'message' => 'Periode penilaian yang dipilih tidak berlaku untuk unit kerja Anda.',
+            ], 422);
+        }
+
         $metode = VersiMetodeRisiko::findOrFail($validated['versi_metode_id']);
         if (! $metode->dibekukan) {
             return response()->json([

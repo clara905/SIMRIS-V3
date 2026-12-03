@@ -28,7 +28,19 @@ class PeriodePenilaianPolicy
                 return true;
             }
 
-            return in_array((int) $periode->unit_id, $unitIds, true);
+            if (in_array((int) $periode->unit_id, $unitIds, true)) {
+                return true;
+            }
+
+            // Izinkan jika periode milik ancestor dari salah satu unit akses user (misal Periode Satker untuk Subbidang)
+            foreach ($unitIds as $accessibleId) {
+                $ancestorIds = $this->unitAccessService->getAncestorUnitIds($accessibleId, true);
+                if (in_array((int) $periode->unit_id, $ancestorIds, true)) {
+                    return true;
+                }
+            }
+
+            return false;
         } catch (LogicException) {
             return false;
         }
@@ -59,5 +71,10 @@ class PeriodePenilaianPolicy
         } catch (LogicException) {
             return false;
         }
+    }
+
+    public function delete(User $user, PeriodePenilaian $periode): bool
+    {
+        return $this->update($user, $periode);
     }
 }

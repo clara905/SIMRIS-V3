@@ -38,9 +38,10 @@ class MetodeRisikoController extends Controller
         Gate::authorize('view', $versi);
 
         $versi->load([
-            'skalaKemungkinan',
-            'skalaDampak',
-            'tingkatRisiko',
+            'skalaKemungkinan' => fn ($q) => $q->orderBy('nilai'),
+            'skalaDampak' => fn ($q) => $q->orderBy('nilai'),
+            'tingkatRisiko' => fn ($q) => $q->orderBy('urutan'),
+            'matriksRisiko' => fn ($q) => $q->orderBy('id'),
             'matriksRisiko.kemungkinan',
             'matriksRisiko.dampak',
             'matriksRisiko.tingkatRisiko',
