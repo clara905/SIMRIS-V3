@@ -5,7 +5,9 @@ namespace App\Services;
 use App\Models\KontrolKeamanan;
 use App\Models\Risiko;
 use App\Models\SopVersi;
+use App\Models\UnitOrganisasi;
 use App\Models\User;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use LogicException;
 
@@ -33,6 +35,45 @@ class ControlMappingService
         }
     }
 
+    private function assertKabidScope(User $actor, int $unitId): void
+    {
+        if ($this->roleScopeService->getActiveRoleCode($actor) !== 'KABID') {
+            throw new AuthorizationException('Hanya role KABID yang memiliki wewenang memetakan SOP ke kontrol.');
+        }
+
+        $accessible = $this->unitAccessService->getAccessibleUnitIds($actor);
+
+        if (
+            $accessible === null
+            || ! in_array($unitId, $accessible, true)
+        ) {
+            throw new AuthorizationException('Unit SOP berada di luar cakupan wewenang KABID.');
+        }
+    }
+
+    /**
+     * @return int[]
+     */
+    private function getAllowedControlUnitIds(int $assessmentUnitId): array
+    {
+        $unitIds = [$assessmentUnitId];
+        $unit = UnitOrganisasi::query()->find($assessmentUnitId);
+
+        if ($unit && $unit->parent_id !== null) {
+            $parentBidang = UnitOrganisasi::query()
+                ->whereKey($unit->parent_id)
+                ->where('aktif', true)
+                ->where('jenis', 'BIDANG')
+                ->first();
+
+            if ($parentBidang) {
+                $unitIds[] = (int) $parentBidang->id;
+            }
+        }
+
+        return array_values(array_unique($unitIds));
+    }
+
     public function mapRiskControl(
         Risiko $risiko,
         User $actor,
@@ -57,7 +98,9 @@ class ControlMappingService
                 throw new LogicException('Kontrol keamanan harus aktif.');
             }
 
-            if ((int) $control->unit_pemilik_id !== $assessmentUnitId) {
+            $allowedControlUnitIds = $this->getAllowedControlUnitIds($assessmentUnitId);
+
+            if (! in_array((int) $control->unit_pemilik_id, $allowedControlUnitIds, true)) {
                 throw new LogicException('Kontrol harus milik unit asesmen yang sama.');
             }
 
@@ -101,7 +144,7 @@ class ControlMappingService
         DB::transaction(function () use ($sopVersion, $actor, $controlId): void {
             $lockedVersion = SopVersi::query()->with('sop')->lockForUpdate()->findOrFail($sopVersion->id);
             $unitId = (int) $lockedVersion->sop->unit_pemilik_id;
-            $this->assertStaffScope($actor, $unitId);
+            $this->assertKabidScope($actor, $unitId);
 
             if (
                 ! $lockedVersion->sop->aktif
@@ -165,10 +208,12 @@ class ControlMappingService
             }
         }
 
+        $allowedControlUnitIds = $this->getAllowedControlUnitIds((int) $risiko->asesmen->unit_id);
+
         $rows = DB::table('risiko_kontrol as rk')
             ->join('kontrol_keamanan as k', 'k.id', '=', 'rk.kontrol_id')
             ->join('standar_kontrol as skm', 'skm.id', '=', 'k.standar_kontrol_id')
-            ->leftJoin('sop_kontrol as sk', function ($join): void {
+            ->leftJoin('sop_kontrol as sk', function ($join) use ($allowedControlUnitIds): void {
                 $join->on('sk.kontrol_id', '=', 'k.id')
                     ->whereIn(
                         'sk.sop_versi_id',
@@ -180,9 +225,9 @@ class ControlMappingService
                                 'effective_version.sop_id'
                             )
                             ->where('active_sop.aktif', true)
-                            ->whereColumn(
+                            ->whereIn(
                                 'active_sop.unit_pemilik_id',
-                                'k.unit_pemilik_id'
+                                $allowedControlUnitIds
                             )
                             ->whereDate(
                                 'effective_version.tanggal_berlaku',
@@ -193,13 +238,13 @@ class ControlMappingService
                     );
             })
             ->leftJoin('sop_versi as sv', 'sv.id', '=', 'sk.sop_versi_id')
-            ->leftJoin('sop as s', function ($join): void {
+            ->leftJoin('sop as s', function ($join) use ($allowedControlUnitIds): void {
                 $join->on('s.id', '=', 'sv.sop_id')
-                    ->whereColumn('s.unit_pemilik_id', 'k.unit_pemilik_id');
+                    ->whereIn('s.unit_pemilik_id', $allowedControlUnitIds);
             })
             ->where('rk.risiko_id', $risiko->id)
             ->where('k.aktif', true)
-            ->where('k.unit_pemilik_id', $risiko->asesmen->unit_id)
+            ->whereIn('k.unit_pemilik_id', $allowedControlUnitIds)
             ->select(
                 'k.id',
                 'rk.kode_snapshot as kode',

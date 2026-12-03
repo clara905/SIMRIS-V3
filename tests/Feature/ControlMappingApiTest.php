@@ -37,18 +37,19 @@ class ControlMappingApiTest extends TestCase
     public function test_soa_contains_only_risk_mapped_controls_and_effective_sop_versions(): void
     {
         $fixture = $this->createFixture();
-        $control = $this->createControl($fixture['unit'], $fixture['staff'], 'CTRL-01');
+        $kabid = $this->createKabid($fixture['bidang']);
+        $control = $this->createControl($fixture['bidang'], $kabid, 'CTRL-01');
         $earlierControl = $this->createControl(
-            $fixture['unit'],
-            $fixture['staff'],
+            $fixture['bidang'],
+            $kabid,
             'CTRL-00'
         );
-        $unmappedControl = $this->createControl($fixture['unit'], $fixture['staff'], 'CTRL-02');
-        $sop = $this->createSop($fixture['unit'], 'SOP-01');
-        $effectiveVersion = $this->createSopVersion($sop, $fixture['staff'], today());
+        $unmappedControl = $this->createControl($fixture['bidang'], $kabid, 'CTRL-02');
+        $sop = $this->createSop($fixture['bidang'], 'SOP-01');
+        $effectiveVersion = $this->createSopVersion($sop, $kabid, today());
         $futureVersion = $this->createSopVersion(
             $sop,
-            $fixture['staff'],
+            $kabid,
             today()->addDay(),
             '2.0'
         );
@@ -68,6 +69,14 @@ class ControlMappingApiTest extends TestCase
             'uraian_penerapan' => 'Pemetaan duplikat.',
         ])->assertConflict();
 
+        // STAFF ditolak memetakan SOP ke kontrol (403)
+        $this->postJson('/api/v1/sop-versi/'.$effectiveVersion->id.'/kontrol', [
+            'kontrol_id' => $control->id,
+        ])->assertForbidden();
+
+        // KABID memetakan SOP ke kontrol
+        Sanctum::actingAs($kabid);
+
         $this->postJson('/api/v1/sop-versi/'.$effectiveVersion->id.'/kontrol', [
             'kontrol_id' => $control->id,
         ])->assertCreated();
@@ -79,6 +88,8 @@ class ControlMappingApiTest extends TestCase
             'sop_versi_id' => $futureVersion->id,
             'kontrol_id' => $control->id,
         ]);
+
+        Sanctum::actingAs($fixture['staff']);
 
         $response = $this->getJson('/api/v1/risiko/'.$fixture['risk']->id.'/soa')
             ->assertOk()
@@ -110,6 +121,8 @@ class ControlMappingApiTest extends TestCase
             'sop_judul',
             'nomor_versi',
         ], array_keys($controlRows[0]));
+
+        Sanctum::actingAs($kabid);
 
         $this->postJson('/api/v1/sop-versi/'.$futureVersion->id.'/kontrol', [
             'kontrol_id' => $control->id,
@@ -153,21 +166,22 @@ class ControlMappingApiTest extends TestCase
     public function test_mapping_rejects_inactive_sop_and_invalid_control_id(): void
     {
         $fixture = $this->createFixture();
+        $kabid = $this->createKabid($fixture['bidang']);
         $inactiveSop = $this->createSop(
-            $fixture['unit'],
+            $fixture['bidang'],
             'SOP-INACTIVE',
             false
         );
-        $version = $this->createSopVersion($inactiveSop, $fixture['staff'], today());
+        $version = $this->createSopVersion($inactiveSop, $kabid, today());
 
-        Sanctum::actingAs($fixture['staff']);
+        Sanctum::actingAs($kabid);
 
         $this->postJson('/api/v1/sop-versi/'.$version->id.'/kontrol', [
             'kontrol_id' => 999999,
         ])->assertUnprocessable()
             ->assertJsonValidationErrors('kontrol_id');
 
-        $control = $this->createControl($fixture['unit'], $fixture['staff'], 'CTRL-03');
+        $control = $this->createControl($fixture['bidang'], $kabid, 'CTRL-03');
         $this->postJson('/api/v1/sop-versi/'.$version->id.'/kontrol', [
             'kontrol_id' => $control->id,
         ])->assertConflict()
@@ -289,7 +303,21 @@ class ControlMappingApiTest extends TestCase
      */
     private function createFixture(): array
     {
-        $unit = $this->createUnit('SUBBIDANG');
+        $bidang = UnitOrganisasi::create([
+            'parent_id' => null,
+            'kode' => fake()->unique()->bothify('BID-####'),
+            'nama' => 'Bidang Pengujian',
+            'jenis' => 'BIDANG',
+            'aktif' => true,
+        ]);
+
+        $unit = UnitOrganisasi::create([
+            'parent_id' => $bidang->id,
+            'kode' => fake()->unique()->bothify('SUB-####'),
+            'nama' => 'Subbidang Pengujian',
+            'jenis' => 'SUBBIDANG',
+            'aktif' => true,
+        ]);
         $staff = $this->createStaff($unit);
         $method = VersiMetodeRisiko::create([
             'kode_versi' => 'METODE-UJI',
@@ -368,7 +396,44 @@ class ControlMappingApiTest extends TestCase
             'dibuat_pada' => now(),
         ]);
 
-        return compact('unit', 'staff', 'risk');
+        return compact('bidang', 'unit', 'staff', 'risk');
+    }
+
+    private function createKabid(UnitOrganisasi $bidang): User
+    {
+        $role = Role::firstOrCreate(
+            ['kode' => 'KABID'],
+            ['nama' => 'Kepala Bidang']
+        );
+        $pegawai = Pegawai::create([
+            'nip' => fake()->unique()->numerify('197#########'),
+            'nama' => 'Kabid Pengujian',
+            'email_kontak' => null,
+            'jenis_kepegawaian' => 'PNS',
+            'aktif' => true,
+        ]);
+        $user = User::create([
+            'pegawai_id' => $pegawai->id,
+            'username' => fake()->unique()->userName(),
+            'email' => fake()->unique()->safeEmail(),
+            'firebase_uid' => fake()->unique()->uuid(),
+            'aktif' => true,
+        ]);
+        PenempatanPegawai::create([
+            'pegawai_id' => $pegawai->id,
+            'unit_id' => $bidang->id,
+            'mulai' => today()->subMonth(),
+            'selesai' => null,
+        ]);
+        UserRoleScope::create([
+            'user_id' => $user->id,
+            'role_id' => $role->id,
+            'unit_id' => $bidang->id,
+            'mulai' => now()->subDay(),
+            'selesai' => null,
+        ]);
+
+        return $user;
     }
 
     private function createUnit(string $code): UnitOrganisasi

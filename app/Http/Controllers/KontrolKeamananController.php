@@ -22,12 +22,12 @@ class KontrolKeamananController extends Controller
 
     public function index(Request $request): JsonResponse
     {
-        $accessibleUnitIds = $this->unitAccessService->getAccessibleUnitIds($request->user());
+        $readableUnitIds = $this->unitAccessService->getGovernanceReadableUnitIds($request->user());
 
         $query = KontrolKeamanan::query()->with(['standar', 'unit']);
 
-        if ($accessibleUnitIds !== null) {
-            $query->whereIn('unit_pemilik_id', $accessibleUnitIds);
+        if ($readableUnitIds !== null) {
+            $query->whereIn('unit_pemilik_id', $readableUnitIds);
         }
 
         if ($request->filled('standar_kontrol_id')) {
@@ -54,9 +54,9 @@ class KontrolKeamananController extends Controller
 
     public function show(Request $request, KontrolKeamanan $kontrolKeamanan): JsonResponse
     {
-        $accessibleUnitIds = $this->unitAccessService->getAccessibleUnitIds($request->user());
+        $readableUnitIds = $this->unitAccessService->getGovernanceReadableUnitIds($request->user());
 
-        if ($accessibleUnitIds !== null && ! in_array((int) $kontrolKeamanan->unit_pemilik_id, $accessibleUnitIds, true)) {
+        if ($readableUnitIds !== null && ! in_array((int) $kontrolKeamanan->unit_pemilik_id, $readableUnitIds, true)) {
             return response()->json(['message' => 'Anda tidak memiliki akses ke kontrol keamanan ini.'], 403);
         }
 
@@ -65,7 +65,7 @@ class KontrolKeamananController extends Controller
 
     public function store(Request $request): JsonResponse
     {
-        $this->ensureKasub($request);
+        $this->ensureKabid($request);
 
         $validated = $request->validate([
             'standar_kontrol_id' => ['required', 'integer', 'exists:standar_kontrol,id'],
@@ -105,7 +105,7 @@ class KontrolKeamananController extends Controller
 
     public function update(Request $request, KontrolKeamanan $kontrolKeamanan): JsonResponse
     {
-        $this->ensureKasub($request);
+        $this->ensureKabid($request);
         $this->ensureUnitInScope($request, (int) $kontrolKeamanan->unit_pemilik_id);
 
         $validated = $request->validate([
@@ -143,11 +143,11 @@ class KontrolKeamananController extends Controller
         return response()->json(['message' => 'Kontrol keamanan berhasil diperbarui.', 'data' => $kontrolKeamanan->fresh(['standar', 'unit'])]);
     }
 
-    private function ensureKasub(Request $request): void
+    private function ensureKabid(Request $request): void
     {
         $role = $this->roleScopeService->getActiveRoleCode($request->user());
-        if ($role !== 'KASUB') {
-            abort(response()->json(['message' => 'Hanya role KASUB yang memiliki wewenang mengelola kontrol keamanan unit.'], 403));
+        if ($role !== 'KABID') {
+            abort(response()->json(['message' => 'Hanya role KABID yang memiliki wewenang mengelola kontrol keamanan bidang.'], 403));
         }
     }
 

@@ -24,12 +24,12 @@ class SopController extends Controller
     // --- SOP (Header) ---
     public function index(Request $request): JsonResponse
     {
-        $accessibleUnitIds = $this->unitAccessService->getAccessibleUnitIds($request->user());
+        $readableUnitIds = $this->unitAccessService->getGovernanceReadableUnitIds($request->user());
 
         $query = Sop::query()->with(['unit', 'versi']);
 
-        if ($accessibleUnitIds !== null) {
-            $query->whereIn('unit_pemilik_id', $accessibleUnitIds);
+        if ($readableUnitIds !== null) {
+            $query->whereIn('unit_pemilik_id', $readableUnitIds);
         }
 
         if ($request->has('aktif')) {
@@ -52,7 +52,7 @@ class SopController extends Controller
 
     public function show(Request $request, Sop $sop): JsonResponse
     {
-        $this->ensureUnitAccess($request, (int) $sop->unit_pemilik_id);
+        $this->ensureReadableUnitAccess($request, (int) $sop->unit_pemilik_id);
 
         return response()->json([
             'data' => $sop->load(['unit', 'versi.dokumen']),
@@ -61,7 +61,7 @@ class SopController extends Controller
 
     public function store(Request $request): JsonResponse
     {
-        $this->ensureKasub($request);
+        $this->ensureKabid($request);
 
         $validated = $request->validate([
             'unit_pemilik_id' => ['required', 'integer', 'exists:unit_organisasi,id'],
@@ -92,7 +92,7 @@ class SopController extends Controller
 
     public function update(Request $request, Sop $sop): JsonResponse
     {
-        $this->ensureKasub($request);
+        $this->ensureKabid($request);
         $this->ensureUnitAccess($request, (int) $sop->unit_pemilik_id);
 
         $validated = $request->validate([
@@ -125,9 +125,9 @@ class SopController extends Controller
             $query->where('status', $request->query('status'));
         }
 
-        $accessibleUnitIds = $this->unitAccessService->getAccessibleUnitIds($request->user());
-        if ($accessibleUnitIds !== null) {
-            $query->whereHas('sop', fn ($s) => $s->whereIn('unit_pemilik_id', $accessibleUnitIds));
+        $readableUnitIds = $this->unitAccessService->getGovernanceReadableUnitIds($request->user());
+        if ($readableUnitIds !== null) {
+            $query->whereHas('sop', fn ($s) => $s->whereIn('unit_pemilik_id', $readableUnitIds));
         }
 
         $perPage = min((int) $request->query('per_page', 25), 100);
@@ -137,7 +137,7 @@ class SopController extends Controller
 
     public function versiStore(Request $request): JsonResponse
     {
-        $this->ensureKasub($request);
+        $this->ensureKabid($request);
 
         $validated = $request->validate([
             'sop_id' => ['required', 'integer', 'exists:sop,id'],
@@ -178,7 +178,7 @@ class SopController extends Controller
 
     public function versiUpdateStatus(Request $request, SopVersi $versi): JsonResponse
     {
-        $this->ensureKasub($request);
+        $this->ensureKabid($request);
         $this->ensureUnitAccess($request, (int) $versi->sop->unit_pemilik_id);
 
         $validated = $request->validate([
@@ -208,11 +208,19 @@ class SopController extends Controller
         return response()->json(['message' => 'Status versi SOP berhasil diperbarui.', 'data' => $versi->fresh(['sop', 'dokumen'])]);
     }
 
-    private function ensureKasub(Request $request): void
+    private function ensureKabid(Request $request): void
     {
         $role = $this->roleScopeService->getActiveRoleCode($request->user());
-        if ($role !== 'KASUB') {
-            abort(response()->json(['message' => 'Hanya role KASUB yang memiliki wewenang mengelola SOP unit.'], 403));
+        if ($role !== 'KABID') {
+            abort(response()->json(['message' => 'Hanya role KABID yang memiliki wewenang mengelola SOP bidang.'], 403));
+        }
+    }
+
+    private function ensureReadableUnitAccess(Request $request, int $unitId): void
+    {
+        $readableUnitIds = $this->unitAccessService->getGovernanceReadableUnitIds($request->user());
+        if ($readableUnitIds !== null && ! in_array($unitId, $readableUnitIds, true)) {
+            abort(response()->json(['message' => 'Unit berada di luar cakupan wewenang Anda.'], 403));
         }
     }
 
