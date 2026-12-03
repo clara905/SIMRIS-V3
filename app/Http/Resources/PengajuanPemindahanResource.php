@@ -70,6 +70,7 @@ class PengajuanPemindahanResource extends JsonResource
             'status' => $this->status,
             'catatan' => $this->catatan,
             'diajukan_pada' => $this->diajukan_pada?->toISOString(),
+            'tanggal_pengajuan' => $this->diajukan_pada?->toISOString(),
             'diproses_pada' => $this->diproses_pada?->toISOString(),
             'dibatalkan_pada' => $this->dibatalkan_pada?->toISOString(),
             'diaktifkan_pada' => $this->diaktifkan_pada?->toISOString(),

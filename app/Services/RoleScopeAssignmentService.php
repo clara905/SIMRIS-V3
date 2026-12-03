@@ -73,6 +73,10 @@ class RoleScopeAssignmentService
                 );
             }
 
+            if ($roleCode === 'STAFF' && $unitId === null) {
+                $unitId = (int) $this->validateStaffPlacement($lockedUser)->unit_id;
+            }
+
             $this->validateRoleUnit(
                 $lockedUser,
                 $roleCode,
@@ -206,6 +210,12 @@ class RoleScopeAssignmentService
             'KASUB' => 'SUBBIDANG',
         ];
 
+        $roleLabels = [
+            'KASATKER' => 'Kepala Satuan Kerja',
+            'KABID' => 'Kepala Bidang',
+            'KASUB' => 'Kepala Subbidang',
+        ];
+
         $unit = UnitOrganisasi::query()
             ->whereKey($unitId)
             ->lockForUpdate()
@@ -223,7 +233,15 @@ class RoleScopeAssignmentService
             );
         }
 
-        if ($unit->jenis !== $expectedUnitTypes[$roleCode]) {
+        $expectedType = $expectedUnitTypes[$roleCode];
+
+        if ($unit->jenis !== $expectedType) {
+            if (isset($roleLabels[$roleCode])) {
+                throw new LogicException(
+                    "Peran {$roleLabels[$roleCode]} harus ditempatkan pada unit bertipe {$expectedType}."
+                );
+            }
+
             throw new LogicException(
                 'Jenis unit organisasi tidak sesuai dengan role.'
             );

@@ -47,9 +47,20 @@ class RoleAssignmentController extends Controller
             $query->whereRaw('1 = 0');
         }
 
-        return RoleResource::collection(
-            $query->orderBy('kode')->get()
-        );
+        $hierarchyOrder = array_flip([
+            'SUPER_ADMIN',
+            'ADMIN_SATKER',
+            'KASATKER',
+            'KABID',
+            'KASUB',
+            'STAFF',
+        ]);
+
+        $roles = $query->get()
+            ->sortBy(fn (Role $role) => $hierarchyOrder[$role->kode] ?? 999)
+            ->values();
+
+        return RoleResource::collection($roles);
     }
 
     /**

@@ -6,6 +6,7 @@ use App\Http\Requests\ApprovePengajuanPemindahanRequest;
 use App\Http\Requests\RejectPengajuanPemindahanRequest;
 use App\Http\Requests\StorePengajuanPemindahanRequest;
 use App\Http\Resources\PengajuanPemindahanResource;
+use App\Http\Resources\UnitOrganisasiResource;
 use App\Models\PengajuanPemindahan;
 use App\Services\PengajuanPemindahanService;
 use App\Services\RoleScopeService;
@@ -44,6 +45,15 @@ class PengajuanPemindahanController extends Controller
             ->paginate(15);
 
         return PengajuanPemindahanResource::collection($pengajuan);
+    }
+
+    public function unitOptions(Request $request)
+    {
+        Gate::authorize('viewAny', PengajuanPemindahan::class);
+
+        $units = $this->service->getInternalUnitOptions($request->user());
+
+        return UnitOrganisasiResource::collection($units);
     }
 
     public function adminIndex(Request $request)

@@ -13,6 +13,7 @@ use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use LogicException;
@@ -104,6 +105,19 @@ class PengajuanPemindahanService
             if ((int) $unitTujuan->id === (int) $unitAsal->id) {
                 throw new LogicException(
                     'Unit tujuan harus berbeda dengan unit asal.'
+                );
+            }
+
+            $rootAsal = $this->resolveRootSatker($unitAsal);
+            $rootTujuan = $this->resolveRootSatker($unitTujuan);
+
+            if (
+                ! $rootAsal
+                || ! $rootTujuan
+                || (int) $rootAsal->id !== (int) $rootTujuan->id
+            ) {
+                throw new LogicException(
+                    'Pengajuan mutasi hanya diperbolehkan ke unit kerja dalam Satuan Kerja yang sama.'
                 );
             }
 
@@ -695,6 +709,92 @@ class PengajuanPemindahanService
         }
 
         return $this->dokumenService->download($locked->dokumen);
+    }
+
+    /**
+     * Daftar unit tujuan aktif (SATKER/BIDANG/SUBBIDANG) di dalam Satker yang sama
+     * selain unit penempatan aktif pegawai saat ini, diurutkan secara hierarkis.
+     *
+     * @return Collection<int, UnitOrganisasi>
+     */
+    public function getInternalUnitOptions(User $actor): Collection
+    {
+        if (! $actor->pegawai_id) {
+            return collect();
+        }
+
+        $activePlacement = PenempatanPegawai::query()
+            ->with('unit')
+            ->where('pegawai_id', $actor->pegawai_id)
+            ->whereDate('mulai', '<=', today())
+            ->where(function ($query): void {
+                $query
+                    ->whereNull('selesai')
+                    ->orWhereDate('selesai', '>=', today());
+            })
+            ->first();
+
+        $activeUnit = $activePlacement?->unit;
+
+        if (! $activeUnit || ! $activeUnit->aktif) {
+            return collect();
+        }
+
+        $rootSatker = $this->resolveRootSatker($activeUnit);
+
+        if (! $rootSatker || ! $rootSatker->aktif) {
+            return collect();
+        }
+
+        $allActiveUnits = UnitOrganisasi::query()
+            ->where('aktif', true)
+            ->orderBy('kode')
+            ->orderBy('nama')
+            ->get();
+
+        $childrenByParent = $allActiveUnits->groupBy(fn (UnitOrganisasi $u) => $u->parent_id ?? 0);
+        $ordered = collect();
+        $visited = [];
+
+        $walk = function (UnitOrganisasi $node) use (&$walk, $childrenByParent, &$ordered, &$visited, $activeUnit): void {
+            if (isset($visited[$node->id])) {
+                return;
+            }
+            $visited[$node->id] = true;
+
+            if ((int) $node->id !== (int) $activeUnit->id) {
+                $ordered->push($node);
+            }
+
+            foreach ($childrenByParent->get($node->id, collect()) as $child) {
+                $walk($child);
+            }
+        };
+
+        $walk($rootSatker);
+
+        return $ordered;
+    }
+
+    private function resolveRootSatker(UnitOrganisasi $unit): ?UnitOrganisasi
+    {
+        $current = $unit;
+        $visited = [];
+
+        while ($current !== null) {
+            if (isset($visited[$current->id])) {
+                return null;
+            }
+            $visited[$current->id] = true;
+
+            if ($current->jenis === 'SATKER' || $current->parent_id === null) {
+                return $current->jenis === 'SATKER' ? $current : null;
+            }
+
+            $current = UnitOrganisasi::query()->find($current->parent_id);
+        }
+
+        return null;
     }
 
     private function isDuplicateActiveSubmission(QueryException $exception): bool

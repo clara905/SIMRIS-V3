@@ -30,22 +30,26 @@ class UserAdministrationController extends Controller
         $accessibleUnitIds = $this->unitAccessService
             ->getAccessibleUnitIds($request->user());
 
+        $activeScopeFilter = static function ($scopeQuery): void {
+            $scopeQuery->where('mulai', '<=', now())
+                ->where(function ($q) {
+                    $q->whereNull('selesai')
+                        ->orWhere('selesai', '>', now());
+                });
+        };
+
         $query = User::query()
             ->with([
                 'pegawai.penempatan.unit',
-                'roleScopes' => function ($scopeQuery) {
-                    $scopeQuery->where('mulai', '<=', now())
-                        ->where(function ($q) {
-                            $q->whereNull('selesai')
-                                ->orWhere('selesai', '>', now());
-                        })
-                        ->with(['role', 'unit']);
+                'roleScopes' => function ($scopeQuery) use ($activeScopeFilter) {
+                    $activeScopeFilter($scopeQuery);
+                    $scopeQuery->with(['role', 'unit']);
                 },
             ]);
 
         // Filter scope unit (SUPER_ADMIN = null/global)
         if ($accessibleUnitIds !== null) {
-            $query->where(function ($q) use ($accessibleUnitIds) {
+            $query->where(function ($q) use ($accessibleUnitIds, $activeScopeFilter) {
                 // Berdasarkan penempatan pegawai
                 $q->whereHas('pegawai.penempatan', function ($penempatanQuery) use ($accessibleUnitIds) {
                     $penempatanQuery->whereIn('unit_id', $accessibleUnitIds)
@@ -56,13 +60,9 @@ class UserAdministrationController extends Controller
                         });
                 })
                 // Atau berdasarkan scope role
-                ->orWhereHas('roleScopes', function ($roleQuery) use ($accessibleUnitIds) {
-                    $roleQuery->whereIn('unit_id', $accessibleUnitIds)
-                        ->where('mulai', '<=', now())
-                        ->where(function ($sub) {
-                            $sub->whereNull('selesai')
-                                ->orWhere('selesai', '>', now());
-                        });
+                ->orWhereHas('roleScopes', function ($roleQuery) use ($accessibleUnitIds, $activeScopeFilter) {
+                    $roleQuery->whereIn('unit_id', $accessibleUnitIds);
+                    $activeScopeFilter($roleQuery);
                 });
             });
         }
@@ -77,7 +77,7 @@ class UserAdministrationController extends Controller
                 ], 403);
             }
 
-            $query->where(function ($q) use ($requestedUnitId) {
+            $query->where(function ($q) use ($requestedUnitId, $activeScopeFilter) {
                 $q->whereHas('pegawai.penempatan', function ($penempatanQuery) use ($requestedUnitId) {
                     $penempatanQuery->where('unit_id', $requestedUnitId)
                         ->where('mulai', '<=', now())
@@ -85,13 +85,9 @@ class UserAdministrationController extends Controller
                             $sub->whereNull('selesai')
                                 ->orWhere('selesai', '>', now());
                         });
-                })->orWhereHas('roleScopes', function ($roleQuery) use ($requestedUnitId) {
-                    $roleQuery->where('unit_id', $requestedUnitId)
-                        ->where('mulai', '<=', now())
-                        ->where(function ($sub) {
-                            $sub->whereNull('selesai')
-                                ->orWhere('selesai', '>', now());
-                        });
+                })->orWhereHas('roleScopes', function ($roleQuery) use ($requestedUnitId, $activeScopeFilter) {
+                    $roleQuery->where('unit_id', $requestedUnitId);
+                    $activeScopeFilter($roleQuery);
                 });
             });
         }
@@ -104,14 +100,20 @@ class UserAdministrationController extends Controller
         // Filter opsional: role_code
         if ($request->filled('role_code')) {
             $roleCode = $request->string('role_code')->toString();
-            $query->whereHas('roleScopes', function ($roleQuery) use ($roleCode) {
-                $roleQuery->whereHas('role', fn ($r) => $r->where('kode', $roleCode))
-                    ->where('mulai', '<=', now())
-                    ->where(function ($sub) {
-                        $sub->whereNull('selesai')
-                            ->orWhere('selesai', '>', now());
-                    });
+            $query->whereHas('roleScopes', function ($roleQuery) use ($roleCode, $activeScopeFilter) {
+                $roleQuery->whereHas('role', fn ($r) => $r->where('kode', $roleCode));
+                $activeScopeFilter($roleQuery);
             });
+        }
+
+        // Filter opsional: status_role (SUDAH / BELUM)
+        if ($request->filled('status_role')) {
+            $statusRole = strtoupper(trim($request->string('status_role')->toString()));
+            if ($statusRole === 'SUDAH') {
+                $query->whereHas('roleScopes', $activeScopeFilter);
+            } elseif ($statusRole === 'BELUM') {
+                $query->whereDoesntHave('roleScopes', $activeScopeFilter);
+            }
         }
 
         // Filter opsional: q (search)
@@ -162,25 +164,58 @@ class UserAdministrationController extends Controller
     private function transformUser(User $u): array
     {
         $activeScope = $u->roleScopes->first();
+        $activeRole = ($activeScope && $activeScope->role) ? [
+            'id' => $activeScope->role->id,
+            'kode' => $activeScope->role->kode,
+            'nama' => $activeScope->role->nama,
+            'scope' => [
+                'role_id' => $activeScope->role_id,
+                'role_kode' => $activeScope->role->kode,
+                'role_nama' => $activeScope->role->nama,
+                'unit_id' => $activeScope->unit_id,
+                'unit_nama' => $activeScope->unit?->nama,
+                'unit_jenis' => $activeScope->unit?->jenis,
+            ],
+        ] : null;
+
+        $today = today();
+        $activePlacement = $u->pegawai?->penempatan
+            ?->filter(fn ($placement) => $placement->mulai
+                && $placement->mulai->lte($today)
+                && ($placement->selesai === null || $placement->selesai->gte($today))
+                && $placement->unit?->aktif)
+            ?->sortByDesc('mulai')
+            ?->first();
+
+        $unitPenempatan = $activePlacement?->unit ? [
+            'id' => $activePlacement->unit->id,
+            'kode' => $activePlacement->unit->kode,
+            'nama' => $activePlacement->unit->nama,
+            'jenis' => $activePlacement->unit->jenis,
+        ] : null;
 
         return [
             'id' => $u->id,
             'username' => $u->username,
             'email' => $u->email,
             'aktif' => (bool) $u->aktif,
+            'has_role' => $activeRole !== null,
             'pegawai' => $u->pegawai ? [
                 'id' => $u->pegawai->id,
                 'nip' => $u->pegawai->nip,
                 'nama' => $u->pegawai->nama,
                 'jenis_kepegawaian' => $u->pegawai->jenis_kepegawaian,
                 'aktif' => (bool) $u->pegawai->aktif,
+                'unit_penempatan' => $unitPenempatan,
             ] : null,
-            'active_role' => $activeScope?->role?->kode,
+            'active_role' => $activeRole,
             'unit_scope' => $activeScope ? [
                 'role_id' => $activeScope->role_id,
                 'role_kode' => $activeScope->role?->kode,
+                'role_nama' => $activeScope->role?->nama,
                 'unit_id' => $activeScope->unit_id,
                 'unit_nama' => $activeScope->unit?->nama,
+                'unit_jenis' => $activeScope->unit?->jenis,
             ] : null,
         ];
     }

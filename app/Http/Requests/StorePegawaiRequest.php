@@ -18,7 +18,8 @@ class StorePegawaiRequest extends FormRequest
             'nip' => [
                 'required',
                 'string',
-                'max:50',
+                'regex:/^[0-9]+$/',
+                'max:18',
                 'unique:pegawai,nip',
             ],
             'nama' => [
@@ -49,6 +50,14 @@ class StorePegawaiRequest extends FormRequest
                 'required',
                 'date',
             ],
+        ];
+    }
+
+    public function messages(): array
+    {
+        return [
+            'nip.regex' => 'NIP/NRP hanya boleh berupa angka dan maksimal 18 digit.',
+            'nip.max' => 'NIP/NRP hanya boleh berupa angka dan maksimal 18 digit.',
         ];
     }
 }

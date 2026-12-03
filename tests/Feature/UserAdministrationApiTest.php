@@ -359,6 +359,83 @@ class UserAdministrationApiTest extends TestCase
         $this->assertTrue($target->fresh()->aktif);
     }
 
+    public function test_index_and_show_return_active_role_object_has_role_unit_penempatan_and_status_role_filter(): void
+    {
+        $satker = $this->createUnit('SATKER');
+        $admin = $this->createUser(['username' => 'admin_list']);
+        $this->createScope($admin, 'ADMIN_SATKER', $satker->id);
+
+        $pegawaiWithRole = Pegawai::create([
+            'nip' => fake()->unique()->numerify('##################'),
+            'nama' => 'Pegawai Berperan',
+            'email_kontak' => 'berperan@kemhan.go.id',
+            'jenis_kepegawaian' => 'PNS',
+            'aktif' => true,
+        ]);
+        PenempatanPegawai::create([
+            'pegawai_id' => $pegawaiWithRole->id,
+            'unit_id' => $satker->id,
+            'mulai' => today()->subDay(),
+            'selesai' => null,
+        ]);
+        $userWithRole = $this->createUser([
+            'pegawai_id' => $pegawaiWithRole->id,
+            'username' => 'user_berperan',
+        ]);
+        $this->createScope($userWithRole, 'KASATKER', $satker->id);
+
+        $pegawaiNoRole = Pegawai::create([
+            'nip' => fake()->unique()->numerify('##################'),
+            'nama' => 'Pegawai Tanpa Role',
+            'email_kontak' => 'tanparole@kemhan.go.id',
+            'jenis_kepegawaian' => 'PPPK',
+            'aktif' => true,
+        ]);
+        PenempatanPegawai::create([
+            'pegawai_id' => $pegawaiNoRole->id,
+            'unit_id' => $satker->id,
+            'mulai' => today()->subDay(),
+            'selesai' => null,
+        ]);
+        $userNoRole = $this->createUser([
+            'pegawai_id' => $pegawaiNoRole->id,
+            'username' => 'user_tanpa_role',
+        ]);
+
+        Sanctum::actingAs($admin);
+
+        // 1. Show user dengan role
+        $this->getJson("/api/v1/administrasi/pengguna/{$userWithRole->id}")
+            ->assertOk()
+            ->assertJsonPath('data.has_role', true)
+            ->assertJsonPath('data.active_role.kode', 'KASATKER')
+            ->assertJsonPath('data.active_role.scope.unit_id', $satker->id)
+            ->assertJsonPath('data.active_role.scope.unit_jenis', 'SATKER')
+            ->assertJsonPath('data.pegawai.unit_penempatan.id', $satker->id);
+
+        // 2. Show user tanpa role: active_role wajib null & has_role false, unit_penempatan tetap terisi
+        $this->getJson("/api/v1/administrasi/pengguna/{$userNoRole->id}")
+            ->assertOk()
+            ->assertJsonPath('data.has_role', false)
+            ->assertJsonPath('data.active_role', null)
+            ->assertJsonPath('data.pegawai.unit_penempatan.id', $satker->id)
+            ->assertJsonPath('data.pegawai.unit_penempatan.nama', $satker->nama);
+
+        // 3. Filter status_role=BELUM hanya mengembalikan user tanpa role aktif
+        $belumRes = $this->getJson('/api/v1/administrasi/pengguna?status_role=BELUM')
+            ->assertOk();
+        $belumUsernames = collect($belumRes->json('data'))->pluck('username');
+        $this->assertTrue($belumUsernames->contains('user_tanpa_role'));
+        $this->assertFalse($belumUsernames->contains('user_berperan'));
+
+        // 4. Filter status_role=SUDAH hanya mengembalikan user dengan role aktif
+        $sudahRes = $this->getJson('/api/v1/administrasi/pengguna?status_role=SUDAH')
+            ->assertOk();
+        $sudahUsernames = collect($sudahRes->json('data'))->pluck('username');
+        $this->assertTrue($sudahUsernames->contains('user_berperan'));
+        $this->assertFalse($sudahUsernames->contains('user_tanpa_role'));
+    }
+
     /*
     |--------------------------------------------------------------------------
     | TEST HELPERS

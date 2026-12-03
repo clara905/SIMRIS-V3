@@ -6,6 +6,7 @@ use App\Http\Resources\UnitOrganisasiResource;
 use App\Models\PenempatanPegawai;
 use App\Models\UnitOrganisasi;
 use App\Services\AuditService;
+use App\Services\RoleScopeService;
 use App\Services\UnitAccessService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -18,6 +19,7 @@ class UnitOrganisasiController extends Controller
 {
     public function __construct(
         private readonly UnitAccessService $unitAccessService,
+        private readonly RoleScopeService $roleScopeService,
         private readonly AuditService $auditService
     ) {}
 
@@ -65,7 +67,7 @@ class UnitOrganisasiController extends Controller
     }
 
     /**
-     * Membuat unit organisasi baru (Khusus SUPER_ADMIN).
+     * Membuat unit organisasi baru (SUPER_ADMIN bebas, ADMIN_SATKER hanya sub-unit dalam Satker-nya).
      */
     public function store(Request $request): JsonResponse
     {
@@ -74,9 +76,28 @@ class UnitOrganisasiController extends Controller
         $validated = $request->validate([
             'kode' => ['required', 'string', 'max:100', 'unique:unit_organisasi,kode'],
             'nama' => ['required', 'string', 'max:255'],
-            'jenis' => ['required', 'string', Rule::in(['SATKER', 'BIDANG', 'BAGIAN', 'SUBBIDANG', 'SUBBAGIAN'])],
+            'jenis' => ['required', 'string', Rule::in(['SATKER', 'BIDANG', 'SUBBIDANG'])],
             'parent_id' => ['nullable', 'integer', 'exists:unit_organisasi,id'],
         ]);
+
+        $user = $request->user();
+        $isSuperAdmin = $this->unitAccessService->getAccessibleUnitIds($user) === null;
+
+        // Pengecekan otorisasi spesifik jika pembuat adalah ADMIN_SATKER
+        if (! $isSuperAdmin) {
+            if ($validated['jenis'] === 'SATKER') {
+                abort(403, 'ADMIN_SATKER tidak berwenang membuat unit tingkat SATKER.');
+            }
+
+            if (empty($validated['parent_id'])) {
+                abort(403, 'Pembuatan sub-unit oleh ADMIN_SATKER wajib menyertakan parent_id.');
+            }
+
+            $accessibleUnitIds = $this->unitAccessService->getAccessibleUnitIds($user) ?? [];
+            if (! in_array((int) $validated['parent_id'], $accessibleUnitIds, true)) {
+                abort(403, 'Parent unit yang dipilih berada di luar kewenangan Satker Anda.');
+            }
+        }
 
         $this->validateHierarchy($validated['jenis'], $validated['parent_id'] ?? null);
 
@@ -112,7 +133,7 @@ class UnitOrganisasiController extends Controller
     }
 
     /**
-     * Memperbarui unit organisasi (Khusus SUPER_ADMIN).
+     * Memperbarui unit organisasi (SUPER_ADMIN bebas, ADMIN_SATKER hanya sub-unit dalam Satker-nya).
      */
     public function update(Request $request, UnitOrganisasi $unit): JsonResponse
     {
@@ -121,12 +142,31 @@ class UnitOrganisasiController extends Controller
         $validated = $request->validate([
             'kode' => ['sometimes', 'required', 'string', 'max:100', Rule::unique('unit_organisasi', 'kode')->ignore($unit->id)],
             'nama' => ['sometimes', 'required', 'string', 'max:255'],
-            'jenis' => ['sometimes', 'required', 'string', Rule::in(['SATKER', 'BIDANG', 'BAGIAN', 'SUBBIDANG', 'SUBBAGIAN'])],
+            'jenis' => ['sometimes', 'required', 'string', Rule::in(['SATKER', 'BIDANG', 'SUBBIDANG'])],
             'parent_id' => ['sometimes', 'nullable', 'integer', 'exists:unit_organisasi,id'],
         ]);
 
+        $user = $request->user();
+        $isSuperAdmin = $this->unitAccessService->getAccessibleUnitIds($user) === null;
+
         $targetJenis = $validated['jenis'] ?? $unit->jenis;
         $targetParentId = array_key_exists('parent_id', $validated) ? $validated['parent_id'] : $unit->parent_id;
+
+        // Validasi batasan ADMIN_SATKER
+        if (! $isSuperAdmin) {
+            if ($targetJenis === 'SATKER') {
+                abort(403, 'ADMIN_SATKER tidak berwenang mengubah jenis unit menjadi SATKER.');
+            }
+
+            if ($targetParentId !== null) {
+                $accessibleUnitIds = $this->unitAccessService->getAccessibleUnitIds($user) ?? [];
+                if (! in_array((int) $targetParentId, $accessibleUnitIds, true)) {
+                    abort(403, 'Parent unit yang dipilih berada di luar kewenangan Satker Anda.');
+                }
+            } else {
+                abort(403, 'Sub-unit wajib memiliki parent_id di dalam Satker.');
+            }
+        }
 
         // Cegah perubahan jenis jika unit sudah memiliki sub-unit aktif
         if (isset($validated['jenis']) && $validated['jenis'] !== $unit->jenis) {
@@ -325,16 +365,16 @@ class UnitOrganisasiController extends Controller
 
         $parent = UnitOrganisasi::findOrFail($parentId);
 
-        if (in_array($jenis, ['BIDANG', 'BAGIAN'], true)) {
+        if ($jenis === 'BIDANG') {
             if ($parent->jenis !== 'SATKER') {
                 throw ValidationException::withMessages([
                     'parent_id' => "Parent dari {$jenis} harus bertipe SATKER.",
                 ]);
             }
-        } elseif (in_array($jenis, ['SUBBIDANG', 'SUBBAGIAN'], true)) {
-            if (! in_array($parent->jenis, ['BIDANG', 'BAGIAN'], true)) {
+        } elseif ($jenis === 'SUBBIDANG') {
+            if ($parent->jenis !== 'BIDANG') {
                 throw ValidationException::withMessages([
-                    'parent_id' => "Parent dari {$jenis} harus bertipe BIDANG atau BAGIAN.",
+                    'parent_id' => "Parent dari {$jenis} harus bertipe BIDANG.",
                 ]);
             }
         }

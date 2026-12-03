@@ -34,12 +34,17 @@ class PegawaiController extends Controller
         $accessibleUnitIds = $this->unitAccessService
             ->getAccessibleUnitIds($request->user());
 
-        $query = Pegawai::query()
-            ->where('aktif', true);
+        $targetUnitIds = $this->resolveTargetUnitIds($request, $accessibleUnitIds);
 
-        if ($accessibleUnitIds !== null) {
+        $query = Pegawai::query();
+
+        if (($aktifFilter = $this->resolveAktifFilter($request)) !== null) {
+            $query->where('aktif', $aktifFilter);
+        }
+
+        if ($targetUnitIds !== null) {
             $query->whereHas('penempatan', function ($placement) use (
-                $accessibleUnitIds
+                $targetUnitIds
             ) {
                 $placement
                     ->whereDate('mulai', '<=', today())
@@ -47,20 +52,25 @@ class PegawaiController extends Controller
                         $date->whereNull('selesai')
                             ->orWhereDate('selesai', '>=', today());
                     })
-                    ->whereIn('unit_id', $accessibleUnitIds)
+                    ->whereIn('unit_id', $targetUnitIds)
                     ->whereHas('unit', function ($unit) {
                         $unit->where('aktif', true);
                     });
             });
         }
 
-        if ($request->filled('q')) {
-            $search = trim($request->string('q')->toString());
+        $rawSearch = $request->filled('q')
+            ? $request->string('q')->toString()
+            : ($request->filled('search') ? $request->string('search')->toString() : null);
 
-            $query->where(function ($builder) use ($search) {
+        if ($rawSearch !== null && trim($rawSearch) !== '') {
+            $likePattern = '%'.mb_strtolower(trim($rawSearch), 'UTF-8').'%';
+
+            $query->where(function ($builder) use ($likePattern) {
                 $builder
-                    ->where('nip', 'like', "%{$search}%")
-                    ->orWhere('nama', 'like', "%{$search}%");
+                    ->whereRaw('LOWER(nip) LIKE ?', [$likePattern])
+                    ->orWhereRaw('LOWER(nama) LIKE ?', [$likePattern])
+                    ->orWhereRaw('LOWER(email_kontak) LIKE ?', [$likePattern]);
             });
         }
 
@@ -322,6 +332,70 @@ class PegawaiController extends Controller
                 'unit_id' => 'Unit berada di luar cakupan kewenangan.',
             ]);
         }
+    }
+
+    /**
+     * Menentukan daftar unit target untuk filter penempatan pegawai berdasarkan scope user.
+     *
+     * @param  int[]|null  $accessibleUnitIds
+     * @return int[]|null
+     */
+    private function resolveTargetUnitIds(Request $request, ?array $accessibleUnitIds): ?array
+    {
+        if (! $request->filled('unit_id')) {
+            return $accessibleUnitIds;
+        }
+
+        $filterUnitId = (int) $request->input('unit_id');
+
+        if ($accessibleUnitIds !== null && ! in_array($filterUnitId, $accessibleUnitIds, true)) {
+            abort(403, 'Unit berada di luar cakupan kewenangan.');
+        }
+
+        $subtreeIds = $this->unitAccessService->getActiveSubtreeUnitIds($filterUnitId);
+
+        if ($accessibleUnitIds === null) {
+            return $subtreeIds;
+        }
+
+        return array_values(array_intersect($subtreeIds, $accessibleUnitIds));
+    }
+
+    private function resolveAktifFilter(Request $request): ?bool
+    {
+        if ($request->has('aktif')) {
+            $rawAktif = $request->input('aktif');
+
+            if (is_bool($rawAktif)) {
+                return $rawAktif;
+            }
+
+            if (is_int($rawAktif) || is_string($rawAktif)) {
+                $normalized = strtolower(trim((string) $rawAktif));
+
+                if (in_array($normalized, ['1', 'true'], true)) {
+                    return true;
+                }
+
+                if (in_array($normalized, ['0', 'false'], true)) {
+                    return false;
+                }
+            }
+        }
+
+        if ($request->filled('status')) {
+            $status = strtoupper(trim($request->string('status')->toString()));
+
+            if ($status === 'AKTIF') {
+                return true;
+            }
+
+            if ($status === 'NONAKTIF') {
+                return false;
+            }
+        }
+
+        return null;
     }
 
     private function findParentSatker(UnitOrganisasi $unit): ?UnitOrganisasi

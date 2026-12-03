@@ -90,6 +90,10 @@ class RoleAssignmentApiTest extends TestCase
         $response
             ->assertOk()
             ->assertJsonCount(4, 'data')
+            ->assertJsonPath('data.0.kode', 'KASATKER')
+            ->assertJsonPath('data.1.kode', 'KABID')
+            ->assertJsonPath('data.2.kode', 'KASUB')
+            ->assertJsonPath('data.3.kode', 'STAFF')
             ->assertJsonMissing([
                 'kode' => 'SUPER_ADMIN',
             ])
@@ -537,6 +541,45 @@ class RoleAssignmentApiTest extends TestCase
         )
             ->assertOk()
             ->assertJsonPath('data.0.role.kode', 'KASATKER');
+    }
+
+    public function test_admin_satker_can_assign_satker_employee_as_kabid_and_gets_422_on_unit_type_mismatch(): void
+    {
+        $actor = $this->createUser();
+        $pegawai = $this->createPegawai();
+        $target = $this->createUser($pegawai->id);
+
+        $satker = $this->createUnit('SATKER');
+        $bidang = $this->createUnit('BIDANG', $satker->id);
+
+        $this->createScope($actor, 'ADMIN_SATKER', $satker->id);
+        $this->createPlacement($pegawai, $satker);
+
+        Sanctum::actingAs($actor);
+
+        $this->putJson(
+            "/api/v1/administrasi/pengguna/{$target->id}/role",
+            [
+                'role_code' => 'KABID',
+                'unit_id' => $satker->id,
+            ]
+        )
+            ->assertUnprocessable()
+            ->assertJsonPath(
+                'message',
+                'Peran Kepala Bidang harus ditempatkan pada unit bertipe BIDANG.'
+            );
+
+        $this->putJson(
+            "/api/v1/administrasi/pengguna/{$target->id}/role",
+            [
+                'role_code' => 'KABID',
+                'unit_id' => $bidang->id,
+            ]
+        )
+            ->assertOk()
+            ->assertJsonPath('data.role.kode', 'KABID')
+            ->assertJsonPath('data.unit.id', $bidang->id);
     }
 
     private function createUser(?int $pegawaiId = null): User

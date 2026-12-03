@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 #[Fillable([
     'nip',
@@ -37,5 +38,10 @@ class Pegawai extends Model
     public function pengajuanPemindahan(): HasMany
     {
         return $this->hasMany(PengajuanPemindahan::class, 'pegawai_id');
+    }
+
+    public function user(): HasOne
+    {
+        return $this->hasOne(User::class, 'pegawai_id');
     }
 }

@@ -20,7 +20,8 @@ class UpdatePegawaiRequest extends FormRequest
             'nip' => [
                 'required',
                 'string',
-                'max:50',
+                'regex:/^[0-9]+$/',
+                'max:18',
                 Rule::unique('pegawai', 'nip')
                     ->ignore($pegawai?->id),
             ],
@@ -43,6 +44,14 @@ class UpdatePegawaiRequest extends FormRequest
                     'TNI',
                 ]),
             ],
+        ];
+    }
+
+    public function messages(): array
+    {
+        return [
+            'nip.regex' => 'NIP/NRP hanya boleh berupa angka dan maksimal 18 digit.',
+            'nip.max' => 'NIP/NRP hanya boleh berupa angka dan maksimal 18 digit.',
         ];
     }
 }

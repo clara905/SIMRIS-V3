@@ -397,18 +397,34 @@ class PengajuanPemindahanApiTest extends TestCase
 
     private function createFixture(bool $withActivePlacement = true): array
     {
-        $unitAsal = UnitOrganisasi::create([
+        $satker = UnitOrganisasi::create([
             'parent_id' => null,
-            'kode' => fake()->unique()->bothify('UNIT-ASAL-####'),
-            'nama' => 'Unit Asal Pengujian',
+            'kode' => fake()->unique()->bothify('SATKER-####'),
+            'nama' => 'Satker Pengujian',
             'jenis' => 'SATKER',
             'aktif' => true,
         ]);
 
+        $unitAsal = UnitOrganisasi::create([
+            'parent_id' => $satker->id,
+            'kode' => fake()->unique()->bothify('UNIT-ASAL-####'),
+            'nama' => 'Unit Asal Pengujian',
+            'jenis' => 'BIDANG',
+            'aktif' => true,
+        ]);
+
         $unitTujuan = UnitOrganisasi::create([
-            'parent_id' => null,
+            'parent_id' => $satker->id,
             'kode' => fake()->unique()->bothify('UNIT-TUJUAN-####'),
             'nama' => 'Unit Tujuan Pengujian',
+            'jenis' => 'BIDANG',
+            'aktif' => true,
+        ]);
+
+        $otherSatker = UnitOrganisasi::create([
+            'parent_id' => null,
+            'kode' => fake()->unique()->bothify('SATKER-LAIN-####'),
+            'nama' => 'Satker Lain Pengujian',
             'jenis' => 'SATKER',
             'aktif' => true,
         ]);
@@ -446,10 +462,76 @@ class PengajuanPemindahanApiTest extends TestCase
         }
 
         return [
+            'satker' => $satker,
+            'other_satker' => $otherSatker,
             'unit_asal' => $unitAsal,
             'unit_tujuan' => $unitTujuan,
             'pegawai' => $pegawai,
             'user' => $user,
         ];
+    }
+
+    public function test_pegawai_cannot_submit_cross_satker_transfer(): void
+    {
+        Storage::fake('local');
+        $fixture = $this->createFixture();
+        Sanctum::actingAs($fixture['user']);
+
+        $this->postJson('/api/v1/pengajuan-pemindahan', [
+            'unit_tujuan_id' => $fixture['other_satker']->id,
+            'tanggal_efektif' => today()->addMonth()->toDateString(),
+            'dokumen' => UploadedFile::fake()->create('mutasi.pdf', 100, 'application/pdf'),
+        ])
+            ->assertUnprocessable()
+            ->assertJsonPath(
+                'message',
+                'Pengajuan mutasi hanya diperbolehkan ke unit kerja dalam Satuan Kerja yang sama.'
+            );
+    }
+
+    public function test_unit_options_returns_only_internal_satker_units_excluding_active_unit(): void
+    {
+        $fixture = $this->createFixture();
+        Sanctum::actingAs($fixture['user']);
+
+        $response = $this->getJson('/api/v1/pengajuan-pemindahan/unit-options');
+        $response->assertOk();
+
+        $ids = collect($response->json('data'))->pluck('id')->all();
+        $this->assertContains($fixture['satker']->id, $ids);
+        $this->assertContains($fixture['unit_tujuan']->id, $ids);
+        $this->assertNotContains($fixture['unit_asal']->id, $ids);
+        $this->assertNotContains($fixture['other_satker']->id, $ids);
+    }
+
+    public function test_diajukan_pada_and_tanggal_pengajuan_are_recorded_and_returned_in_list_and_detail(): void
+    {
+        Storage::fake('local');
+        $fixture = $this->createFixture();
+        Sanctum::actingAs($fixture['user']);
+
+        $createRes = $this->postJson('/api/v1/pengajuan-pemindahan', [
+            'unit_tujuan_id' => $fixture['unit_tujuan']->id,
+            'tanggal_efektif' => today()->addMonth()->toDateString(),
+            'dokumen' => UploadedFile::fake()->create('mutasi.pdf', 100, 'application/pdf'),
+        ])->assertCreated();
+
+        $diajukanPada = $createRes->json('data.diajukan_pada');
+        $tanggalPengajuan = $createRes->json('data.tanggal_pengajuan');
+        $id = $createRes->json('data.id');
+
+        $this->assertNotEmpty($diajukanPada);
+        $this->assertSame($diajukanPada, $tanggalPengajuan);
+
+        $this->getJson('/api/v1/pengajuan-pemindahan')
+            ->assertOk()
+            ->assertJsonPath('data.0.id', $id)
+            ->assertJsonPath('data.0.diajukan_pada', $diajukanPada)
+            ->assertJsonPath('data.0.tanggal_pengajuan', $diajukanPada);
+
+        $this->getJson("/api/v1/pengajuan-pemindahan/{$id}")
+            ->assertOk()
+            ->assertJsonPath('data.diajukan_pada', $diajukanPada)
+            ->assertJsonPath('data.tanggal_pengajuan', $diajukanPada);
     }
 }
