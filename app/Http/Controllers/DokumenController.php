@@ -2,20 +2,29 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\StoreDokumenRequest;
 use App\Http\Resources\DokumenResource;
 use App\Models\Dokumen;
 use App\Models\UnitOrganisasi;
 use App\Services\AsetAccessService;
 use App\Services\DokumenService;
+use App\Services\RoleScopeService;
+use App\Services\UnitAccessService;
+use Closure;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
+use RuntimeException;
 
 class DokumenController extends Controller
 {
     public function __construct(
         private readonly AsetAccessService $asetAccessService,
-        private readonly DokumenService $dokumenService
+        private readonly DokumenService $dokumenService,
+        private readonly RoleScopeService $roleScopeService,
+        private readonly UnitAccessService $unitAccessService,
     ) {}
 
     public function index(Request $request)
@@ -24,23 +33,37 @@ class DokumenController extends Controller
 
         $validated = $request->validate([
             'unit_id' => ['sometimes', 'integer'],
-            'jenis' => ['sometimes', 'string', 'max:100'],
+            'jenis' => ['sometimes', 'nullable', 'string', 'max:100'],
+            'q' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'search' => ['sometimes', 'nullable', 'string', 'max:255'],
         ]);
 
-        $visibleIds = $this->asetAccessService
-            ->getVisibleSubbidangIds($request->user());
+        $visibleIds = $this->unitAccessService
+            ->getGovernanceReadableUnitIds($request->user());
 
-        $query = Dokumen::query()
-            ->with(['unitPemilik', 'pembuat'])
+        $baseQuery = Dokumen::query()
             ->whereHas('unitPemilik', function ($unitQuery) {
                 $unitQuery
                     ->where('aktif', true)
-                    ->where('jenis', 'SUBBIDANG');
+                    ->whereIn('jenis', ['BIDANG', 'SUBBIDANG']);
             });
 
         if ($visibleIds !== null) {
-            $query->whereIn('unit_pemilik_id', $visibleIds);
+            $baseQuery->whereIn('unit_pemilik_id', $visibleIds);
         }
+
+        $jenisOptions = (clone $baseQuery)
+            ->select('jenis')
+            ->whereNotNull('jenis')
+            ->where('jenis', '!=', '')
+            ->distinct()
+            ->orderBy('jenis')
+            ->pluck('jenis')
+            ->values()
+            ->all();
+
+        $query = (clone $baseQuery)
+            ->with(['unitPemilik', 'pembuat']);
 
         if (isset($validated['unit_id'])) {
             $query->where(
@@ -49,14 +72,27 @@ class DokumenController extends Controller
             );
         }
 
-        if (isset($validated['jenis'])) {
-            $query->where('jenis', $validated['jenis']);
+        $jenisFilter = trim((string) ($validated['jenis'] ?? ''));
+        if ($jenisFilter !== '' && strtoupper($jenisFilter) !== 'ALL') {
+            $query->whereRaw('UPPER(jenis) = ?', [strtoupper($jenisFilter)]);
+        }
+
+        $searchKeyword = trim((string) ($validated['q'] ?? $validated['search'] ?? ''));
+        if ($searchKeyword !== '') {
+            $like = '%'.mb_strtolower($searchKeyword).'%';
+            $query->where(function ($sub) use ($like): void {
+                $sub->whereRaw('LOWER(judul) LIKE ?', [$like])
+                    ->orWhereRaw('LOWER(kode) LIKE ?', [$like])
+                    ->orWhereRaw('LOWER(nama_file_asli) LIKE ?', [$like]);
+            });
         }
 
         return DokumenResource::collection(
             $query->orderByDesc('dibuat_pada')
                 ->paginate(15)
-        );
+        )->additional([
+            'jenis_options' => $jenisOptions,
+        ]);
     }
 
     public function show(Dokumen $dokumen)
@@ -68,62 +104,126 @@ class DokumenController extends Controller
         );
     }
 
-    public function store(Request $request)
+    public function store(StoreDokumenRequest $request)
     {
         Gate::authorize('create', Dokumen::class);
 
-        $validated = $request->validate([
-            'unit_pemilik_id' => [
-                'required',
-                'integer',
-                'exists:unit_organisasi,id',
-            ],
-            'judul' => ['required', 'string', 'max:255'],
-            'jenis' => ['required', 'string', 'max:100'],
-            'file' => [
-                'required',
-                'file',
-                'mimes:jpg,jpeg,png,webp,pdf',
-                'max:10240',
-            ],
-        ]);
+        $validated = $request->validated();
+
+        $role = $this->roleScopeService->getActiveRoleCode($request->user());
+        $expectedJenis = $role === 'KABID' ? 'BIDANG' : 'SUBBIDANG';
 
         $unit = UnitOrganisasi::query()
             ->whereKey($validated['unit_pemilik_id'])
             ->where('aktif', true)
-            ->where('jenis', 'SUBBIDANG')
             ->first();
 
-        if (! $unit) {
+        if (! $unit || $unit->jenis !== $expectedJenis) {
+            if ($unit && (int) $unit->id !== (int) $this->roleScopeService->getEffectiveUnitId($request->user())) {
+                abort(403, 'Anda tidak berwenang mengunggah dokumen untuk unit ini.');
+            }
+
             throw ValidationException::withMessages([
-                'unit_pemilik_id' => 'Unit pemilik harus merupakan SUBBIDANG aktif.',
+                'unit_pemilik_id' => "Unit pemilik harus merupakan {$expectedJenis} aktif.",
             ]);
         }
 
-        if (! $this->asetAccessService->canManageUnit(
-            $request->user(),
-            (int) $unit->id
-        )) {
+        if ((int) $unit->id !== (int) $this->roleScopeService->getEffectiveUnitId($request->user())) {
             abort(403, 'Anda tidak berwenang mengunggah dokumen untuk unit ini.');
         }
 
-        $dokumen = $this->dokumenService->upload(
-            $request->user(),
-            $unit,
-            $validated['file'],
-            $validated['judul'],
-            $validated['jenis']
-        );
+        try {
+            $dokumen = $this->dokumenService->upload(
+                $request->user(),
+                $unit,
+                $validated['file'],
+                $validated['judul'],
+                $validated['jenis'],
+                $validated['kode'] ?? null
+            );
+        } catch (UniqueConstraintViolationException) {
+            return response()->json([
+                'message' => 'Kode dokumen sudah terdaftar atau terjadi duplikasi kunci penyimpanan dokumen. Silakan coba lagi.',
+            ], 409);
+        } catch (RuntimeException $exception) {
+            return response()->json([
+                'message' => $exception->getMessage() ?: 'Berkas dokumen gagal disimpan ke penyimpanan privat.',
+            ], 422);
+        }
 
         return (new DokumenResource($dokumen))
             ->response()
             ->setStatusCode(201);
     }
 
-    public function download(Dokumen $dokumen)
+    public function preview(Dokumen $dokumen)
     {
         Gate::authorize('view', $dokumen);
 
+        return $this->dokumenService->preview($dokumen);
+    }
+
+    public function download(Request $request, Dokumen $dokumen)
+    {
+        Gate::authorize('view', $dokumen);
+
+        if ($request->boolean('inline')) {
+            return $this->dokumenService->preview($dokumen);
+        }
+
         return $this->dokumenService->download($dokumen);
+    }
+
+    public function update(Request $request, Dokumen $dokumen)
+    {
+        Gate::authorize('update', $dokumen);
+
+        $validated = $request->validate([
+            'judul' => ['required', 'string', 'max:255'],
+            'jenis' => ['required', 'string', 'max:100'],
+            'file' => [
+                'nullable',
+                'file',
+                'max:10240',
+                function (string $attribute, mixed $value, Closure $fail): void {
+                    if (! $value instanceof UploadedFile) {
+                        $fail('Berkas yang diunggah tidak valid.');
+
+                        return;
+                    }
+
+                    $ext = strtolower(trim((string) $value->getClientOriginalExtension()));
+                    if (! in_array($ext, ['pdf', 'jpg', 'jpeg', 'png', 'webp'], true)) {
+                        $fail('Format berkas tidak didukung. Hanya file PDF, JPG, JPEG, PNG, atau WEBP yang diperbolehkan.');
+                    }
+                },
+            ],
+        ]);
+
+        try {
+            $updated = $this->dokumenService->update(
+                $dokumen,
+                $validated['judul'],
+                $validated['jenis'],
+                $request->file('file')
+            );
+        } catch (RuntimeException $exception) {
+            return response()->json([
+                'message' => $exception->getMessage() ?: 'Berkas dokumen gagal diperbarui.',
+            ], 422);
+        }
+
+        return new DokumenResource($updated);
+    }
+
+    public function destroy(Dokumen $dokumen)
+    {
+        Gate::authorize('delete', $dokumen);
+
+        $this->dokumenService->delete($dokumen);
+
+        return response()->json([
+            'message' => 'Dokumen berhasil dihapus.',
+        ]);
     }
 }

@@ -20,6 +20,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'nomor_seri',
     'jumlah',
     'kondisi',
+    'bukti_kondisi_path',
+    'bukti_kondisi_nama',
+    'bukti_kondisi_mime',
     'lokasi',
     'tanggal_pengadaan',
     'status',
@@ -77,5 +80,29 @@ class Aset extends Model
     public function penugasan(): HasMany
     {
         return $this->hasMany(PenugasanAset::class, 'aset_idx', 'idx');
+    }
+
+    public function getBuktiKondisiUrlAttribute(): ?string
+    {
+        return $this->bukti_kondisi_path
+            ? asset('storage/'.$this->bukti_kondisi_path)
+            : null;
+    }
+
+    public function getBuktiKondisiTipeAttribute(): ?string
+    {
+        if (! $this->bukti_kondisi_mime) {
+            return null;
+        }
+
+        if (str_starts_with($this->bukti_kondisi_mime, 'video/')) {
+            return 'video';
+        }
+
+        if (str_starts_with($this->bukti_kondisi_mime, 'image/')) {
+            return 'image';
+        }
+
+        return null;
     }
 }

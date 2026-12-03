@@ -13,6 +13,7 @@ class SumberAsetResource extends JsonResource
             'id' => $this->id,
             'kode' => $this->kode,
             'nama' => $this->nama,
+            'deskripsi' => $this->deskripsi,
         ];
     }
 }

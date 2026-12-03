@@ -136,7 +136,7 @@ class DokumenApiTest extends TestCase
             ->assertForbidden();
     }
 
-    public function test_kabid_can_read_documents_in_its_descendants_but_cannot_upload(): void
+    public function test_kabid_can_manage_bidang_documents_and_subbidang_can_read_parent_bidang_documents(): void
     {
         $bidang = $this->createUnit('BIDANG');
         $subbidang = $this->createUnit('SUBBIDANG', $bidang->id);
@@ -147,33 +147,68 @@ class DokumenApiTest extends TestCase
             $otherBidang->id
         );
 
-        $user = $this->createUserWithRole('KABID', $bidang);
-        $visible = $this->createDocument($subbidang);
-        $hidden = $this->createDocument($otherSubbidang);
+        $kabid = $this->createUserWithRole('KABID', $bidang);
+        $kasub = $this->createUserWithRole('KASUB', $subbidang);
+        $visibleSubDoc = $this->createDocument($subbidang);
+        $hiddenDoc = $this->createDocument($otherSubbidang);
 
-        Sanctum::actingAs($user);
+        Sanctum::actingAs($kabid);
 
         $this->getJson('/api/v1/dokumen')
             ->assertOk()
             ->assertJsonCount(1, 'data')
-            ->assertJsonPath('data.0.id', $visible->id);
+            ->assertJsonPath('data.0.id', $visibleSubDoc->id);
 
-        $this->getJson("/api/v1/dokumen/{$visible->id}")
+        $this->getJson("/api/v1/dokumen/{$visibleSubDoc->id}")
             ->assertOk();
 
-        $this->getJson("/api/v1/dokumen/{$hidden->id}")
+        $this->getJson("/api/v1/dokumen/{$hiddenDoc->id}")
             ->assertForbidden();
 
+        // KABID dapat mengunggah, mengedit, dan menghapus dokumen di BIDANG-nya sendiri
+        $uploadRes = $this->postJson('/api/v1/dokumen', [
+            'unit_pemilik_id' => $bidang->id,
+            'judul' => 'SOP Bidang TI',
+            'jenis' => 'SOP',
+            'file' => UploadedFile::fake()->create(
+                'sop-bidang.pdf',
+                100,
+                'application/pdf'
+            ),
+        ])->assertCreated();
+
+        $bidangDocId = (int) $uploadRes->json('data.id');
+
+        // KABID ditolak mengunggah ke BIDANG lain (403)
         $this->postJson('/api/v1/dokumen', [
-            'unit_pemilik_id' => $subbidang->id,
-            'judul' => 'Upload oleh Kabid',
-            'jenis' => 'FOTO_KONDISI',
+            'unit_pemilik_id' => $otherBidang->id,
+            'judul' => 'Upload Bidang Lain',
+            'jenis' => 'SOP',
             'file' => UploadedFile::fake()->create(
                 'dokumen.pdf',
                 100,
                 'application/pdf'
             ),
         ])->assertForbidden();
+
+        // KASUB di subbidang bawahan dapat membaca, preview, dan mengunduh dokumen BIDANG induknya
+        Sanctum::actingAs($kasub);
+
+        $this->getJson('/api/v1/dokumen')
+            ->assertOk()
+            ->assertJsonFragment(['id' => $bidangDocId]);
+
+        $this->get("/api/v1/dokumen/{$bidangDocId}/preview")
+            ->assertOk();
+
+        // KASUB ditolak mengedit atau menghapus dokumen milik BIDANG (403)
+        $this->putJson("/api/v1/dokumen/{$bidangDocId}", [
+            'judul' => 'Coba Ubah SOP Bidang',
+            'jenis' => 'SOP',
+        ])->assertForbidden();
+
+        $this->deleteJson("/api/v1/dokumen/{$bidangDocId}")
+            ->assertForbidden();
     }
 
     public function test_kasatker_can_read_documents_in_its_descendants(): void
@@ -269,6 +304,186 @@ class DokumenApiTest extends TestCase
         $this->assertDatabaseCount('dokumen', 0);
     }
 
+    public function test_kasub_can_upload_two_pdf_documents_consecutively_in_same_unit_without_conflict(): void
+    {
+        $unit = $this->createUnit('SUBBIDANG');
+        $user = $this->createUserWithRole('KASUB', $unit);
+
+        Sanctum::actingAs($user);
+
+        $firstResponse = $this->postJson('/api/v1/dokumen', [
+            'unit_pemilik_id' => $unit->id,
+            'judul' => 'Dokumen SOP Pertama',
+            'jenis' => 'SOP',
+            'file' => UploadedFile::fake()->create(
+                'sop-pertama.pdf',
+                120,
+                'application/pdf'
+            ),
+        ]);
+
+        $secondResponse = $this->postJson('/api/v1/dokumen', [
+            'unit_pemilik_id' => $unit->id,
+            'judul' => 'Dokumen SOP Kedua',
+            'jenis' => 'SOP',
+            'file' => UploadedFile::fake()->create(
+                'sop-kedua.pdf',
+                150,
+                'application/pdf'
+            ),
+        ]);
+
+        $firstResponse->assertCreated();
+        $secondResponse->assertCreated();
+
+        $firstKode = $firstResponse->json('data.kode');
+        $secondKode = $secondResponse->json('data.kode');
+
+        $this->assertNotEmpty($firstKode);
+        $this->assertNotEmpty($secondKode);
+        $this->assertNotSame($firstKode, $secondKode);
+        $this->assertMatchesRegularExpression('/^DOK-\d{14}-[A-Z0-9]{4}$/', $firstKode);
+        $this->assertMatchesRegularExpression('/^DOK-\d{14}-[A-Z0-9]{4}$/', $secondKode);
+
+        $this->assertDatabaseCount('dokumen', 2);
+
+        $documents = Dokumen::query()->orderBy('id')->get();
+        $this->assertNotSame($documents[0]->storage_key, $documents[1]->storage_key);
+        Storage::disk('local')->assertExists($documents[0]->storage_key);
+        Storage::disk('local')->assertExists($documents[1]->storage_key);
+    }
+
+    public function test_duplicate_explicit_kode_returns_specific_error_message(): void
+    {
+        $unit = $this->createUnit('SUBBIDANG');
+        $user = $this->createUserWithRole('KASUB', $unit);
+
+        Sanctum::actingAs($user);
+
+        $this->postJson('/api/v1/dokumen', [
+            'unit_pemilik_id' => $unit->id,
+            'kode' => 'DOK-KHUSUS-001',
+            'judul' => 'Dokumen Manual 1',
+            'jenis' => 'SOP',
+            'file' => UploadedFile::fake()->create('a.pdf', 50, 'application/pdf'),
+        ])->assertCreated();
+
+        $duplicateResponse = $this->postJson('/api/v1/dokumen', [
+            'unit_pemilik_id' => $unit->id,
+            'kode' => 'DOK-KHUSUS-001',
+            'judul' => 'Dokumen Manual 2',
+            'jenis' => 'SOP',
+            'file' => UploadedFile::fake()->create('b.pdf', 50, 'application/pdf'),
+        ]);
+
+        $duplicateResponse->assertUnprocessable()
+            ->assertJsonValidationErrors('kode');
+        $this->assertStringNotContainsString(
+            'Terjadi konflik data.',
+            (string) $duplicateResponse->json('message')
+        );
+    }
+
+    public function test_kasub_can_preview_update_and_delete_own_document(): void
+    {
+        $unit = $this->createUnit('SUBBIDANG');
+        $user = $this->createUserWithRole('KASUB', $unit);
+
+        Sanctum::actingAs($user);
+
+        $createRes = $this->postJson('/api/v1/dokumen', [
+            'unit_pemilik_id' => $unit->id,
+            'judul' => 'SOP Awal',
+            'jenis' => 'SOP',
+            'file' => UploadedFile::fake()->create('sop-awal.pdf', 100, 'application/pdf'),
+        ])->assertCreated();
+
+        $dokumenId = (int) $createRes->json('data.id');
+        $oldKey = Dokumen::query()->findOrFail($dokumenId)->storage_key;
+
+        // Preview inline
+        $previewRes = $this->get("/api/v1/dokumen/{$dokumenId}/preview");
+        $previewRes->assertOk();
+        $this->assertStringContainsString(
+            'inline',
+            (string) $previewRes->headers->get('Content-Disposition')
+        );
+
+        // Download ?inline=1
+        $inlineDownloadRes = $this->get("/api/v1/dokumen/{$dokumenId}/download?inline=1");
+        $inlineDownloadRes->assertOk();
+        $this->assertStringContainsString(
+            'inline',
+            (string) $inlineDownloadRes->headers->get('Content-Disposition')
+        );
+
+        // Update via POST + _method=PUT dengan file baru
+        $updateRes = $this->post("/api/v1/dokumen/{$dokumenId}", [
+            '_method' => 'PUT',
+            'judul' => 'SOP Revisi Gambar',
+            'jenis' => 'BUKTI_DUKUNG',
+            'file' => UploadedFile::fake()->image('bukti-baru.png'),
+        ], [
+            'Accept' => 'application/json',
+        ]);
+
+        $updateRes->assertOk()
+            ->assertJsonPath('data.judul', 'SOP Revisi Gambar')
+            ->assertJsonPath('data.jenis', 'BUKTI_DUKUNG')
+            ->assertJsonPath('data.ekstensi', 'png');
+
+        $updatedDoc = Dokumen::query()->findOrFail($dokumenId);
+        $this->assertNotSame($oldKey, $updatedDoc->storage_key);
+        Storage::disk('local')->assertMissing($oldKey);
+        Storage::disk('local')->assertExists($updatedDoc->storage_key);
+
+        // Delete
+        $this->deleteJson("/api/v1/dokumen/{$dokumenId}")
+            ->assertOk();
+
+        $this->assertDatabaseMissing('dokumen', ['id' => $dokumenId]);
+        Storage::disk('local')->assertMissing($updatedDoc->storage_key);
+        $this->assertDatabaseHas('log_audit', [
+            'aksi' => 'DELETE_DOKUMEN',
+            'entitas' => 'dokumen',
+            'entitas_id' => $dokumenId,
+        ]);
+    }
+
+    public function test_delete_document_in_use_returns_conflict_409(): void
+    {
+        $unit = $this->createUnit('SUBBIDANG');
+        $user = $this->createUserWithRole('KASUB', $unit);
+
+        Sanctum::actingAs($user);
+
+        $dokumen = $this->createDocument($unit);
+
+        $sop = \App\Models\Sop::create([
+            'unit_pemilik_id' => $unit->id,
+            'kode' => 'SOP-UJI-DEL',
+            'judul' => 'SOP Uji Hapus',
+            'deskripsi' => 'Deskripsi SOP uji hapus.',
+            'aktif' => true,
+        ]);
+
+        \App\Models\SopVersi::create([
+            'sop_id' => $sop->id,
+            'dokumen_id' => $dokumen->id,
+            'dibuat_oleh' => $user->id,
+            'nomor_versi' => '1.0',
+            'tanggal_berlaku' => today()->toDateString(),
+            'status' => 'DRAFT',
+            'dibuat_pada' => now(),
+        ]);
+
+        $this->deleteJson("/api/v1/dokumen/{$dokumen->id}")
+            ->assertStatus(409)
+            ->assertSee('Dokumen tidak dapat dihapus');
+
+        $this->assertDatabaseHas('dokumen', ['id' => $dokumen->id]);
+    }
+
     private function createUnit(
         string $jenis,
         ?int $parentId = null
@@ -336,5 +551,82 @@ class DokumenApiTest extends TestCase
             'status_pemeriksaan' => 'MENUNGGU_PEMERIKSAAN',
             'dibuat_pada' => now(),
         ]);
+    }
+
+    public function test_index_supports_search_by_judul_case_insensitive_jenis_filter_and_jenis_options(): void
+    {
+        $unit = $this->createUnit('SUBBIDANG');
+        $otherUnit = $this->createUnit('SUBBIDANG');
+        $kasub = $this->createUserWithRole('KASUB', $unit);
+        Sanctum::actingAs($kasub);
+
+        Dokumen::query()->create([
+            'unit_pemilik_id' => $unit->id,
+            'dibuat_oleh' => $kasub->id,
+            'kode' => 'DOC-SOP-001',
+            'judul' => 'Standar Operasional Cadangan Data',
+            'jenis' => 'SOP',
+            'nama_file_asli' => 'sop-cadangan.pdf',
+            'storage_key' => 'dokumen/'.$unit->id.'/sop.pdf',
+            'ekstensi' => 'pdf',
+            'mime_type' => 'application/pdf',
+            'ukuran_byte' => 100,
+            'checksum_sha256' => hash('sha256', 'sop'),
+            'status_pemeriksaan' => 'MENUNGGU_PEMERIKSAAN',
+            'dibuat_pada' => now(),
+        ]);
+
+        Dokumen::query()->create([
+            'unit_pemilik_id' => $unit->id,
+            'dibuat_oleh' => $kasub->id,
+            'kode' => 'DOC-MUT-001',
+            'judul' => 'Surat Keputusan Pemindahan Pegawai',
+            'jenis' => 'PEMINDAHAN_PEGAWAI',
+            'nama_file_asli' => 'sk-mutasi.pdf',
+            'storage_key' => 'dokumen/'.$unit->id.'/mutasi.pdf',
+            'ekstensi' => 'pdf',
+            'mime_type' => 'application/pdf',
+            'ukuran_byte' => 100,
+            'checksum_sha256' => hash('sha256', 'mutasi'),
+            'status_pemeriksaan' => 'MENUNGGU_PEMERIKSAAN',
+            'dibuat_pada' => now(),
+        ]);
+
+        // Dokumen unit lain tidak boleh masuk jenis_options milik $kasub
+        Dokumen::query()->create([
+            'unit_pemilik_id' => $otherUnit->id,
+            'dibuat_oleh' => $kasub->id,
+            'kode' => 'DOC-OTHER-001',
+            'judul' => 'Dokumen Unit Lain',
+            'jenis' => 'RAHASIA_LAIN',
+            'nama_file_asli' => 'lain.pdf',
+            'storage_key' => 'dokumen/'.$otherUnit->id.'/lain.pdf',
+            'ekstensi' => 'pdf',
+            'mime_type' => 'application/pdf',
+            'ukuran_byte' => 100,
+            'checksum_sha256' => hash('sha256', 'lain'),
+            'status_pemeriksaan' => 'MENUNGGU_PEMERIKSAAN',
+            'dibuat_pada' => now(),
+        ]);
+
+        // 1. Pencarian q berdasarkan judul (case-insensitive) + jenis_options
+        $searchRes = $this->getJson('/api/v1/dokumen?q=cadangan')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.kode', 'DOC-SOP-001');
+
+        $jenisOptions = $searchRes->json('jenis_options');
+        $this->assertSame(['PEMINDAHAN_PEGAWAI', 'SOP'], $jenisOptions);
+
+        // 2. Filter jenis case-insensitive
+        $this->getJson('/api/v1/dokumen?jenis=pemindahan_pegawai')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.kode', 'DOC-MUT-001');
+
+        // 3. Filter jenis=ALL mengembalikan semua dokumen dalam scope
+        $this->getJson('/api/v1/dokumen?jenis=ALL')
+            ->assertOk()
+            ->assertJsonCount(2, 'data');
     }
 }

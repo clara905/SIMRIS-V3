@@ -13,6 +13,8 @@ use App\Models\User;
 use App\Models\UserRoleScope;
 use App\Services\AuditService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\Sanctum;
 use RuntimeException;
 use Tests\TestCase;
@@ -596,5 +598,107 @@ class AsetApiTest extends TestCase
             ->assertSee('Aset tidak dapat dihapus karena tercatat dalam identifikasi risiko');
 
         $this->assertDatabaseHas('aset', ['idx' => $aset->idx]);
+    }
+
+    public function test_kasub_can_upload_image_and_replace_with_video_bukti_kondisi_and_reject_invalid_extension(): void
+    {
+        Storage::fake('public');
+
+        $unit = $this->createUnit('SUBBIDANG');
+        $user = $this->createUserWithRole('KASUB', $unit);
+        Sanctum::actingAs($user);
+
+        // 1. Create dengan foto JPG
+        $payload = $this->assetPayload($unit);
+        $payload['bukti_kondisi'] = UploadedFile::fake()->image('foto-awal.jpg');
+
+        $createResponse = $this->post('/api/v1/aset', $payload, [
+            'Accept' => 'application/json',
+        ]);
+
+        $createResponse->assertCreated()
+            ->assertJsonPath('data.bukti_kondisi_nama', 'foto-awal.jpg')
+            ->assertJsonPath('data.bukti_kondisi_tipe', 'image');
+
+        $aset = Aset::query()->firstOrFail();
+        $oldImagePath = $aset->bukti_kondisi_path;
+        $this->assertNotNull($oldImagePath);
+        Storage::disk('public')->assertExists($oldImagePath);
+        $this->assertStringContainsString('/storage/aset-bukti/', (string) $createResponse->json('data.bukti_kondisi_url'));
+
+        // 2. Update via POST + _method=PUT dengan video MP4
+        $updateResponse = $this->post("/api/v1/aset/{$aset->idx}", [
+            '_method' => 'PUT',
+            'bukti_kondisi' => UploadedFile::fake()->create('video-kondisi.mp4', 200, 'video/mp4'),
+        ], [
+            'Accept' => 'application/json',
+        ]);
+
+        $updateResponse->assertOk()
+            ->assertJsonPath('data.bukti_kondisi_nama', 'video-kondisi.mp4')
+            ->assertJsonPath('data.bukti_kondisi_mime', 'video/mp4')
+            ->assertJsonPath('data.bukti_kondisi_tipe', 'video');
+
+        $newVideoPath = $aset->fresh()->bukti_kondisi_path;
+        $this->assertNotNull($newVideoPath);
+        $this->assertNotSame($oldImagePath, $newVideoPath);
+        Storage::disk('public')->assertMissing($oldImagePath);
+        Storage::disk('public')->assertExists($newVideoPath);
+
+        // 3. Hapus bukti kondisi
+        $deleteProofResponse = $this->putJson("/api/v1/aset/{$aset->idx}", [
+            'hapus_bukti_kondisi' => true,
+        ]);
+
+        $deleteProofResponse->assertOk()
+            ->assertJsonPath('data.bukti_kondisi_url', null)
+            ->assertJsonPath('data.bukti_kondisi_tipe', null);
+        Storage::disk('public')->assertMissing($newVideoPath);
+
+        // 4. Tolak ekstensi terlarang (.php / .exe)
+        $badPayload = $this->assetPayload($unit);
+        $badPayload['bukti_kondisi'] = UploadedFile::fake()->create('shell.php', 10, 'application/x-php');
+
+        $this->post('/api/v1/aset', $badPayload, [
+            'Accept' => 'application/json',
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('bukti_kondisi');
+    }
+
+    public function test_kasub_can_create_sequential_assets_without_kode_aset_and_search_by_idx(): void
+    {
+        $unit = $this->createUnit('SUBBIDANG');
+        $user = $this->createUserWithRole('KASUB', $unit);
+        Sanctum::actingAs($user);
+
+        $payload1 = $this->assetPayload($unit);
+        unset($payload1['kode_aset']);
+        $payload1['nama'] = 'Server Rak Pertama';
+
+        $payload2 = $this->assetPayload($unit);
+        unset($payload2['kode_aset']);
+        $payload2['nama'] = 'Switch Inti Kedua';
+
+        $res1 = $this->postJson('/api/v1/aset', $payload1)->assertCreated();
+        $res2 = $this->postJson('/api/v1/aset', $payload2)->assertCreated();
+
+        $idx1 = $res1->json('data.idx');
+        $idx2 = $res2->json('data.idx');
+
+        $this->assertIsInt($idx1);
+        $this->assertIsInt($idx2);
+        $this->assertGreaterThan($idx1, $idx2);
+        $this->assertSame((string) $idx1, $res1->json('data.kode_aset'));
+        $this->assertSame((string) $idx2, $res2->json('data.kode_aset'));
+
+        $this->assertSame(2, LogAudit::query()->where('aksi', 'CREATE_ASET')->count());
+
+        $searchRes = $this->getJson("/api/v1/aset?q={$idx1}")
+            ->assertOk();
+
+        $this->assertContains(
+            $idx1,
+            collect($searchRes->json('data'))->pluck('idx')->all()
+        );
     }
 }

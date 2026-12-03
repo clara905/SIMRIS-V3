@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Resources\SumberAsetResource;
 use App\Models\SumberAset;
+use App\Services\AuditService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -11,6 +12,10 @@ use Illuminate\Validation\Rule;
 
 class SumberAsetController extends Controller
 {
+    public function __construct(
+        private readonly AuditService $auditService
+    ) {}
+
     public function index()
     {
         Gate::authorize('viewAny', SumberAset::class);
@@ -27,9 +32,27 @@ class SumberAsetController extends Controller
         $validated = $request->validate([
             'kode' => ['required', 'string', 'max:100', 'unique:sumber_aset,kode'],
             'nama' => ['required', 'string', 'max:255'],
+            'deskripsi' => ['nullable', 'string', 'max:2000'],
         ]);
 
-        $sumber = SumberAset::create($validated);
+        $sumber = DB::transaction(function () use ($validated) {
+            $sumber = SumberAset::create($validated);
+
+            $this->auditService->record(
+                'CREATE_SUMBER_ASET',
+                'sumber_aset',
+                (int) $sumber->id,
+                null,
+                [
+                    'kode' => $sumber->kode,
+                    'nama' => $sumber->nama,
+                    'deskripsi' => $sumber->deskripsi,
+                ],
+                'Master sumber aset ditambahkan.'
+            );
+
+            return $sumber;
+        });
 
         return (new SumberAsetResource($sumber))
             ->response()
@@ -56,11 +79,36 @@ class SumberAsetController extends Controller
                     ->ignore($sumberAset->id),
             ],
             'nama' => ['required', 'string', 'max:255'],
+            'deskripsi' => ['nullable', 'string', 'max:2000'],
         ]);
 
-        $sumberAset->update($validated);
+        $updated = DB::transaction(function () use ($sumberAset, $validated) {
+            $dataLama = [
+                'kode' => $sumberAset->kode,
+                'nama' => $sumberAset->nama,
+                'deskripsi' => $sumberAset->deskripsi,
+            ];
 
-        return new SumberAsetResource($sumberAset->refresh());
+            $sumberAset->update($validated);
+            $fresh = $sumberAset->refresh();
+
+            $this->auditService->record(
+                'UPDATE_SUMBER_ASET',
+                'sumber_aset',
+                (int) $fresh->id,
+                $dataLama,
+                [
+                    'kode' => $fresh->kode,
+                    'nama' => $fresh->nama,
+                    'deskripsi' => $fresh->deskripsi,
+                ],
+                'Master sumber aset diperbarui.'
+            );
+
+            return $fresh;
+        });
+
+        return new SumberAsetResource($updated);
     }
 
     public function destroy(SumberAset $sumberAset)

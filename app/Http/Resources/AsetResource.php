@@ -10,7 +10,7 @@ class AsetResource extends JsonResource
     public function toArray(Request $request): array
     {
         return [
-            'idx' => $this->idx,
+            'idx' => (int) $this->idx,
             'sumber_id' => $this->sumber_id,
             'external_id' => $this->external_id,
             'unit_pemilik_id' => $this->unit_pemilik_id,
@@ -23,6 +23,10 @@ class AsetResource extends JsonResource
             'nomor_seri' => $this->nomor_seri,
             'jumlah' => $this->jumlah,
             'kondisi' => $this->kondisi,
+            'bukti_kondisi_url' => $this->bukti_kondisi_url,
+            'bukti_kondisi_nama' => $this->bukti_kondisi_nama,
+            'bukti_kondisi_mime' => $this->bukti_kondisi_mime,
+            'bukti_kondisi_tipe' => $this->bukti_kondisi_tipe,
             'lokasi' => $this->lokasi,
             'tanggal_pengadaan' => $this->tanggal_pengadaan?->toDateString(),
             'status' => $this->status,

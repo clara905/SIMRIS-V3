@@ -7,10 +7,15 @@ use App\Models\Aset;
 use App\Models\RisikoAset;
 use App\Services\AsetAccessService;
 use App\Services\AuditService;
+use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Throwable;
 
 class AsetController extends Controller
 {
@@ -34,6 +39,10 @@ class AsetController extends Controller
                     ->orWhere('nama', 'like', "%{$keyword}%")
                     ->orWhere('merk', 'like', "%{$keyword}%")
                     ->orWhere('nomor_seri', 'like', "%{$keyword}%");
+
+                if (ctype_digit($keyword)) {
+                    $builder->orWhere('idx', (int) $keyword);
+                }
             });
         }
 
@@ -67,7 +76,7 @@ class AsetController extends Controller
             'unit_pemilik_id' => ['required', 'integer', 'exists:unit_organisasi,id'],
             'kategori_id' => ['required', 'integer', 'exists:kategori_aset,id'],
             'klasifikasi_informasi_id' => ['required', 'integer', 'exists:klasifikasi_informasi,id'],
-            'kode_aset' => ['required', 'string', 'max:255', 'unique:aset,kode_aset'],
+            'kode_aset' => ['nullable', 'string', 'max:255', 'unique:aset,kode_aset'],
             'nama' => ['required', 'string', 'max:255'],
             'deskripsi' => ['required', 'string'],
             'merk' => ['required', 'string', 'max:150'],
@@ -77,7 +86,8 @@ class AsetController extends Controller
             'lokasi' => ['required', 'string', 'max:255'],
             'tanggal_pengadaan' => ['required', 'date'],
             'status' => ['required', 'string', 'max:50'],
-        ]);
+            'bukti_kondisi' => $this->buktiKondisiValidationRules(),
+        ], $this->mediaValidationMessages());
 
         if (! $this->asetAccessService->canManageUnit(
             $request->user(),
@@ -88,20 +98,54 @@ class AsetController extends Controller
             ], 403);
         }
 
-        $aset = DB::transaction(function () use ($validated) {
-            $aset = Aset::query()->create($validated);
+        $asetData = collect($validated)->except(['bukti_kondisi'])->all();
+        $newFilePath = null;
 
-            $this->auditService->record(
-                'CREATE_ASET',
-                'aset',
-                (int) $aset->idx,
-                null,
-                $this->assetSnapshot($aset),
-                'Inventaris aset dibuat.'
+        if ($request->hasFile('bukti_kondisi')) {
+            $media = $this->storeBuktiKondisiFile(
+                $request->file('bukti_kondisi'),
+                (int) $validated['unit_pemilik_id']
             );
+            $newFilePath = $media['bukti_kondisi_path'];
+            $asetData = array_merge($asetData, $media);
+        }
 
-            return $aset;
-        });
+        try {
+            $aset = DB::transaction(function () use ($asetData) {
+                $rawKodeAset = isset($asetData['kode_aset']) ? trim((string) $asetData['kode_aset']) : '';
+                $autoGenerateKode = $rawKodeAset === '';
+
+                if ($autoGenerateKode) {
+                    $asetData['kode_aset'] = 'TMP-' . Str::uuid();
+                } else {
+                    $asetData['kode_aset'] = $rawKodeAset;
+                }
+
+                $aset = Aset::query()->create($asetData);
+
+                if ($autoGenerateKode) {
+                    $aset->kode_aset = (string) $aset->idx;
+                    $aset->save();
+                }
+
+                $this->auditService->record(
+                    'CREATE_ASET',
+                    'aset',
+                    (int) $aset->idx,
+                    null,
+                    $this->assetSnapshot($aset),
+                    'Inventaris aset dibuat.'
+                );
+
+                return $aset;
+            });
+        } catch (Throwable $exception) {
+            if ($newFilePath !== null) {
+                Storage::disk('public')->delete($newFilePath);
+            }
+
+            throw $exception;
+        }
 
         $aset->load([
             'sumberAset',
@@ -142,7 +186,7 @@ class AsetController extends Controller
             'klasifikasi_informasi_id' => ['sometimes', 'required', 'integer', 'exists:klasifikasi_informasi,id'],
             'kode_aset' => [
                 'sometimes',
-                'required',
+                'nullable',
                 'string',
                 'max:255',
                 Rule::unique('aset', 'kode_aset')->ignore($aset->idx, 'idx'),
@@ -156,55 +200,118 @@ class AsetController extends Controller
             'lokasi' => ['sometimes', 'required', 'string', 'max:255'],
             'tanggal_pengadaan' => ['sometimes', 'required', 'date'],
             'status' => ['sometimes', 'required', 'string', 'max:50'],
-        ]);
+            'bukti_kondisi' => $this->buktiKondisiValidationRules(),
+            'hapus_bukti_kondisi' => [
+                'nullable',
+                Rule::in([true, false, 0, 1, '0', '1', 'true', 'false']),
+            ],
+        ], $this->mediaValidationMessages());
 
-        $updatedAset = DB::transaction(function () use ($aset, $validated, $request) {
-            $lockedAset = Aset::query()
-                ->whereKey($aset->getKey())
-                ->lockForUpdate()
-                ->firstOrFail();
+        $newFilePath = null;
+        $newMedia = null;
+        $shouldDeleteProof = $request->boolean('hapus_bukti_kondisi');
 
-            if ($lockedAset->external_id !== null) {
-                $externalFields = [
-                    'sumber_id',
-                    'external_id',
-                    'kode_aset',
-                    'nama',
-                    'deskripsi',
-                    'merk',
-                    'nomor_seri',
-                    'jumlah',
-                    'kondisi',
-                    'lokasi',
-                    'tanggal_pengadaan',
-                ];
+        if ($request->hasFile('bukti_kondisi')) {
+            $newMedia = $this->storeBuktiKondisiFile(
+                $request->file('bukti_kondisi'),
+                (int) $aset->unit_pemilik_id
+            );
+            $newFilePath = $newMedia['bukti_kondisi_path'];
+        }
 
-                foreach ($externalFields as $field) {
-                    if ($request->has($field)) {
-                        abort(
-                            409,
-                            "Field [{$field}] tidak dapat diubah secara manual pada aset hasil sinkronisasi eksternal."
-                        );
+        $oldPathToDelete = null;
+
+        try {
+            $updatedAset = DB::transaction(function () use (
+                $aset,
+                $validated,
+                $request,
+                $newMedia,
+                $shouldDeleteProof,
+                &$oldPathToDelete
+            ) {
+                $lockedAset = Aset::query()
+                    ->whereKey($aset->getKey())
+                    ->lockForUpdate()
+                    ->firstOrFail();
+
+                if ($lockedAset->external_id !== null) {
+                    $externalFields = [
+                        'sumber_id',
+                        'external_id',
+                        'kode_aset',
+                        'nama',
+                        'deskripsi',
+                        'merk',
+                        'nomor_seri',
+                        'jumlah',
+                        'kondisi',
+                        'lokasi',
+                        'tanggal_pengadaan',
+                    ];
+
+                    foreach ($externalFields as $field) {
+                        if ($request->has($field)) {
+                            abort(
+                                409,
+                                "Field [{$field}] tidak dapat diubah secara manual pada aset hasil sinkronisasi eksternal."
+                            );
+                        }
                     }
                 }
+
+                $updateData = collect($validated)
+                    ->except(['bukti_kondisi', 'hapus_bukti_kondisi'])
+                    ->all();
+
+                if (array_key_exists('kode_aset', $updateData)) {
+                    $trimmedKode = trim((string) ($updateData['kode_aset'] ?? ''));
+                    $updateData['kode_aset'] = $trimmedKode !== '' ? $trimmedKode : (string) $lockedAset->idx;
+                }
+
+                if ($newMedia !== null) {
+                    if ($lockedAset->bukti_kondisi_path) {
+                        $oldPathToDelete = $lockedAset->bukti_kondisi_path;
+                    }
+                    $updateData = array_merge($updateData, $newMedia);
+                } elseif ($shouldDeleteProof) {
+                    if ($lockedAset->bukti_kondisi_path) {
+                        $oldPathToDelete = $lockedAset->bukti_kondisi_path;
+                    }
+                    $updateData = array_merge($updateData, [
+                        'bukti_kondisi_path' => null,
+                        'bukti_kondisi_nama' => null,
+                        'bukti_kondisi_mime' => null,
+                    ]);
+                }
+
+                $dataLama = $this->assetSnapshot($lockedAset);
+
+                $lockedAset->update($updateData);
+                $dataBaru = $this->assetSnapshot($lockedAset->fresh());
+
+                $this->auditService->record(
+                    'UPDATE_ASET',
+                    'aset',
+                    (int) $lockedAset->idx,
+                    $dataLama,
+                    $dataBaru,
+                    'Data inventaris aset diperbarui.'
+                );
+
+                return $lockedAset->fresh();
+            });
+        } catch (Throwable $exception) {
+            if ($newFilePath !== null) {
+                Storage::disk('public')->delete($newFilePath);
             }
 
-            $dataLama = $this->assetSnapshot($lockedAset);
+            throw $exception;
+        }
 
-            $lockedAset->update($validated);
-            $dataBaru = $this->assetSnapshot($lockedAset->fresh());
-
-            $this->auditService->record(
-                'UPDATE_ASET',
-                'aset',
-                (int) $lockedAset->idx,
-                $dataLama,
-                $dataBaru,
-                'Data inventaris aset diperbarui.'
-            );
-
-            return $lockedAset->fresh();
-        });
+        if ($oldPathToDelete !== null && $oldPathToDelete !== $newFilePath) {
+            Storage::disk('public')->delete($oldPathToDelete);
+        }
 
         $updatedAset->load([
             'sumberAset',
@@ -282,6 +389,9 @@ class AsetController extends Controller
             'nomor_seri',
             'jumlah',
             'kondisi',
+            'bukti_kondisi_path',
+            'bukti_kondisi_nama',
+            'bukti_kondisi_mime',
             'lokasi',
             'tanggal_pengadaan',
             'status',
@@ -294,5 +404,75 @@ class AsetController extends Controller
             $aset->getAttributes(),
             array_flip($fields)
         );
+    }
+
+    private function buktiKondisiValidationRules(): array
+    {
+        return [
+            'nullable',
+            'file',
+            'max:51200',
+            function (string $attribute, mixed $value, Closure $fail): void {
+                if (! $value instanceof UploadedFile) {
+                    $fail('Bukti kondisi harus berupa berkas yang valid.');
+
+                    return;
+                }
+
+                $ext = strtolower(trim((string) $value->getClientOriginalExtension()));
+                if (! in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'mp4', 'webm', 'mov'], true)) {
+                    $fail('Format bukti kondisi tidak didukung. Gunakan JPG, JPEG, PNG, WEBP, MP4, WEBM, atau MOV.');
+                }
+            },
+        ];
+    }
+
+    private function mediaValidationMessages(): array
+    {
+        return [
+            'bukti_kondisi.file' => 'Bukti kondisi harus berupa berkas yang valid.',
+            'bukti_kondisi.uploaded' => 'Bukti kondisi gagal diunggah karena melebihi batas ukuran server PHP.',
+            'bukti_kondisi.max' => 'Ukuran bukti kondisi maksimal 50 MB.',
+        ];
+    }
+
+    /**
+     * @return array{bukti_kondisi_path: string, bukti_kondisi_nama: string, bukti_kondisi_mime: string}
+     */
+    private function storeBuktiKondisiFile(UploadedFile $file, int $unitId): array
+    {
+        $ext = strtolower(trim((string) $file->getClientOriginalExtension()));
+        $filename = Str::uuid().'.'.$ext;
+        $directory = 'aset-bukti/'.$unitId;
+        $path = Storage::disk('public')->putFileAs($directory, $file, $filename);
+
+        if (! $path) {
+            abort(422, 'Gagal menyimpan file bukti kondisi aset.');
+        }
+
+        $clientMime = strtolower(trim((string) $file->getClientMimeType()));
+        $canonicalMime = match ($ext) {
+            'jpg', 'jpeg' => 'image/jpeg',
+            'png' => 'image/png',
+            'webp' => 'image/webp',
+            'mp4' => 'video/mp4',
+            'webm' => 'video/webm',
+            'mov' => 'video/quicktime',
+            default => 'application/octet-stream',
+        };
+
+        $isVideoExt = in_array($ext, ['mp4', 'webm', 'mov'], true);
+        $isImageExt = in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true);
+
+        $mime = ($isVideoExt && str_starts_with($clientMime, 'video/'))
+            || ($isImageExt && str_starts_with($clientMime, 'image/'))
+            ? $clientMime
+            : $canonicalMime;
+
+        return [
+            'bukti_kondisi_path' => $path,
+            'bukti_kondisi_nama' => Str::limit($file->getClientOriginalName() ?: $filename, 255, ''),
+            'bukti_kondisi_mime' => Str::limit($mime, 100, ''),
+        ];
     }
 }

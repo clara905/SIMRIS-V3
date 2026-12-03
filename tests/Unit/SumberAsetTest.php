@@ -15,7 +15,7 @@ class SumberAsetTest extends TestCase
     public function test_sumber_aset_has_correct_fillable_attributes(): void
     {
         $this->assertSame(
-            ['kode', 'nama'],
+            ['kode', 'nama', 'deskripsi'],
             (new SumberAset)->getFillable()
         );
     }

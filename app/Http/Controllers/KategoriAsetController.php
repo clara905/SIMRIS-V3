@@ -43,6 +43,10 @@ class KategoriAsetController extends Controller
             'nama' => ['required', 'string', 'max:255'],
         ]);
 
+        if (isset($validated['parent_id'])) {
+            $this->validateMaxTwoLevelHierarchy((int) $validated['parent_id']);
+        }
+
         $kategori = KategoriAset::create($validated);
 
         $kategori->load(['parentKategori', 'children']);
@@ -83,18 +87,18 @@ class KategoriAsetController extends Controller
             'nama' => ['required', 'string', 'max:255'],
         ]);
 
-        if (
-            isset($validated['parent_id'])
-            && $this->wouldCreateCycle(
-                $kategoriAset,
-                (int) $validated['parent_id']
-            )
-        ) {
-            throw ValidationException::withMessages([
-                'parent_id' => [
-                    'Kategori tidak boleh menjadi parent dari dirinya sendiri atau turunannya.',
-                ],
-            ]);
+        if (isset($validated['parent_id'])) {
+            $newParentId = (int) $validated['parent_id'];
+
+            if ($this->wouldCreateCycle($kategoriAset, $newParentId)) {
+                throw ValidationException::withMessages([
+                    'parent_id' => [
+                        'Kategori tidak boleh menjadi parent dari dirinya sendiri atau turunannya.',
+                    ],
+                ]);
+            }
+
+            $this->validateMaxTwoLevelHierarchy($newParentId, $kategoriAset);
         }
 
         $kategoriAset->update($validated);
@@ -155,5 +159,28 @@ class KategoriAsetController extends Controller
         }
 
         return false;
+    }
+
+    private function validateMaxTwoLevelHierarchy(
+        int $parentId,
+        ?KategoriAset $kategori = null
+    ): void {
+        if ($kategori !== null && $kategori->children()->exists()) {
+            throw ValidationException::withMessages([
+                'parent_id' => [
+                    'Kategori yang sudah memiliki subkategori tidak dapat dipindahkan menjadi subkategori.',
+                ],
+            ]);
+        }
+
+        $parent = KategoriAset::query()->find($parentId);
+
+        if ($parent && $parent->parent_id !== null) {
+            throw ValidationException::withMessages([
+                'parent_id' => [
+                    'Subkategori tidak dapat dijadikan Kategori Induk. Hierarki kategori aset maksimal 2 tingkat.',
+                ],
+            ]);
+        }
     }
 }

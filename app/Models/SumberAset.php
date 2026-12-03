@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Model;
 #[Fillable([
     'kode',
     'nama',
+    'deskripsi',
 ])]
 class SumberAset extends Model
 {

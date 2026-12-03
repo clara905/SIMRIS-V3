@@ -55,18 +55,22 @@ class MasterDataAsetApiTest extends TestCase
         $this->postJson('/api/v1/sumber-aset', [
             'kode' => 'APBN',
             'nama' => 'Anggaran Pendapatan dan Belanja Negara',
+            'deskripsi' => 'Sumber pengadaan aset dari APBN.',
         ])
             ->assertCreated()
-            ->assertJsonPath('data.kode', 'APBN');
+            ->assertJsonPath('data.kode', 'APBN')
+            ->assertJsonPath('data.deskripsi', 'Sumber pengadaan aset dari APBN.');
 
         $sumber = SumberAset::where('kode', 'APBN')->firstOrFail();
 
         $this->putJson("/api/v1/sumber-aset/{$sumber->id}", [
             'kode' => 'APBN-01',
             'nama' => 'Anggaran Negara',
+            'deskripsi' => 'Deskripsi sumber aset diperbarui.',
         ])
             ->assertOk()
-            ->assertJsonPath('data.kode', 'APBN-01');
+            ->assertJsonPath('data.kode', 'APBN-01')
+            ->assertJsonPath('data.deskripsi', 'Deskripsi sumber aset diperbarui.');
     }
 
     public function test_kasub_can_create_category_with_parent(): void
@@ -115,6 +119,74 @@ class MasterDataAsetApiTest extends TestCase
         ])
             ->assertUnprocessable()
             ->assertJsonValidationErrors('parent_id');
+    }
+
+    public function test_kasub_cannot_create_third_level_subcategory(): void
+    {
+        $user = $this->createUserWithRole('KASUB');
+
+        $root = KategoriAset::create([
+            'parent_id' => null,
+            'kode' => 'ROOT-IT',
+            'nama' => 'Perangkat TI',
+        ]);
+
+        $sub = KategoriAset::create([
+            'parent_id' => $root->id,
+            'kode' => 'SUB-SERVER',
+            'nama' => 'Server',
+        ]);
+
+        Sanctum::actingAs($user);
+
+        $this->postJson('/api/v1/kategori-aset', [
+            'parent_id' => $sub->id,
+            'kode' => 'LVL3-BLADE',
+            'nama' => 'Blade Server',
+        ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('parent_id')
+            ->assertJsonPath(
+                'errors.parent_id.0',
+                'Subkategori tidak dapat dijadikan Kategori Induk. Hierarki kategori aset maksimal 2 tingkat.'
+            );
+    }
+
+    public function test_kasub_cannot_move_parent_with_children_under_another_category(): void
+    {
+        $user = $this->createUserWithRole('KASUB');
+
+        $otherRoot = KategoriAset::create([
+            'parent_id' => null,
+            'kode' => 'ROOT-LAIN',
+            'nama' => 'Kategori Induk Lain',
+        ]);
+
+        $parentWithChild = KategoriAset::create([
+            'parent_id' => null,
+            'kode' => 'ROOT-PUNYA-ANAK',
+            'nama' => 'Kategori Punya Anak',
+        ]);
+
+        KategoriAset::create([
+            'parent_id' => $parentWithChild->id,
+            'kode' => 'ANAK-01',
+            'nama' => 'Subkategori Anak',
+        ]);
+
+        Sanctum::actingAs($user);
+
+        $this->putJson("/api/v1/kategori-aset/{$parentWithChild->id}", [
+            'parent_id' => $otherRoot->id,
+            'kode' => 'ROOT-PUNYA-ANAK',
+            'nama' => 'Kategori Punya Anak',
+        ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('parent_id')
+            ->assertJsonPath(
+                'errors.parent_id.0',
+                'Kategori yang sudah memiliki subkategori tidak dapat dipindahkan menjadi subkategori.'
+            );
     }
 
     public function test_kasub_can_create_klasifikasi_informasi(): void
