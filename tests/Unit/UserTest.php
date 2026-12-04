@@ -25,6 +25,7 @@ class UserTest extends TestCase
             'username',
             'email',
             'firebase_uid',
+            'foto_profil',
             'aktif',
         ], $user->getFillable());
     }

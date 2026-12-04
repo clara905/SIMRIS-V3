@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Models\UnitOrganisasi;
 use App\Services\RoleScopeService;
 use App\Services\UnitAccessService;
 use Illuminate\Http\Request;
@@ -46,19 +47,25 @@ class PengajuanAkunResource extends JsonResource
             ? $activePlacements->first()
             : null;
 
+        $userPayload = [
+            'id' => $user?->id,
+            'username' => $user?->username,
+            'email' => $user?->email,
+            'aktif' => $user?->aktif,
+        ];
+
+        $unitPenempatanPayload = $this->formatUnit($activePlacement?->unit);
+
         return [
             'id' => $this->id,
             'status' => $this->status,
             'catatan' => $this->catatan,
             'diajukan_pada' => $this->diajukan_pada,
+            'tanggal_pengajuan' => $this->dibuat_pada ?? $this->created_at ?? $this->diajukan_pada,
             'ditinjau_pada' => $this->ditinjau_pada,
 
-            'akun' => [
-                'id' => $user?->id,
-                'username' => $user?->username,
-                'email' => $user?->email,
-                'aktif' => $user?->aktif,
-            ],
+            'akun' => $userPayload,
+            'user' => $userPayload,
 
             'pegawai' => $pegawai ? [
                 'id' => $pegawai->id,
@@ -69,16 +76,13 @@ class PengajuanAkunResource extends JsonResource
                 'aktif' => $pegawai->aktif,
             ] : null,
 
+            'unit_penempatan' => $unitPenempatanPayload,
+
             'penempatan_aktif' => $activePlacement ? [
                 'id' => $activePlacement->id,
                 'mulai' => $activePlacement->mulai,
                 'selesai' => $activePlacement->selesai,
-                'unit' => [
-                    'id' => $activePlacement->unit->id,
-                    'kode' => $activePlacement->unit->kode,
-                    'nama' => $activePlacement->unit->nama,
-                    'jenis' => $activePlacement->unit->jenis,
-                ],
+                'unit' => $unitPenempatanPayload,
             ] : null,
 
             'jumlah_penempatan_aktif' => $activePlacements->count(),
@@ -90,12 +94,7 @@ class PengajuanAkunResource extends JsonResource
                     'id' => $placement->id,
                     'mulai' => $placement->mulai,
                     'selesai' => $placement->selesai,
-                    'unit' => $placement->unit ? [
-                        'id' => $placement->unit->id,
-                        'kode' => $placement->unit->kode,
-                        'nama' => $placement->unit->nama,
-                        'jenis' => $placement->unit->jenis,
-                    ] : null,
+                    'unit' => $this->formatUnit($placement->unit),
                 ]),
 
             'peninjau' => $this->peninjau ? [
@@ -103,6 +102,23 @@ class PengajuanAkunResource extends JsonResource
                 'username' => $this->peninjau->username,
                 'nama' => $this->peninjau->pegawai?->nama,
             ] : null,
+        ];
+    }
+
+    /**
+     * @return array{id: int, kode: string, nama: string, jenis: string}|null
+     */
+    private function formatUnit(?UnitOrganisasi $unit): ?array
+    {
+        if (! $unit) {
+            return null;
+        }
+
+        return [
+            'id' => $unit->id,
+            'kode' => $unit->kode,
+            'nama' => $unit->nama,
+            'jenis' => $unit->jenis,
         ];
     }
 }

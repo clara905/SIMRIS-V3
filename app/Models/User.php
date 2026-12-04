@@ -15,6 +15,7 @@ use Laravel\Sanctum\HasApiTokens;
     'username',
     'email',
     'firebase_uid',
+    'foto_profil',
     'aktif',
 ])]
 #[Hidden(['firebase_uid'])]
@@ -77,5 +78,14 @@ class User extends Authenticatable
     public function asesmenRisikoDibuat(): HasMany
     {
         return $this->hasMany(AsesmenRisiko::class, 'dibuat_oleh');
+    }
+
+    public function getFotoProfilUrlAttribute(): ?string
+    {
+        if (! $this->foto_profil) {
+            return null;
+        }
+
+        return asset('storage/' . ltrim($this->foto_profil, '/'));
     }
 }

@@ -64,10 +64,21 @@ class PengajuanAkunApiTest extends TestCase
             "/api/v1/administrasi/pengajuan-akun/{$submission->id}"
         )
             ->assertOk()
+            ->assertJsonPath('data.tanggal_pengajuan', $submission->diajukan_pada?->toJSON())
+            ->assertJsonPath('data.user.id', $submission->user->id)
+            ->assertJsonPath('data.user.username', $submission->user->username)
+            ->assertJsonPath('data.user.email', $submission->user->email)
+            ->assertJsonPath('data.user.aktif', false)
             ->assertJsonPath('data.pegawai.id', $pegawai->id)
             ->assertJsonPath('data.pegawai.nip', $pegawai->nip)
             ->assertJsonPath('data.pegawai.nama', $pegawai->nama)
+            ->assertJsonPath('data.pegawai.email_kontak', $pegawai->email_kontak)
             ->assertJsonPath('data.pegawai.jenis_kepegawaian', 'PNS')
+            ->assertJsonPath('data.pegawai.aktif', true)
+            ->assertJsonPath('data.unit_penempatan.id', $satker->id)
+            ->assertJsonPath('data.unit_penempatan.kode', $satker->kode)
+            ->assertJsonPath('data.unit_penempatan.nama', $satker->nama)
+            ->assertJsonPath('data.unit_penempatan.jenis', $satker->jenis)
             ->assertJsonPath('data.penempatan_aktif.unit.id', $satker->id)
             ->assertJsonPath('data.penempatan_aktif.unit.kode', $satker->kode)
             ->assertJsonPath('data.penempatan_aktif.unit.nama', $satker->nama)
@@ -83,7 +94,8 @@ class PengajuanAkunApiTest extends TestCase
                 'data.riwayat_penempatan.1.id',
                 $historicalPlacement->id
             )
-            ->assertJsonMissingPath('data.akun.firebase_uid');
+            ->assertJsonMissingPath('data.akun.firebase_uid')
+            ->assertJsonMissingPath('data.user.firebase_uid');
     }
 
     public function test_submission_list_includes_employee_and_active_placement(): void
@@ -100,13 +112,26 @@ class PengajuanAkunApiTest extends TestCase
         $this->getJson('/api/v1/administrasi/pengajuan-akun')
             ->assertOk()
             ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.tanggal_pengajuan', $submission->diajukan_pada?->toJSON())
+            ->assertJsonPath('data.0.user.id', $submission->user->id)
+            ->assertJsonPath('data.0.user.username', $submission->user->username)
+            ->assertJsonPath('data.0.user.email', $submission->user->email)
+            ->assertJsonPath('data.0.user.aktif', false)
             ->assertJsonPath('data.0.pegawai.id', $pegawai->id)
             ->assertJsonPath('data.0.pegawai.nip', $pegawai->nip)
             ->assertJsonPath('data.0.pegawai.nama', $pegawai->nama)
+            ->assertJsonPath('data.0.pegawai.email_kontak', $pegawai->email_kontak)
+            ->assertJsonPath('data.0.pegawai.jenis_kepegawaian', 'PNS')
+            ->assertJsonPath('data.0.pegawai.aktif', true)
+            ->assertJsonPath('data.0.unit_penempatan.id', $satker->id)
+            ->assertJsonPath('data.0.unit_penempatan.kode', $satker->kode)
+            ->assertJsonPath('data.0.unit_penempatan.nama', $satker->nama)
+            ->assertJsonPath('data.0.unit_penempatan.jenis', $satker->jenis)
             ->assertJsonPath('data.0.penempatan_aktif.unit.id', $satker->id)
             ->assertJsonPath('data.0.jumlah_penempatan_aktif', 1)
             ->assertJsonCount(1, 'data.0.riwayat_penempatan')
-            ->assertJsonMissingPath('data.0.akun.firebase_uid');
+            ->assertJsonMissingPath('data.0.akun.firebase_uid')
+            ->assertJsonMissingPath('data.0.user.firebase_uid');
     }
 
     public function test_unauthenticated_user_cannot_access_submissions(): void
@@ -582,6 +607,98 @@ class PengajuanAkunApiTest extends TestCase
         $this->assertDatabaseMissing('log_audit', [
             'aksi' => 'TOLAK_PENGAJUAN_AKUN',
             'entitas_id' => $submission->id,
+        ]);
+    }
+
+    public function test_approval_sends_firebase_password_reset_link_to_user_email(): void
+    {
+        $satker = $this->createUnit('SATKER');
+        $actor = $this->createUser();
+        $this->createScope($actor, 'ADMIN_SATKER', $satker->id);
+
+        $submission = $this->createPendingSubmission($satker);
+        $targetEmail = $submission->user->email;
+
+        $mockAuth = Mockery::mock(\Kreait\Firebase\Contract\Auth::class);
+        $mockAuth->shouldReceive('sendPasswordResetLink')
+            ->once()
+            ->with($targetEmail);
+        $this->app->instance(\Kreait\Firebase\Contract\Auth::class, $mockAuth);
+
+        Sanctum::actingAs($actor);
+
+        $this->postJson(
+            "/api/v1/administrasi/pengajuan-akun/{$submission->id}/setujui",
+            [
+                'role_code' => 'STAFF',
+                'unit_id' => $satker->id,
+                'catatan' => 'Disetujui dan kirim link kata sandi.',
+            ]
+        )->assertOk();
+
+        $this->assertDatabaseHas('users', [
+            'id' => $submission->user_id,
+            'aktif' => true,
+        ]);
+    }
+
+    public function test_admin_satker_can_approve_satker_employee_as_kabid_on_descendant_bidang(): void
+    {
+        $satker = $this->createUnit('SATKER');
+        $bidang = $this->createUnit('BIDANG', $satker->id);
+
+        $actor = $this->createUser();
+        $this->createScope($actor, 'ADMIN_SATKER', $satker->id);
+
+        // Pegawai awalnya ditempatkan di induk SATKER, lalu ditunjuk sebagai KABID di BIDANG turunan.
+        $submission = $this->createPendingSubmission($satker);
+
+        Sanctum::actingAs($actor);
+
+        $this->postJson(
+            "/api/v1/administrasi/pengajuan-akun/{$submission->id}/setujui",
+            [
+                'role_code' => 'KABID',
+                'unit_id' => $bidang->id,
+                'catatan' => 'Promosi sebagai Kepala Bidang.',
+            ]
+        )->assertOk();
+
+        $this->assertDatabaseHas('user_role_scope', [
+            'user_id' => $submission->user_id,
+            'role_id' => Role::where('kode', 'KABID')->value('id'),
+            'unit_id' => $bidang->id,
+            'selesai' => null,
+        ]);
+    }
+
+    public function test_admin_satker_receives_422_with_specific_message_when_unit_type_mismatches_role(): void
+    {
+        $satker = $this->createUnit('SATKER');
+
+        $actor = $this->createUser();
+        $this->createScope($actor, 'ADMIN_SATKER', $satker->id);
+
+        $submission = $this->createPendingSubmission($satker);
+
+        Sanctum::actingAs($actor);
+
+        $this->postJson(
+            "/api/v1/administrasi/pengajuan-akun/{$submission->id}/setujui",
+            [
+                'role_code' => 'KABID',
+                'unit_id' => $satker->id,
+            ]
+        )
+            ->assertUnprocessable()
+            ->assertJsonPath(
+                'message',
+                'Peran Kepala Bidang harus ditempatkan pada unit bertipe BIDANG.'
+            );
+
+        $this->assertDatabaseHas('users', [
+            'id' => $submission->user_id,
+            'aktif' => false,
         ]);
     }
 

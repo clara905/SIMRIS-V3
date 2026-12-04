@@ -4,7 +4,6 @@ namespace App\Policies;
 
 use App\Models\PenempatanPegawai;
 use App\Models\PengajuanAkun;
-use App\Models\UnitOrganisasi;
 use App\Models\User;
 use App\Services\RoleScopeService;
 use App\Services\UnitAccessService;
@@ -56,12 +55,23 @@ class PengajuanAkunPolicy
                 && $isSuperAdmin
             ) {
                 // SUPER_ADMIN HANYA boleh menyetujui pengajuan akun ADMIN_SATKER
-                return $roleCode === 'ADMIN_SATKER'
-                    && $this->validRoleUnit(
-                        $pengajuan,
-                        $roleCode,
-                        $unitId
-                    );
+                if ($roleCode !== 'ADMIN_SATKER') {
+                    return false;
+                }
+
+                $placement = $this->activePlacement($pengajuan);
+                if (! $placement) {
+                    return false;
+                }
+
+                if ($unitId === null) {
+                    return true;
+                }
+
+                return $this->unitAccessService->isInSameSatkerHierarchy(
+                    (int) $placement->unit_id,
+                    $unitId
+                );
             }
 
             if ($actorRole !== 'ADMIN_SATKER' || $isSuperAdmin) {
@@ -89,20 +99,14 @@ class PengajuanAkunPolicy
                 return false;
             }
 
-            if ($roleCode === 'STAFF') {
-                return $unitId !== null
-                    && $this->validRoleUnit(
-                        $pengajuan,
-                        $roleCode,
-                        $unitId
-                    );
+            if ($unitId === null) {
+                return true;
             }
 
-            return $unitId !== null
-                && in_array($unitId, $accessibleIds ?? [], true)
-                && $this->validRoleUnit(
-                    $pengajuan,
-                    $roleCode,
+            // Unit penugasan harus berada dalam cakupan Satker ADMIN_SATKER dan satu hierarki Satker dengan pegawai.
+            return in_array($unitId, $accessibleIds ?? [], true)
+                && $this->unitAccessService->isInSameSatkerHierarchy(
+                    (int) $placement->unit_id,
                     $unitId
                 );
         } catch (LogicException) {
@@ -238,77 +242,5 @@ class PengajuanAkunPolicy
         return $placements->count() === 1
             ? $placements->first()
             : null;
-    }
-
-    private function validRoleUnit(
-        PengajuanAkun $pengajuan,
-        string $roleCode,
-        ?int $unitId
-    ): bool {
-        $allowedTypes = [
-            'ADMIN_SATKER' => 'SATKER',
-            'KASATKER' => 'SATKER',
-            'KABID' => 'BIDANG',
-            'KASUB' => 'SUBBIDANG',
-        ];
-
-        if ($roleCode === 'SUPER_ADMIN') {
-            return $unitId === null;
-        }
-
-        if ($roleCode === 'STAFF') {
-            if ($unitId === null) {
-                return false;
-            }
-
-            $placement = $this->activePlacement($pengajuan);
-
-            return $placement !== null
-                && (int) $placement->unit_id === $unitId;
-        }
-
-        if (! isset($allowedTypes[$roleCode]) || $unitId === null) {
-            return false;
-        }
-
-        $unit = UnitOrganisasi::query()
-            ->whereKey($unitId)
-            ->where('aktif', true)
-            ->first();
-
-        if (! $unit || $unit->jenis !== $allowedTypes[$roleCode]) {
-            return false;
-        }
-
-        $placement = $this->activePlacement($pengajuan);
-
-        if (! $placement) {
-            return false;
-        }
-
-        // Unit penugasan harus merupakan unit penempatan
-        // atau salah satu induknya.
-        $currentUnitId = (int) $placement->unit_id;
-        $visited = [];
-
-        while ($currentUnitId !== 0) {
-            if (isset($visited[$currentUnitId])) {
-                return false;
-            }
-
-            $visited[$currentUnitId] = true;
-
-            if ($currentUnitId === $unitId) {
-                return true;
-            }
-
-            $currentUnitId = (int) (
-                UnitOrganisasi::query()
-                    ->whereKey($currentUnitId)
-                    ->value('parent_id') ?? 0
-            );
-        }
-
-        return false;
     }
 }

@@ -7,13 +7,16 @@ use App\Models\PengajuanAkun;
 use App\Models\User;
 use App\Models\UserRoleScope;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use LogicException;
+use Throwable;
 
 class PengajuanAkunService
 {
     public function __construct(
         private readonly RoleScopeAssignmentService $roleAssignmentService,
-        private readonly AuditService $auditService
+        private readonly AuditService $auditService,
+        private readonly ?FirebaseAuthFactory $firebaseAuthFactory = null
     ) {}
 
     public function approve(
@@ -22,7 +25,7 @@ class PengajuanAkunService
         ?int $unitId,
         ?string $catatan = null
     ): PengajuanAkun {
-        return DB::transaction(function () use (
+        $approvedSubmission = DB::transaction(function () use (
             $pengajuan,
             $roleCode,
             $unitId,
@@ -94,7 +97,7 @@ class PengajuanAkunService
             // Perubahan ini masih berada dalam transaksi yang sama.
             $user->update(['aktif' => true]);
 
-            $this->roleAssignmentService->assignRole(
+            $assignedScope = $this->roleAssignmentService->assignRole(
                 $user,
                 $roleCode,
                 $unitId
@@ -119,7 +122,7 @@ class PengajuanAkunService
                     'status' => PengajuanAkun::STATUS_DISETUJUI,
                     'user_aktif' => true,
                     'role_code' => $roleCode,
-                    'unit_id' => $unitId,
+                    'unit_id' => $assignedScope->unit_id,
                 ],
                 catatan: $catatan
             );
@@ -129,6 +132,24 @@ class PengajuanAkunService
                 'peninjau.pegawai',
             ]);
         });
+
+        $email = $approvedSubmission->user?->email;
+        if (is_string($email) && trim($email) !== '') {
+            try {
+                ($this->firebaseAuthFactory ?? new FirebaseAuthFactory())
+                    ->makeAuth()
+                    ->sendPasswordResetLink(trim($email));
+            } catch (Throwable $e) {
+                Log::warning('Gagal mengirim tautan atur kata sandi Firebase setelah persetujuan akun.', [
+                    'pengajuan_id' => $approvedSubmission->id,
+                    'user_id' => $approvedSubmission->user_id,
+                    'email' => $email,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
+
+        return $approvedSubmission;
     }
 
     public function reject(

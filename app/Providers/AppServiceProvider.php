@@ -24,6 +24,8 @@ use App\Policies\PenugasanAsetPolicy;
 use App\Policies\PeriodePenilaianPolicy;
 use App\Policies\RisikoPolicy;
 use App\Policies\SumberAsetPolicy;
+use App\Services\Contracts\FirebaseTokenVerifier;
+use App\Services\DefaultFirebaseTokenVerifier;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
 
@@ -31,9 +33,10 @@ class AppServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
+        // Binding bersifat lazy: DefaultFirebaseTokenVerifier tidak membawa dependensi Kreait pada constructor.
         $this->app->bind(
-            \App\Services\Contracts\FirebaseTokenVerifier::class,
-            \App\Services\DefaultFirebaseTokenVerifier::class
+            FirebaseTokenVerifier::class,
+            static fn (): FirebaseTokenVerifier => new DefaultFirebaseTokenVerifier()
         );
     }
 
