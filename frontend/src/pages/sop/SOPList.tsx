@@ -117,14 +117,16 @@ export function SOPList() {
           title="Standard Operating Procedure (SOP)"
           description="Kelola SOP keamanan informasi dan kontrol terkait"
         />
-        <Button
-          onClick={handleCreateSOP}
-          variant="primary"
-          size="sm"
-          icon={Plus}
-        >
-          Tambah SOP
-        </Button>
+        {user?.role?.kode === 'KABID' && (
+          <Button
+            onClick={handleCreateSOP}
+            variant="primary"
+            size="sm"
+            icon={Plus}
+          >
+            Tambah SOP
+          </Button>
+        )}
       </div>
 
       {/* Filters */}

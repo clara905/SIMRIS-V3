@@ -47,6 +47,9 @@ export function SOPModal({ open, onClose, initialData, onSaved }: SOPModalProps)
   const userUnitId = user?.unitId;
   const isEdit = initialData !== null;
 
+  // STAFF users cannot create or edit SOPs (only KABID can)
+  const canCreateOrEdit = user?.role?.kode === 'KABID';
+
   const { register, handleSubmit, reset, setError, formState: { errors, isSubmitting } } = useForm<FormValues>({
     resolver: zodResolver(schema),
     defaultValues: {
@@ -55,6 +58,11 @@ export function SOPModal({ open, onClose, initialData, onSaved }: SOPModalProps)
   });
 
   useEffect(() => {
+    if (!canCreateOrEdit && open) {
+      setError('kode', { message: 'Hanya role KABID yang dapat membuat atau mengubah SOP.' });
+      return;
+    }
+
     if (open && initialData) {
       reset({
         kode: initialData.kode,
@@ -69,9 +77,15 @@ export function SOPModal({ open, onClose, initialData, onSaved }: SOPModalProps)
         status: 'draft',
       });
     }
-  }, [open, initialData, reset]);
+  }, [open, initialData, reset, canCreateOrEdit, setError]);
 
   const onSubmit = async (data: FormValues) => {
+    // Authorization check: only KABID can create/edit SOPs
+    if (user?.role?.kode !== 'KABID') {
+      setError('kode', { message: 'Anda tidak memiliki izin untuk membuat atau mengubah SOP. Hanya role KABID yang diizinkan.' });
+      return;
+    }
+
     if (!userUnitId) {
       setError('kode', { message: 'Identitas unit tidak ditemukan - silakan login kembali' });
       return;

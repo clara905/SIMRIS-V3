@@ -51,14 +51,35 @@ import { MOCK_KONTROL_KEAMANAN, MOCK_SOP } from '@/services/penanganan.service';
 const schema = z.object({
   id_risiko: z.string().min(1, 'Risiko harus dipilih'),
   strategi: z.string().min(1, 'Strategi harus dipilih'),
-  deskripsi: z.string().min(1, 'Deskripsi tidak boleh kosong'),
-  tgl_mulai: z.string().min(1, 'Tanggal mulai harus diisi'),
-  tgl_target: z.string().min(1, 'Tanggal target harus diisi'),
-  pic: z.string().min(1, 'PIC harus diisi'),
-  anggaran: z.coerce.number().min(0, 'Anggaran tidak boleh negatif'),
+  deskripsi: z.string()
+    .min(1, 'Deskripsi tidak boleh kosong')
+    .min(5, 'Deskripsi minimal 5 karakter')
+    .refine(val => val.trim().length > 0, 'Deskripsi tidak boleh hanya berisi spasi'),
+  tgl_mulai: z.string()
+    .min(1, 'Tanggal mulai harus diisi')
+    .refine(val => /^\d{4}-\d{2}-\d{2}$/.test(val), 'Format tanggal tidak valid (YYYY-MM-DD)'),
+  tgl_target: z.string()
+    .min(1, 'Tanggal target harus diisi')
+    .refine(val => /^\d{4}-\d{2}-\d{2}$/.test(val), 'Format tanggal tidak valid (YYYY-MM-DD)'),
+  pic: z.string()
+    .min(1, 'PIC harus diisi')
+    .min(3, 'Nama PIC minimal 3 karakter')
+    .refine(val => val.trim().length > 0, 'PIC tidak boleh hanya berisi spasi'),
+  anggaran: z.coerce.number()
+    .min(0, 'Anggaran tidak boleh negatif')
+    .finite('Anggaran harus berupa angka valid'),
   status: z.string().min(1, 'Status harus dipilih'),
   catatan: z.string().optional(),
-});
+})
+  .refine(data => {
+    const mulai = new Date(data.tgl_mulai);
+    const target = new Date(data.tgl_target);
+    return mulai < target;
+  }, {
+    message: 'Tanggal mulai harus sebelum tanggal target',
+    path: ['tgl_target']
+  });
+
 type FormValues = z.infer<typeof schema>;
 
 interface TreatmentWithRelations extends RencanaPenanganan {
@@ -531,10 +552,10 @@ export function RiskTreatmentPage() {
         plansData.map(async (plan) => {
           // Risiko ID is number type now
           const [risiko, progressItems, controls, sops] = await Promise.all([
-            risikoService.getById(plan.risiko_id),
+            risikoService.get(plan.risiko_id),
             progresService.getByRencana(plan.id, user.id, user.unit?.id),
-            kontrolService.getByRisiko(plan.risiko_id.toString()),
-            sopService.getByRencana(plan.id.toString())
+            kontrolService.getByRisiko(plan.risiko_id, user.unit?.id),
+            sopService.getByRencana(plan.id, user.unit?.id)
           ]);
 
           return {
@@ -1038,11 +1059,17 @@ export function RiskTreatmentPage() {
       {/* Add/Edit Modal */}
       <Modal 
         open={modalOpen} 
-        onClose={() => setModalOpen(false)} 
+        onClose={() => !isSubmitting && setModalOpen(false)} 
         title={editTarget ? 'Edit Rencana Penanganan' : 'Rencana Penanganan Baru'} 
         size="lg"
+        persistent={isSubmitting}
         footer={
           <>
+            {authError && (
+              <div className="mr-auto text-xs text-status-error">
+                {authError}
+              </div>
+            )}
             <Button variant="secondary" onClick={() => setModalOpen(false)} disabled={isSubmitting}>
               Batal
             </Button>
@@ -1062,6 +1089,7 @@ export function RiskTreatmentPage() {
                 label: `${r.kode} - ${r.skenario?.substring(0, 50)}...` 
               }))}
               error={errors.id_risiko?.message} 
+              disabled={isSubmitting}
               {...register('id_risiko')} 
             />
           </div>
@@ -1071,6 +1099,7 @@ export function RiskTreatmentPage() {
               label="Deskripsi Rencana Penanganan" 
               required 
               error={errors.deskripsi?.message} 
+              disabled={isSubmitting}
               {...register('deskripsi')} 
               placeholder="Jelaskan rencana penanganan yang akan dilakukan"
             />
@@ -1086,6 +1115,7 @@ export function RiskTreatmentPage() {
               { value: 'terima', label: 'Terima - Menerima risiko tanpa tindakan' }
             ]} 
             error={errors.strategi?.message} 
+            disabled={isSubmitting}
             {...register('strategi')} 
           />
 
@@ -1093,6 +1123,7 @@ export function RiskTreatmentPage() {
             label="PIC (Penanggung Jawab)" 
             required 
             error={errors.pic?.message} 
+            disabled={isSubmitting}
             {...register('pic')} 
             placeholder="Nama/ID PIC"
           />
@@ -1102,6 +1133,7 @@ export function RiskTreatmentPage() {
             type="date" 
             required 
             error={errors.tgl_mulai?.message} 
+            disabled={isSubmitting}
             {...register('tgl_mulai')} 
           />
 
@@ -1110,6 +1142,7 @@ export function RiskTreatmentPage() {
             type="date" 
             required 
             error={errors.tgl_target?.message} 
+            disabled={isSubmitting}
             {...register('tgl_target')} 
           />
 
@@ -1118,6 +1151,7 @@ export function RiskTreatmentPage() {
             type="number" 
             required 
             error={errors.anggaran?.message} 
+            disabled={isSubmitting}
             {...register('anggaran')} 
             placeholder="0"
           />
@@ -1132,6 +1166,7 @@ export function RiskTreatmentPage() {
               { value: 'tertunda', label: 'Tertunda' }
             ]} 
             error={errors.status?.message} 
+            disabled={isSubmitting}
             {...register('status')} 
           />
 
@@ -1139,6 +1174,7 @@ export function RiskTreatmentPage() {
             <Input 
               label="Catatan (Opsional)" 
               error={errors.catatan?.message} 
+              disabled={isSubmitting}
               {...register('catatan')} 
               placeholder="Catatan tambahan tentang rencana ini"
             />

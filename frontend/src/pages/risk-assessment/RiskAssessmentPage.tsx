@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { Plus, Eye, Pencil, Trash2, FileText, AlertCircle, CheckCircle2, Clock } from 'lucide-react';
-import { asesmenService, type AsesmenSummary } from '@/services/asesmen.service';
-import type { AsesmenRisiko } from '@/types/risk.types';
+import { asesmenService, type AsesmenSummary, penilaianService, risikoService } from '@/services/asesmen.service';
+import type { AsesmenRisiko, PenilaianRisiko } from '@/types/risk.types';
 import type { PaginatedResponse } from '@/types/common.types';
 import { PageHeader } from '@/components/common/PageHeader';
 import { SearchInput } from '@/components/common/SearchInput';
@@ -14,6 +14,7 @@ import { PageLoader } from '@/components/ui/LoadingSpinner';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Select } from '@/components/ui/Select';
+import { RiskMatrix } from '@/components/risk/RiskMatrix';
 import { AssesmenModal } from './AssesmenModal';
 
 
@@ -48,6 +49,7 @@ export function RiskAssessmentPage() {
   const [deleting, setDeleting] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<AsesmenRisiko | null>(null);
+  const [assessments, setAssessments] = useState<PenilaianRisiko[]>([]);
 
   const fetchData = useCallback(() => {
     setLoading(true);
@@ -58,10 +60,15 @@ export function RiskAssessmentPage() {
         status: status || undefined,
         page,
       }),
+      penilaianService.list(), // Fetch all assessments for risk matrix
     ])
-      .then(([summaryData, assesmenData]) => {
+      .then(([summaryData, assesmenData, penilaianData]) => {
         setSummary(summaryData);
         setResult(assesmenData);
+        setAssessments(penilaianData);
+      })
+      .catch(err => {
+        console.error('Error fetching assessment data:', err);
       })
       .finally(() => setLoading(false));
   }, [search, status, page]);
@@ -187,6 +194,19 @@ export function RiskAssessmentPage() {
             )}
           </div>
         </div>
+
+        {/* Risk Matrix */}
+        {assessments.length > 0 && (
+          <div className="border-b border-border px-5 py-6">
+            <h3 className="mb-4 text-sm font-semibold text-text-primary">Matriks Risiko 5×5</h3>
+            <p className="mb-4 text-xs text-text-secondary">
+              Distribusi risiko berdasarkan Likelihood (kemungkinan) dan Impact (dampak) dari semua asesmen
+            </p>
+            <div className="overflow-x-auto">
+              <RiskMatrix assessments={assessments} compact={false} />
+            </div>
+          </div>
+        )}
 
         {/* Table */}
         {loading ? (

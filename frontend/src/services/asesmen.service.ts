@@ -558,6 +558,14 @@ export const penilaianService = {
     await delay(400);
     MOCK_PENILAIAN = MOCK_PENILAIAN.filter(p => p.id !== id);
   },
+
+  /**
+   * List all assessments
+   */
+  async list(): Promise<PenilaianRisiko[]> {
+    await delay(300);
+    return MOCK_PENILAIAN;
+  },
 };
 
 export const sumberAncamanService = {

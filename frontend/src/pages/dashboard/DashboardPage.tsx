@@ -10,16 +10,19 @@ import {
   ArrowRight,
 } from 'lucide-react';
 import { dashboardService } from '@/services/dashboard.service';
+import { penilaianService } from '@/services/asesmen.service';
 import type {
   StaffDashboardStats,
   StaffTask,
   StaffRecentActivity,
 } from '@/services/dashboard.service';
+import type { PenilaianRisiko } from '@/types/risk.types';
 import { StatCard } from '@/components/ui/StatCard';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { PageLoader } from '@/components/ui/LoadingSpinner';
+import { RiskMatrix } from '@/components/risk/RiskMatrix';
 import { useAuth } from '@/contexts/AuthContext';
 import type { BadgeVariant } from '@/types/badge.types';
 
@@ -36,6 +39,7 @@ export function DashboardPage() {
   const [stats, setStats] = useState<StaffDashboardStats | null>(null);
   const [tasks, setTasks] = useState<StaffTask[]>([]);
   const [activities, setActivities] = useState<StaffRecentActivity[]>([]);
+  const [assessments, setAssessments] = useState<PenilaianRisiko[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -45,12 +49,17 @@ export function DashboardPage() {
       dashboardService.getStaffStats(),
       dashboardService.getStaffTasks(),
       dashboardService.getStaffActivities(),
+      penilaianService.list(), // Fetch all assessments for risk matrix
     ])
-      .then(([s, t, a]) => {
+      .then(([s, t, a, p]) => {
         if (!active) return;
         setStats(s);
         setTasks(t);
         setActivities(a);
+        setAssessments(p);
+      })
+      .catch(err => {
+        console.error('Error fetching dashboard data:', err);
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -174,6 +183,20 @@ export function DashboardPage() {
           </Card>
         </div>
       </div>
+
+      {/* Risk Matrix */}
+      {assessments.length > 0 && (
+        <Card padding="md">
+          <CardHeader
+            title="Matriks Risiko 5×5"
+            description="Distribusi risiko berdasarkan Likelihood dan Impact"
+            className="mb-4"
+          />
+          <div className="overflow-x-auto">
+            <RiskMatrix assessments={assessments} compact={true} />
+          </div>
+        </Card>
+      )}
 
       {/* Recent Activity */}
       <Card padding="none">

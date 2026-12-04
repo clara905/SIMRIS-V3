@@ -16,13 +16,19 @@ import type { ProgresPenanganan, RencanaPenanganan } from '@/types/risk.types';
 
 // Validation schema for progress
 const progressSchema = z.object({
-  tanggal_progres: z.string().min(1, 'Tanggal progres harus diisi'),
+  tanggal_progres: z.string()
+    .min(1, 'Tanggal progres harus diisi')
+    .refine(val => /^\d{4}-\d{2}-\d{2}$/.test(val), 'Format tanggal tidak valid (YYYY-MM-DD)')
+    .refine(val => new Date(val) <= new Date(), 'Tanggal progres tidak boleh di masa depan'),
   deskripsi_progres: z.string()
     .min(10, 'Deskripsi minimal 10 karakter')
-    .max(500, 'Deskripsi maksimal 500 karakter'),
+    .max(500, 'Deskripsi maksimal 500 karakter')
+    .refine(val => val.trim().length >= 10, 'Deskripsi tidak boleh hanya berisi spasi'),
   progres_persen: z.coerce.number()
     .min(0, 'Progres minimal 0%')
     .max(100, 'Progres maksimal 100%')
+    .finite('Progres harus berupa angka valid')
+    .int('Progres harus berupa angka bulat')
 });
 
 type ProgressFormValues = z.infer<typeof progressSchema>;
@@ -157,9 +163,9 @@ export function ProgressModal({
             <textarea
               {...register('deskripsi_progres')}
               disabled={isLoading}
+              className="mt-1 w-full rounded-md border border-border bg-white p-2 text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand disabled:cursor-not-allowed disabled:bg-surface-muted disabled:opacity-60"
               rows={4}
-              placeholder="Jelaskan perkembangan penanganan..."
-              className="mt-1 w-full rounded border border-border bg-surface px-3 py-2 text-sm text-text-primary placeholder-text-muted focus:border-accent-primary focus:outline-none disabled:opacity-50"
+              placeholder="Jelaskan progres penanganan risiko ini"
             />
             {errors.deskripsi_progres && (
               <p className="mt-1 text-xs text-status-critical">
@@ -168,10 +174,9 @@ export function ProgressModal({
             )}
           </div>
 
-          {/* Actions */}
-          <div className="flex gap-3 pt-4">
+          {/* Buttons */}
+          <div className="flex justify-end gap-2 pt-4 border-t border-border">
             <Button
-              type="button"
               variant="secondary"
               onClick={onClose}
               disabled={isLoading}
@@ -180,10 +185,10 @@ export function ProgressModal({
             </Button>
             <Button
               type="submit"
-              variant="primary"
+              loading={isLoading}
               disabled={isLoading}
             >
-              {isLoading ? 'Menyimpan...' : editingProgress ? 'Perbarui' : 'Tambah'}
+              {editingProgress ? 'Simpan Perubahan' : 'Tambah Progres'}
             </Button>
           </div>
         </form>
