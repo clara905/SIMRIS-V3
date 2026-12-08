@@ -39,8 +39,17 @@ class RencanaPenangananService
                 throw new LogicException('User tidak berwenang membuat rencana untuk asesmen ini.');
             }
 
-            if (! in_array($lockedAssessment->status, ['DRAFT', 'DIKEMBALIKAN'], true)) {
-                throw new LogicException('Rencana hanya dapat dibuat pada asesmen DRAFT atau DIKEMBALIKAN.');
+            $hasMitigasiUsulan = $lockedAssessment->risiko()
+                ->whereHas('usulanKeputusan', function ($q): void {
+                    $q->where('keputusan', 'MODIFIKASI')
+                        ->orWhere('kembalikan_ke_staff', true);
+                })
+                ->exists();
+
+            $isReturnedAfterReview = $lockedAssessment->status === 'DIKEMBALIKAN' && $lockedAssessment->review()->exists();
+
+            if (! $isReturnedAfterReview && ! ($lockedAssessment->status === 'DIKEMBALIKAN') && ! $hasMitigasiUsulan) {
+                throw new LogicException('Rencana penanganan hanya dapat dibuat setelah asesmen direview oleh Kasub dan memerlukan mitigasi.');
             }
 
             $pic = Pegawai::query()->lockForUpdate()->findOrFail((int) $data['pic_id']);

@@ -118,11 +118,16 @@ class DecisionWorkflowService
             $tindakLanjutValue = isset($data['tindak_lanjut']) ? trim((string) $data['tindak_lanjut']) : null;
             $isKasatkerAcceptReject = in_array($keputusanValue, ['ACCEPT', 'REJECT'], true);
 
-            if (! $isKasatkerAcceptReject) {
-                $this->evaluate($locked);
-            }
-
             $proposal = (bool) ($data['usulkan'] ?? false);
+
+            if (! $isKasatkerAcceptReject && ! $proposal) {
+                $this->evaluate($locked);
+            } elseif ($proposal) {
+                $hasInheren = $locked->penilaianRisiko()->where('jenis_penilaian', 'INHEREN')->exists();
+                if (! $hasInheren) {
+                    throw new LogicException('Risiko harus memiliki penilaian INHEREN sebelum usulan keputusan diajukan.');
+                }
+            }
 
             if ($proposal && $role !== 'KASUB') {
                 throw new LogicException('Hanya role KASUB yang dapat mengajukan usulan keputusan risiko.');
@@ -195,7 +200,9 @@ class DecisionWorkflowService
                 return $decision;
             }
 
-            $kembalikanKeStaff = (bool) ($data['kembalikan_ke_staff'] ?? false);
+            $hasResidual = $locked->penilaianRisiko()->where('jenis_penilaian', 'RESIDUAL')->exists();
+            $requiresMitigationReturn = in_array($keputusanValue, ['MODIFIKASI', 'TRANSFER', 'HINDARI'], true) && ! $hasResidual;
+            $kembalikanKeStaff = (bool) ($data['kembalikan_ke_staff'] ?? false) || $requiresMitigationReturn;
 
             $proposalRecord = UsulanKeputusan::create([
                 'risiko_id' => $locked->id,
@@ -209,7 +216,7 @@ class DecisionWorkflowService
             if (
                 $kembalikanKeStaff
                 && $locked->asesmen
-                && $locked->asesmen->status === 'DIAJUKAN'
+                && in_array($locked->asesmen->status, ['DRAFT', 'DIAJUKAN', 'DIREVIU'], true)
                 && (int) $locked->asesmen->dibuat_oleh !== (int) $actor->id
             ) {
                 $asesmenLocked = $locked->asesmen;
@@ -217,14 +224,16 @@ class DecisionWorkflowService
                 $asesmenLocked->status = 'DIKEMBALIKAN';
                 $asesmenLocked->save();
 
+                $catatanReview = $alasanValue !== ''
+                    ? "[{$keputusanValue}] {$alasanValue}"
+                    : "[{$keputusanValue}] Dikembalikan ke Staff untuk melengkapi rencana penanganan / mitigasi risiko.";
+
                 ReviewAsesmen::create([
                     'asesmen_id' => $asesmenLocked->id,
                     'reviewer_id' => $actor->id,
                     'tahap' => 'KASUB',
                     'keputusan' => 'DIKEMBALIKAN',
-                    'catatan' => $alasanValue !== ''
-                        ? $alasanValue
-                        : 'Dikembalikan ke Staff untuk melengkapi rencana penanganan / mitigasi risiko.',
+                    'catatan' => $catatanReview,
                     'waktu' => now(),
                 ]);
 

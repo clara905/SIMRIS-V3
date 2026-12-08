@@ -103,6 +103,9 @@ export const ExecutiveLayout: React.FC = () => {
     if (path.startsWith('/dashboard')) {
       return [homeSegment, { label: 'Ringkasan Eksekutif' }]
     }
+    if (path.startsWith('/kasub/pengajuan-risiko')) {
+      return [homeSegment, { label: 'Manajemen Risiko', to: '/kasub/pengajuan-risiko' }, { label: 'Pengajuan Risiko Saya' }]
+    }
     if (path.startsWith('/asesmen/antrean-review')) {
       return [homeSegment, { label: 'Manajemen Risiko', to: '/asesmen' }, { label: 'Antrean Review' }]
     }
@@ -228,6 +231,16 @@ export const ExecutiveLayout: React.FC = () => {
               </>
             )}
           </NavLink>
+          {role === 'KASUB' && (
+            <NavLink to="/kasub/pengajuan-risiko" className={subNavItemClass} title="Pengajuan Risiko Kasubid">
+              {({ isActive }) => (
+                <>
+                  <FileText className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-[#E8C96A]' : 'text-slate-400'}`} />
+                  {!collapsed && <span>Pengajuan Risiko Kasubid</span>}
+                </>
+              )}
+            </NavLink>
+          )}
           <NavLink to="/rencana-penanganan" className={subNavItemClass} title="Rencana Penanganan">
             {({ isActive }) => (
               <>

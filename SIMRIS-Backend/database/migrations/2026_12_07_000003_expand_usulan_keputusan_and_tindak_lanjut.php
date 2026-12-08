@@ -27,6 +27,18 @@ return new class extends Migration
                 ADD CONSTRAINT chk_usulan_keputusan
                 CHECK (keputusan IN ('TERIMA', 'MODIFIKASI', 'TRANSFER', 'HINDARI'))
             ");
+
+            try {
+                DB::statement('ALTER TABLE keputusan_risiko DROP CHECK chk_keputusan_risiko');
+            } catch (\Throwable) {
+                // Ignore if constraint does not exist
+            }
+
+            DB::statement("
+                ALTER TABLE keputusan_risiko
+                ADD CONSTRAINT chk_keputusan_risiko
+                CHECK (keputusan IN ('TERIMA', 'MODIFIKASI', 'TRANSFER', 'HINDARI', 'ACCEPT', 'REJECT'))
+            ");
         }
     }
 
@@ -42,6 +54,18 @@ return new class extends Migration
             DB::statement("
                 ALTER TABLE usulan_keputusan
                 ADD CONSTRAINT chk_usulan_keputusan
+                CHECK (keputusan IN ('TERIMA', 'MODIFIKASI'))
+            ");
+
+            try {
+                DB::statement('ALTER TABLE keputusan_risiko DROP CHECK chk_keputusan_risiko');
+            } catch (\Throwable) {
+                // Ignore if constraint does not exist
+            }
+
+            DB::statement("
+                ALTER TABLE keputusan_risiko
+                ADD CONSTRAINT chk_keputusan_risiko
                 CHECK (keputusan IN ('TERIMA', 'MODIFIKASI'))
             ");
         }

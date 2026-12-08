@@ -80,6 +80,21 @@ class AsesmenReviewQueueService
                                     ->where('r_kabid.tahap', 'KABID')
                                     ->whereColumn('r_kabid.id', '>', 'r_kasub.id');
                             });
+                    })->orWhere(function ($kasubSelf) {
+                        // Pengajuan mandiri KASUB langsung ke KABID tanpa baris ReviewAsesmen palsu
+                        $kasubSelf->whereExists(function ($scope) {
+                            $scope->select('urs.id')
+                                ->from('user_role_scope as urs')
+                                ->join('roles', 'roles.id', '=', 'urs.role_id')
+                                ->whereColumn('urs.user_id', 'asesmen_risiko.dibuat_oleh')
+                                ->where('roles.kode', 'KASUB');
+                        })->whereNotExists(function ($approvedKabid) {
+                            $approvedKabid->select('id')
+                                ->from('review_asesmen as r_kabid')
+                                ->whereColumn('r_kabid.asesmen_id', 'asesmen_risiko.id')
+                                ->where('r_kabid.tahap', 'KABID')
+                                ->where('r_kabid.keputusan', 'DISETUJUI');
+                        });
                     });
                 });
         } elseif ($role === 'KASATKER') {
@@ -99,20 +114,28 @@ class AsesmenReviewQueueService
                                     ->where('rkb2.tahap', 'KABID')
                                     ->whereColumn('rkb2.id', '>', 'r_kabid.id');
                             })
-                            ->whereExists(function ($matchingKasub) {
-                                $matchingKasub->select('id')
-                                    ->from('review_asesmen as r_kasub')
-                                    ->whereColumn('r_kasub.asesmen_id', 'r_kabid.asesmen_id')
-                                    ->where('r_kasub.tahap', 'KASUB')
-                                    ->where('r_kasub.keputusan', 'DISETUJUI')
-                                    ->whereColumn('r_kasub.id', '<', 'r_kabid.id')
-                                    ->whereNotExists(function ($newerKasub) {
-                                        $newerKasub->select('id')
-                                            ->from('review_asesmen as rk2')
-                                            ->whereColumn('rk2.asesmen_id', 'r_kasub.asesmen_id')
-                                            ->where('rk2.tahap', 'KASUB')
-                                            ->whereColumn('rk2.id', '>', 'r_kasub.id');
-                                    });
+                            ->where(function ($kasubOrSelf) {
+                                $kasubOrSelf->whereExists(function ($matchingKasub) {
+                                    $matchingKasub->select('id')
+                                        ->from('review_asesmen as r_kasub')
+                                        ->whereColumn('r_kasub.asesmen_id', 'r_kabid.asesmen_id')
+                                        ->where('r_kasub.tahap', 'KASUB')
+                                        ->where('r_kasub.keputusan', 'DISETUJUI')
+                                        ->whereColumn('r_kasub.id', '<', 'r_kabid.id')
+                                        ->whereNotExists(function ($newerKasub) {
+                                            $newerKasub->select('id')
+                                                ->from('review_asesmen as rk2')
+                                                ->whereColumn('rk2.asesmen_id', 'r_kasub.asesmen_id')
+                                                ->where('rk2.tahap', 'KASUB')
+                                                ->whereColumn('rk2.id', '>', 'r_kasub.id');
+                                        });
+                                })->orWhereExists(function ($scope) {
+                                    $scope->select('urs.id')
+                                        ->from('user_role_scope as urs')
+                                        ->join('roles', 'roles.id', '=', 'urs.role_id')
+                                        ->whereColumn('urs.user_id', 'asesmen_risiko.dibuat_oleh')
+                                        ->where('roles.kode', 'KASUB');
+                                });
                             })
                             ->whereNotExists(function ($newerKasatker) {
                                 $newerKasatker->select('id')

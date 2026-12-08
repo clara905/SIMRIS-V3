@@ -56,6 +56,9 @@ class RisikoResource extends JsonResource
                     'dibuat_pada' => $bukti->dibuat_pada?->toISOString(),
                 ])
             ),
+            'penilaian_risiko' => PenilaianRisikoResource::collection(
+                $this->whenLoaded('penilaianRisiko')
+            ),
         ];
     }
 }

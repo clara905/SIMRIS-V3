@@ -66,66 +66,72 @@ class AssessmentWorkflowService
             }
 
             $invalidRiskCount = $locked->risiko()
-                ->where(function ($query): void {
-                    $query->whereDoesntHave('penilaianRisiko', function ($penilaian): void {
-                        $penilaian->where('jenis_penilaian', 'INHEREN');
-                    })->orWhereDoesntHave('penilaianRisiko', function ($penilaian): void {
-                        $penilaian->where('jenis_penilaian', 'RESIDUAL');
-                    });
+                ->whereDoesntHave('penilaianRisiko', function ($penilaian): void {
+                    $penilaian->where('jenis_penilaian', 'INHEREN');
                 })
                 ->count();
 
             $invalidMethodAssessmentCount = $locked->risiko()
                 ->where(function ($query) use ($method): void {
-                    foreach (['INHEREN', 'RESIDUAL'] as $type) {
-                        $query->orWhereDoesntHave(
-                            'penilaianRisiko',
-                            function ($penilaian) use ($method, $type): void {
-                                $penilaian->where('jenis_penilaian', $type)
-                                    ->whereHas(
-                                        'matriks',
-                                        function ($matrix) use ($method): void {
-                                            $matrix->where('versi_metode_id', $method->id)
-                                                ->whereHas('kemungkinan', fn ($query) => $query->where(
-                                                    'versi_metode_id',
-                                                    $method->id
-                                                ))
-                                                ->whereHas('dampak', fn ($query) => $query->where(
-                                                    'versi_metode_id',
-                                                    $method->id
-                                                ))
-                                                ->whereHas('tingkatRisiko', fn ($query) => $query->where(
-                                                    'versi_metode_id',
-                                                    $method->id
-                                                ));
-                                        }
-                                    );
-                            }
-                        );
-                    }
+                    $query->whereDoesntHave(
+                        'penilaianRisiko',
+                        function ($penilaian) use ($method): void {
+                            $penilaian->where('jenis_penilaian', 'INHEREN')
+                                ->whereHas(
+                                    'matriks',
+                                    function ($matrix) use ($method): void {
+                                        $matrix->where('versi_metode_id', $method->id)
+                                            ->whereHas('kemungkinan', fn ($query) => $query->where(
+                                                'versi_metode_id',
+                                                $method->id
+                                            ))
+                                            ->whereHas('dampak', fn ($query) => $query->where(
+                                                'versi_metode_id',
+                                                $method->id
+                                            ))
+                                            ->whereHas('tingkatRisiko', fn ($query) => $query->where(
+                                                'versi_metode_id',
+                                                $method->id
+                                            ));
+                                    }
+                                );
+                        }
+                    )->orWhereHas(
+                        'penilaianRisiko',
+                        function ($penilaian) use ($method): void {
+                            $penilaian->where('jenis_penilaian', 'RESIDUAL')
+                                ->whereDoesntHave(
+                                    'matriks',
+                                    function ($matrix) use ($method): void {
+                                        $matrix->where('versi_metode_id', $method->id)
+                                            ->whereHas('kemungkinan', fn ($query) => $query->where(
+                                                'versi_metode_id',
+                                                $method->id
+                                            ))
+                                            ->whereHas('dampak', fn ($query) => $query->where(
+                                                'versi_metode_id',
+                                                $method->id
+                                            ))
+                                            ->whereHas('tingkatRisiko', fn ($query) => $query->where(
+                                                'versi_metode_id',
+                                                $method->id
+                                            ));
+                                    }
+                                );
+                        }
+                    );
                 })
                 ->count();
 
             if ($invalidRiskCount > 0 || $invalidMethodAssessmentCount > 0) {
                 throw new LogicException(
-                    'Setiap risiko harus memiliki penilaian INHEREN dan RESIDUAL dari metode beku asesmen sebelum pengajuan.'
+                    'Setiap risiko harus memiliki penilaian INHEREN (dan RESIDUAL jika diisi) dari metode beku asesmen sebelum pengajuan.'
                 );
             }
 
             $oldStatus = $locked->status;
             $locked->status = $role === 'KASUB' ? 'DIREVIU' : 'DIAJUKAN';
             $locked->save();
-
-            if ($role === 'KASUB') {
-                ReviewAsesmen::create([
-                    'asesmen_id' => $locked->id,
-                    'reviewer_id' => $actor->id,
-                    'tahap' => 'KASUB',
-                    'keputusan' => 'DISETUJUI',
-                    'catatan' => 'Diajukan mandiri oleh Kasub langsung ke jenjang Kabid.',
-                    'waktu' => now(),
-                ]);
-            }
 
             $this->auditService->record(
                 'ASESMEN_DIAJUKAN',
@@ -182,6 +188,15 @@ class AssessmentWorkflowService
                 throw new LogicException('Status asesmen tidak sesuai tahap review.');
             }
 
+            $creatorIsKasub = false;
+            if ($locked->pembuat) {
+                try {
+                    $creatorIsKasub = $this->roleScopeService->getActiveRoleCode($locked->pembuat) === 'KASUB';
+                } catch (LogicException) {
+                    $creatorIsKasub = false;
+                }
+            }
+
             if ($role === 'KASUB') {
                 if ($locked->status !== 'DIAJUKAN') {
                     throw new LogicException('Review KASUB harus dilakukan sebelum tahapan berikutnya.');
@@ -189,7 +204,7 @@ class AssessmentWorkflowService
             } elseif ($role === 'KABID') {
                 $latestKasubReview = $this->latestReview($locked, 'KASUB');
 
-                if (! $latestKasubReview || $latestKasubReview->keputusan !== 'DISETUJUI') {
+                if (! $creatorIsKasub && (! $latestKasubReview || $latestKasubReview->keputusan !== 'DISETUJUI')) {
                     throw new LogicException('Review KASUB harus disetujui sebelum review KABID.');
                 }
 
@@ -199,7 +214,13 @@ class AssessmentWorkflowService
 
                 $latestKabidReview = $this->latestReview($locked, 'KABID');
 
-                if ($latestKabidReview && $latestKabidReview->id > $latestKasubReview->id) {
+                if (
+                    $latestKabidReview
+                    && (
+                        ($latestKasubReview && $latestKabidReview->id > $latestKasubReview->id)
+                        || ($creatorIsKasub && $latestKabidReview->keputusan === 'DISETUJUI')
+                    )
+                ) {
                     throw new LogicException('Review KABID pada siklus ini sudah dicatat.');
                 }
             } elseif ($role === 'KASATKER') {
@@ -207,11 +228,16 @@ class AssessmentWorkflowService
                 $latestKabidReview = $this->latestReview($locked, 'KABID');
 
                 if (
-                    ! $latestKasubReview
-                    || $latestKasubReview->keputusan !== 'DISETUJUI'
-                    || ! $latestKabidReview
+                    ! $latestKabidReview
                     || $latestKabidReview->keputusan !== 'DISETUJUI'
-                    || $latestKabidReview->id < $latestKasubReview->id
+                    || (
+                        ! $creatorIsKasub
+                        && (
+                            ! $latestKasubReview
+                            || $latestKasubReview->keputusan !== 'DISETUJUI'
+                            || $latestKabidReview->id < $latestKasubReview->id
+                        )
+                    )
                 ) {
                     throw new LogicException('Review KASUB dan KABID harus disetujui terlebih dahulu.');
                 }

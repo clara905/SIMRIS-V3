@@ -83,7 +83,11 @@ class AsesmenRisikoController extends Controller
             'versiMetode',
             'pembuat',
             'versiSebelumnya',
-            'review.reviewer',
+            'review.reviewer.pegawai',
+            'risiko.penilaianRisiko.matriks.kemungkinan',
+            'risiko.penilaianRisiko.matriks.dampak',
+            'risiko.penilaianRisiko.matriks.tingkatRisiko',
+            'risiko.usulanKeputusan.pengusul.pegawai',
         ])->loadCount(['risiko', 'rencanaPenanganan']);
 
         return response()->json([

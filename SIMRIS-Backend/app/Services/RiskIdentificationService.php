@@ -37,12 +37,17 @@ class RiskIdentificationService
                 ->lockForUpdate()
                 ->findOrFail($asesmen->id);
 
-            if (
-                $this->roleScopeService->getActiveRoleCode($user)
-                !== 'STAFF'
-            ) {
+            $role = $this->roleScopeService->getActiveRoleCode($user);
+
+            if (! in_array($role, ['STAFF', 'KASUB'], true)) {
                 throw new LogicException(
-                    'Hanya STAFF yang dapat membuat identifikasi risiko.'
+                    'Hanya STAFF atau KASUB yang dapat membuat identifikasi risiko.'
+                );
+            }
+
+            if ($role === 'KASUB' && (int) $lockedAssessment->dibuat_oleh !== (int) $user->id) {
+                throw new LogicException(
+                    'Kasub hanya dapat menambah risiko pada asesmen yang dibuatnya sendiri.'
                 );
             }
 

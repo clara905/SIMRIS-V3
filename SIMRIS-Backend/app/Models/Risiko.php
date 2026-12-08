@@ -29,6 +29,26 @@ class Risiko extends Model
 
     public $timestamps = false;
 
+    protected $appends = ['penilaian_inheren', 'penilaian_residual'];
+
+    public function getPenilaianInherenAttribute()
+    {
+        if (! $this->relationLoaded('penilaianRisiko')) {
+            return null;
+        }
+
+        return $this->penilaianRisiko->firstWhere('jenis_penilaian', 'INHEREN');
+    }
+
+    public function getPenilaianResidualAttribute()
+    {
+        if (! $this->relationLoaded('penilaianRisiko')) {
+            return null;
+        }
+
+        return $this->penilaianRisiko->firstWhere('jenis_penilaian', 'RESIDUAL');
+    }
+
     protected function casts(): array
     {
         return [

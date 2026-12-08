@@ -236,25 +236,46 @@ class NotifikasiController extends Controller
         $today = Carbon::today();
         $threeDaysLater = Carbon::today()->addDays(3);
 
-        $returnedAsesmen = AsesmenRisiko::with(['seri:id,kode', 'review:id,asesmen_id,catatan'])
+        $returnedAsesmen = AsesmenRisiko::with([
+            'seri:id,kode',
+            'review' => fn ($q) => $q->orderBy('id'),
+            'risiko.usulanKeputusan' => fn ($q) => $q->orderBy('id'),
+        ])
             ->where('dibuat_oleh', $user->id)
-            ->where('status', 'DIKEMBALIKAN')
+            ->where(function ($q) {
+                $q->where('status', 'DIKEMBALIKAN')
+                    ->orWhere(function ($sub) {
+                        $sub->where('status', 'DRAFT')
+                            ->whereHas('risiko.usulanKeputusan');
+                    });
+            })
             ->orderByDesc('dibuat_pada')
             ->orderByDesc('id')
-            ->take(5)
+            ->take(10)
             ->get();
 
         foreach ($returnedAsesmen as $asesmen) {
             $lastReview = $asesmen->review->last();
-            $catatan = $lastReview?->catatan ? " Catatan: {$lastReview->catatan}" : '';
+            $latestUsulan = $asesmen->risiko
+                ->flatMap(fn ($r) => $r->usulanKeputusan)
+                ->sortByDesc('id')
+                ->first();
+
+            $keputusanLabel = $latestUsulan?->keputusan ? "[{$latestUsulan->keputusan}] " : '';
+            $catatanText = $lastReview?->catatan ?: ($latestUsulan?->alasan ?? '');
+            $catatan = $catatanText !== '' ? " Pertimbangan Kasub: {$keputusanLabel}{$catatanText}" : '';
             $seriKode = $asesmen->seri?->kode ?? '-';
+            $waktu = $lastReview?->waktu ?? $latestUsulan?->diusulkan_pada ?? $asesmen->dibuat_pada;
+            $notifVersion = ($lastReview?->id ?? 0) . '-' . ($latestUsulan?->id ?? 0);
 
             $items[] = [
-                'id' => "asesmen-dikembalikan-{$asesmen->id}",
+                'id' => "asesmen-dikembalikan-{$asesmen->id}-{$notifVersion}",
                 'kategori' => 'ASESMEN_DIKEMBALIKAN',
-                'judul' => "Asesmen Dikembalikan: {$seriKode}",
-                'pesan' => "Berkas asesmen memerlukan perbaikan/revisi.{$catatan}",
-                'waktu' => $asesmen->dibuat_pada?->toISOString() ?? now()->toISOString(),
+                'judul' => $asesmen->status === 'DIKEMBALIKAN'
+                    ? "Asesmen Dikembalikan Kasub: {$seriKode}"
+                    : "Arahan Keputusan Kasub: {$seriKode}",
+                'pesan' => "Perlu tindak lanjut rencana penanganan & penilaian ulang residual.{$catatan}",
+                'waktu' => $waktu?->toISOString() ?? now()->toISOString(),
                 'url_executive' => "/asesmen/{$asesmen->id}",
                 'url_staff' => "/staff/asesmen/{$asesmen->id}",
                 'prioritas' => 'TINGGI',

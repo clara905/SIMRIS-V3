@@ -57,7 +57,7 @@ class Db8HWorkflowApiTest extends TestCase
         $this->postJson('/api/v1/asesmen/'.$fixture['assessment']->id.'/submit')
             ->assertConflict()
             ->assertJsonFragment([
-                'message' => 'Setiap risiko harus memiliki penilaian INHEREN dan RESIDUAL dari metode beku asesmen sebelum pengajuan.',
+                'message' => 'Setiap risiko harus memiliki penilaian INHEREN (dan RESIDUAL jika diisi) dari metode beku asesmen sebelum pengajuan.',
             ]);
 
         $this->assertDatabaseHas('asesmen_risiko', [
@@ -74,10 +74,7 @@ class Db8HWorkflowApiTest extends TestCase
         Sanctum::actingAs($fixture['staff']);
 
         $this->postJson('/api/v1/asesmen/'.$fixture['assessment']->id.'/submit')
-            ->assertConflict()
-            ->assertJsonFragment([
-                'message' => 'Setiap risiko harus memiliki penilaian INHEREN dan RESIDUAL dari metode beku asesmen sebelum pengajuan.',
-            ]);
+            ->assertOk();
     }
 
     public function test_submit_is_rejected_when_risk_has_neither_rating(): void
@@ -90,7 +87,7 @@ class Db8HWorkflowApiTest extends TestCase
         $this->postJson('/api/v1/asesmen/'.$fixture['assessment']->id.'/submit')
             ->assertConflict()
             ->assertJsonFragment([
-                'message' => 'Setiap risiko harus memiliki penilaian INHEREN dan RESIDUAL dari metode beku asesmen sebelum pengajuan.',
+                'message' => 'Setiap risiko harus memiliki penilaian INHEREN (dan RESIDUAL jika diisi) dari metode beku asesmen sebelum pengajuan.',
             ]);
     }
 

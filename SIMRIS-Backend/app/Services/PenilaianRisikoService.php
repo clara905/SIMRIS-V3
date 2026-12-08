@@ -35,13 +35,18 @@ class PenilaianRisikoService
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            // Pastikan hanya STAFF yang melakukan penilaian.
-            if (
-                $this->roleScopeService->getActiveRoleCode($user)
-                !== 'STAFF'
-            ) {
+            // Pastikan hanya STAFF atau KASUB pembuat asesmen yang melakukan penilaian.
+            $role = $this->roleScopeService->getActiveRoleCode($user);
+
+            if (! in_array($role, ['STAFF', 'KASUB'], true)) {
                 throw new LogicException(
-                    'Hanya STAFF yang dapat membuat penilaian risiko.'
+                    'Hanya STAFF atau KASUB yang dapat membuat penilaian risiko.'
+                );
+            }
+
+            if ($role === 'KASUB' && (int) $asesmen->dibuat_oleh !== (int) $user->id) {
+                throw new LogicException(
+                    'Kasub hanya dapat mengisi penilaian pada asesmen yang dibuatnya sendiri.'
                 );
             }
 
@@ -115,29 +120,65 @@ class PenilaianRisikoService
                 );
             }
 
-            $penilaian = PenilaianRisiko::create([
-                'risiko_id' => $lockedRisiko->id,
-                'matriks_id' => $matriks->id,
-                'dinilai_oleh' => $user->id,
-                'jenis_penilaian' => $data['jenis_penilaian'],
-                'alasan_kemungkinan' => filled($data['alasan_kemungkinan'] ?? null) ? $data['alasan_kemungkinan'] : '-',
-                'alasan_dampak' => filled($data['alasan_dampak'] ?? null) ? $data['alasan_dampak'] : '-',
-                'kesimpulan' => filled($data['kesimpulan'] ?? null) ? $data['kesimpulan'] : '-',
-                'dinilai_pada' => now(),
-            ]);
+            $alasanK = filled($data['alasan_kemungkinan'] ?? null) ? $data['alasan_kemungkinan'] : '-';
+            $alasanD = filled($data['alasan_dampak'] ?? null) ? $data['alasan_dampak'] : '-';
+            $kesimpulan = filled($data['kesimpulan'] ?? null) ? $data['kesimpulan'] : '-';
 
-            $this->auditService->record(
-                'PENILAIAN_RISIKO_DIBUAT',
-                'PENILAIAN_RISIKO',
-                $penilaian->id,
-                null,
-                [
-                    'risiko_id' => $lockedRisiko->id,
-                    'asesmen_id' => $asesmen->id,
+            $existing = PenilaianRisiko::query()
+                ->where('risiko_id', $lockedRisiko->id)
+                ->where('jenis_penilaian', $data['jenis_penilaian'])
+                ->lockForUpdate()
+                ->first();
+
+            if ($existing) {
+                $existing->update([
                     'matriks_id' => $matriks->id,
-                    'jenis_penilaian' => $penilaian->jenis_penilaian,
-                ],
-            );
+                    'dinilai_oleh' => $user->id,
+                    'alasan_kemungkinan' => $alasanK,
+                    'alasan_dampak' => $alasanD,
+                    'kesimpulan' => $kesimpulan,
+                    'dinilai_pada' => now(),
+                ]);
+
+                $penilaian = $existing->fresh();
+
+                $this->auditService->record(
+                    'PENILAIAN_RISIKO_DIPERBARUI',
+                    'PENILAIAN_RISIKO',
+                    $penilaian->id,
+                    null,
+                    [
+                        'risiko_id' => $lockedRisiko->id,
+                        'asesmen_id' => $asesmen->id,
+                        'matriks_id' => $matriks->id,
+                        'jenis_penilaian' => $penilaian->jenis_penilaian,
+                    ],
+                );
+            } else {
+                $penilaian = PenilaianRisiko::create([
+                    'risiko_id' => $lockedRisiko->id,
+                    'matriks_id' => $matriks->id,
+                    'dinilai_oleh' => $user->id,
+                    'jenis_penilaian' => $data['jenis_penilaian'],
+                    'alasan_kemungkinan' => $alasanK,
+                    'alasan_dampak' => $alasanD,
+                    'kesimpulan' => $kesimpulan,
+                    'dinilai_pada' => now(),
+                ]);
+
+                $this->auditService->record(
+                    'PENILAIAN_RISIKO_DIBUAT',
+                    'PENILAIAN_RISIKO',
+                    $penilaian->id,
+                    null,
+                    [
+                        'risiko_id' => $lockedRisiko->id,
+                        'asesmen_id' => $asesmen->id,
+                        'matriks_id' => $matriks->id,
+                        'jenis_penilaian' => $penilaian->jenis_penilaian,
+                    ],
+                );
+            }
 
             return $penilaian->load([
                 'matriks.kemungkinan',

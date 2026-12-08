@@ -5,6 +5,7 @@ import { api, parseValidationErrors } from '@/lib/api'
 import { useAuth } from '@/context/AuthContext'
 import { LIVE_POLL_FAST, invalidateSimrisDomains } from '@/lib/realtime'
 import { getRiskLevelStyle } from '@/lib/riskColor'
+import { extractPenilaianRisiko } from '@/lib/risikoNormalize'
 import { StatusBadge } from '@/components/shared/StatusBadge'
 import { RisikoDetailDrawer } from '@/pages/asesmen/RisikoDetailDrawer'
 import { Button } from '@/components/ui/button'
@@ -536,7 +537,34 @@ export const AsesmenDetailPage: React.FC<AsesmenDetailPageProps> = ({
           )}
 
           {/* Action: Direct Review Modal for Leaders */}
-          {isReviewerEligible && (
+          {isReviewerEligible && role === 'KASUB' && (
+            <>
+              <Button
+                size="sm"
+                onClick={() => {
+                  setReviewForm({ keputusan: 'DISETUJUI', catatan: '' })
+                  setDirectReviewModalOpen(true)
+                }}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs shadow-xs whitespace-nowrap shrink-0"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />
+                Accept / Setujui Asesmen
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setReviewForm({ keputusan: 'DIKEMBALIKAN', catatan: '' })
+                  setDirectReviewModalOpen(true)
+                }}
+                className="border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs shadow-xs whitespace-nowrap shrink-0"
+              >
+                <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
+                Reject / Kembalikan ke Staff
+              </Button>
+            </>
+          )}
+          {isReviewerEligible && role !== 'KASUB' && (
             <Button
               size="sm"
               onClick={() => {
@@ -641,6 +669,50 @@ export const AsesmenDetailPage: React.FC<AsesmenDetailPageProps> = ({
           </div>
         </CardContent>
       </Card>
+
+      {/* Catatan & Pertimbangan Review Kasub (Khusus STAFF saat DIKEMBALIKAN atau sudah ada usulan/review Kasub) */}
+      {isStaff && (() => {
+        const kasubReviews = (asesmen.review || []).filter((rev: any) => rev.tahap === 'KASUB')
+        const latestKasubReview = kasubReviews[kasubReviews.length - 1]
+        const latestRiskUsulan = risikoList
+          .flatMap((r: any) => r.usulan_keputusan || [])
+          .sort((a: any, b: any) => (b.id ?? 0) - (a.id ?? 0))[0]
+        const showBanner = asesmen.status === 'DIKEMBALIKAN' || Boolean(latestRiskUsulan) || Boolean(latestKasubReview)
+        if (!showBanner) return null
+
+        const keputusanKasub = latestRiskUsulan?.keputusan || latestKasubReview?.keputusan || 'MODIFIKASI'
+        const alasanKasub =
+          latestRiskUsulan?.alasan ||
+          latestKasubReview?.catatan ||
+          'Silakan lengkapi Rencana Penanganan & perbarui Penilaian Residual sebelum mengajukan kembali.'
+
+        return (
+          <Card className="border-amber-300 bg-amber-50/70 shadow-2xs">
+            <CardContent className="p-4 sm:p-5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+                  <h3 className="text-sm font-bold text-amber-950">
+                    Catatan &amp; Pertimbangan Review Kasub
+                  </h3>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge className="bg-[#7A0C12] text-white text-[11px] font-bold rounded-full">
+                    Keputusan Kasub: {keputusanKasub} (Terkunci)
+                  </Badge>
+                  <Badge variant="outline" className="bg-white border-amber-300 text-amber-900 text-[11px] rounded-full">
+                    Dikembalikan ke Staff — Lampirkan Rencana Penanganan &amp; Nilai Ulang Residual
+                  </Badge>
+                </div>
+              </div>
+              <div className="rounded-xl bg-white/80 border border-amber-200 px-3.5 py-2.5 text-xs text-slate-800 leading-relaxed">
+                <span className="font-semibold text-amber-900">Alasan Pertimbangan / Arahan Mitigasi: </span>
+                <span>{alasanKasub}</span>
+              </div>
+            </CardContent>
+          </Card>
+        )
+      })()}
 
       {/* Tabs Menu Navigation */}
       <div className="flex flex-wrap border-b border-slate-200 bg-white px-4 sm:px-5 rounded-t-xl shadow-2xs text-xs font-semibold overflow-x-auto">
@@ -766,8 +838,11 @@ export const AsesmenDetailPage: React.FC<AsesmenDetailPageProps> = ({
                         ? [r.sumber_ancaman]
                         : []
 
-                    const inhMatriks = r.penilaian_inheren?.matriks
-                    const resMatriks = r.penilaian_residual?.matriks
+                    const normalizedPenilaian = extractPenilaianRisiko(r)
+                    const inhData = normalizedPenilaian.inheren
+                    const resData = normalizedPenilaian.residual
+                    const inhMatriks = inhData?.raw?.matriks
+                    const resMatriks = resData?.raw?.matriks
                     const keputusanLabel = r.keputusan_risiko?.keputusan
                       || (r.usulan_keputusan?.[0]?.keputusan ? `Usulan: ${r.usulan_keputusan[0].keputusan}` : 'PENDING')
                     const isTerima = keputusanLabel === 'TERIMA' || keputusanLabel === 'Usulan: TERIMA'
@@ -841,12 +916,12 @@ export const AsesmenDetailPage: React.FC<AsesmenDetailPageProps> = ({
                         </TableCell>
 
                         <TableCell className="align-top px-4 py-4 w-[125px] text-center whitespace-nowrap">
-                          {inhMatriks?.tingkat_risiko ? (
+                          {inhData ? (
                             <span
-                              className={`inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold border ${getRiskLevelStyle(inhMatriks.tingkat_risiko, inhMatriks.skor).badgeClass}`}
+                              className={`inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold border ${getRiskLevelStyle(inhData.tingkatRisiko, inhData.skor).badgeClass}`}
                             >
-                              {inhMatriks.tingkat_risiko.nama}
-                              {inhMatriks.skor != null ? ` (${inhMatriks.skor})` : ''}
+                              {inhData.skor > 0 ? `${inhData.skor} • ` : ''}
+                              {inhData.tingkatRisiko?.nama || getRiskLevelStyle(inhData.tingkatRisiko, inhData.skor).label}
                             </span>
                           ) : (
                             <span className="inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium bg-slate-100 text-slate-500">
@@ -856,12 +931,12 @@ export const AsesmenDetailPage: React.FC<AsesmenDetailPageProps> = ({
                         </TableCell>
 
                         <TableCell className="align-top px-4 py-4 w-[125px] text-center whitespace-nowrap">
-                          {resMatriks?.tingkat_risiko ? (
+                          {resData ? (
                             <span
-                              className={`inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold border ${getRiskLevelStyle(resMatriks.tingkat_risiko, resMatriks.skor).badgeClass}`}
+                              className={`inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold border ${getRiskLevelStyle(resData.tingkatRisiko, resData.skor).badgeClass}`}
                             >
-                              {resMatriks.tingkat_risiko.nama}
-                              {resMatriks.skor != null ? ` (${resMatriks.skor})` : ''}
+                              {resData.skor > 0 ? `${resData.skor} • ` : ''}
+                              {resData.tingkatRisiko?.nama || getRiskLevelStyle(resData.tingkatRisiko, resData.skor).label}
                             </span>
                           ) : (
                             <span className="inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium bg-slate-100 text-slate-500">
@@ -888,14 +963,17 @@ export const AsesmenDetailPage: React.FC<AsesmenDetailPageProps> = ({
                           <button
                             type="button"
                             onClick={() => {
-                              const detailUrl = isStaffWorkspace
-                                ? `/staff/asesmen/${asesmen.id}/risiko/${r.id}`
-                                : `/asesmen/${asesmen.id}/risiko/${r.id}`
+                              const detailUrl =
+                                role === 'KASUB' && !isCreator
+                                  ? `/asesmen/${asesmen.id}/risiko/${r.id}/keputusan`
+                                  : isStaffWorkspace
+                                    ? `/staff/asesmen/${asesmen.id}/risiko/${r.id}`
+                                    : `/asesmen/${asesmen.id}/risiko/${r.id}`
                               navigate(detailUrl)
                             }}
                             className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[#7A0C12] hover:bg-[#7A0C12]/5 transition-colors"
                           >
-                            <span>Detail / Nilai</span>
+                            <span>{role === 'KASUB' && !isCreator ? 'Usulan Keputusan' : 'Detail / Nilai'}</span>
                             <ChevronRight className="w-3.5 h-3.5 shrink-0" />
                           </button>
                         </TableCell>
@@ -922,7 +1000,14 @@ export const AsesmenDetailPage: React.FC<AsesmenDetailPageProps> = ({
               </CardDescription>
             </div>
 
-            {isEditable && (
+            {isStaff &&
+              (asesmen.status === 'DIKEMBALIKAN' ||
+                (asesmen.status === 'DRAFT' &&
+                  risikoList.some((r: any) =>
+                    (r.usulan_keputusan ?? []).some(
+                      (u: any) => u.keputusan === 'MODIFIKASI' || u.kembalikan_ke_staff
+                    )
+                  ))) && (
               <Button
                 size="sm"
                 onClick={() => setTambahRencanaModalOpen(true)}
@@ -931,6 +1016,17 @@ export const AsesmenDetailPage: React.FC<AsesmenDetailPageProps> = ({
                 <Plus className="w-3.5 h-3.5 mr-1" />
                 Buat Rencana Penanganan
               </Button>
+            )}
+            {isStaff &&
+              asesmen.status === 'DRAFT' &&
+              !risikoList.some((r: any) =>
+                (r.usulan_keputusan ?? []).some(
+                  (u: any) => u.keputusan === 'MODIFIKASI' || u.kembalikan_ke_staff
+                )
+              ) && (
+              <span className="text-[11px] text-slate-500 italic">
+                Rencana penanganan ditambahkan setelah asesmen direview oleh Kasub apabila memerlukan mitigasi.
+              </span>
             )}
           </CardHeader>
 

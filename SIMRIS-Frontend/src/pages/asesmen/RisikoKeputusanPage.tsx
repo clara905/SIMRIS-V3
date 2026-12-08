@@ -1,11 +1,12 @@
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { api, getApiErrorMessage, parseValidationErrors } from '@/lib/api'
+import { api, getApiErrorMessage } from '@/lib/api'
 import { useAuth } from '@/context/AuthContext'
 import { invalidateSimrisDomains } from '@/lib/realtime'
 import { getRiskLevelStyle } from '@/lib/riskColor'
+import { extractPenilaianRisiko, findMatrixCell } from '@/lib/risikoNormalize'
 import type { ApiResponse } from '@/types/simris'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -25,7 +26,17 @@ import {
   Sliders,
   AlertTriangle,
   RotateCcw,
+  TrendingDown,
 } from 'lucide-react'
+import {
+  ResponsiveContainer,
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip as RechartsTooltip,
+} from 'recharts'
 
 interface RisikoKeputusanPageProps {
   isStaffWorkspace?: boolean
@@ -84,7 +95,6 @@ export const RisikoKeputusanPage: React.FC<RisikoKeputusanPageProps> = ({
   const isKasub = role === 'KASUB'
   const canShowDecisionSection = isKasub
 
-  const [formErrors, setFormErrors] = useState<Record<string, string>>({})
   const [penilaianForm, setPenilaianForm] = useState({
     jenis_penilaian: 'INHEREN',
     alasan_kemungkinan: '',
@@ -125,7 +135,7 @@ export const RisikoKeputusanPage: React.FC<RisikoKeputusanPageProps> = ({
   })
 
   // 3. Fetch Penilaian Risiko
-  const { data: penilaianList = [] } = useQuery({
+  const { data: penilaianListRaw } = useQuery({
     queryKey: ['risiko-penilaian', risikoId],
     enabled: !!risikoId,
     queryFn: async () => {
@@ -133,6 +143,12 @@ export const RisikoKeputusanPage: React.FC<RisikoKeputusanPageProps> = ({
       return res.data.data
     },
   })
+  const normalized = useMemo(
+    () => extractPenilaianRisiko(risiko, penilaianListRaw),
+    [risiko, penilaianListRaw]
+  )
+  const activePenilaian =
+    penilaianForm.jenis_penilaian === 'INHEREN' ? normalized.inheren : normalized.residual
 
   // 4. Fetch Evaluasi Risiko
   const { data: evaluasi } = useQuery({
@@ -184,6 +200,36 @@ export const RisikoKeputusanPage: React.FC<RisikoKeputusanPageProps> = ({
     },
   })
 
+  const activeK = activePenilaian?.kemungkinan ?? 0
+  const activeD = activePenilaian?.dampak ?? 0
+  const activeAlasanK = activePenilaian?.alasanKemungkinan ?? ''
+  const activeAlasanD = activePenilaian?.alasanDampak ?? ''
+  const activeKesimpulan = activePenilaian?.kesimpulan ?? ''
+  const hasActivePenilaian = Boolean(activePenilaian)
+
+  // Sinkronkan data penilaian Staff (INHEREN / RESIDUAL) ke form read-only saat data/switcher berubah
+  useEffect(() => {
+    if (hasActivePenilaian) {
+      setSelectedK(activeK > 0 ? activeK : null)
+      setSelectedD(activeD > 0 ? activeD : null)
+      setPenilaianForm((prev) => ({
+        ...prev,
+        alasan_kemungkinan: activeAlasanK,
+        alasan_dampak: activeAlasanD,
+        kesimpulan: activeKesimpulan,
+      }))
+    } else {
+      setSelectedK(null)
+      setSelectedD(null)
+      setPenilaianForm((prev) => ({
+        ...prev,
+        alasan_kemungkinan: '',
+        alasan_dampak: '',
+        kesimpulan: '',
+      }))
+    }
+  }, [hasActivePenilaian, activeK, activeD, activeAlasanK, activeAlasanD, activeKesimpulan, penilaianForm.jenis_penilaian])
+
   const { skalaKemungkinan, skalaDampak, selectedSkalaK, selectedSkalaD, selectedCell } = useMemo(() => {
     const rawKemungkinan = Array.isArray(metodeConfig?.skala_kemungkinan)
       ? metodeConfig.skala_kemungkinan
@@ -208,70 +254,35 @@ export const RisikoKeputusanPage: React.FC<RisikoKeputusanPageProps> = ({
         selectedD === null
           ? null
           : rawDampak.find((item: any) => Number(item.nilai) === selectedD) ?? null,
-      selectedCell:
-        selectedK === null || selectedD === null
-          ? null
-          : rawMatriks.find(
-              (cell: any) =>
-                Number(cell.nilai_kemungkinan ?? cell.kemungkinan?.nilai) === selectedK &&
-                Number(cell.nilai_dampak ?? cell.dampak?.nilai) === selectedD
-            ) ?? null,
+      selectedCell: findMatrixCell(rawMatriks, selectedK, selectedD),
     }
   }, [metodeConfig, selectedK, selectedD])
 
   const selectedScore =
     selectedK !== null && selectedD !== null
-      ? selectedCell?.skor ?? selectedK * selectedD
+      ? selectedK * selectedD
       : null
   const selectedRiskStyle = getRiskLevelStyle(selectedCell?.tingkat_risiko, selectedScore)
 
-  const inherenPenilaian = penilaianList.find((p: any) => p.jenis_penilaian === 'INHEREN')
-  const residualPenilaian = penilaianList.find((p: any) => p.jenis_penilaian === 'RESIDUAL')
+  const inherenPenilaian = normalized.inheren?.raw
+  const residualPenilaian = normalized.residual?.raw
 
-  const inherenK = Number(inherenPenilaian?.matriks?.nilai_kemungkinan ?? inherenPenilaian?.nilai_kemungkinan ?? 0)
-  const inherenD = Number(inherenPenilaian?.matriks?.nilai_dampak ?? inherenPenilaian?.nilai_dampak ?? 0)
-  const residualK = Number(residualPenilaian?.matriks?.nilai_kemungkinan ?? residualPenilaian?.nilai_kemungkinan ?? 0)
-  const residualD = Number(residualPenilaian?.matriks?.nilai_dampak ?? residualPenilaian?.nilai_dampak ?? 0)
+  const inherenK = normalized.inheren?.kemungkinan ?? 0
+  const inherenD = normalized.inheren?.dampak ?? 0
+  const residualK = normalized.residual?.kemungkinan ?? 0
+  const residualD = normalized.residual?.dampak ?? 0
 
-  const skorInheren = inherenPenilaian?.matriks?.skor_risiko ?? (inherenK && inherenD ? inherenK * inherenD : 0)
-  const skorResidual = residualPenilaian?.matriks?.skor_risiko ?? (residualK && residualD ? residualK * residualD : 0)
+  const skorInheren = normalized.inheren?.skor ?? 0
+  const skorResidual = normalized.residual?.skor ?? 0
 
   const backDetailUrl = isStaffWorkspace
     ? `/staff/asesmen/${asesmenId}/risiko/${risikoId}`
     : `/asesmen/${asesmenId}/risiko/${risikoId}`
 
-  const statusAsesmen = asesmen?.status || risiko?.asesmen?.status || 'DRAFT'
-  const isCreator = (asesmen?.dibuat_oleh ?? risiko?.asesmen?.dibuat_oleh) === session?.user?.id
-  const canInputPenilaian =
-    (isStaff || (isKasub && isCreator)) && ['DRAFT', 'DIKEMBALIKAN'].includes(statusAsesmen)
+  // Pada halaman review/keputusan Kasub, seluruh isian penilaian Bagian 1 wajib bersifat read-only
+  const canInputPenilaian = false
 
   // Mutations
-  const submitPenilaianMutation = useMutation({
-    mutationFn: async (payload: any) => {
-      return await api.post(`/risiko/${risikoId}/penilaian`, payload)
-    },
-    onSuccess: () => {
-      toast.success('Penilaian risiko berhasil disimpan.')
-      invalidateSimrisDomains(queryClient, ['asesmen', 'dashboard'])
-      queryClient.invalidateQueries({ queryKey: ['risiko-penilaian', risikoId] })
-      queryClient.invalidateQueries({ queryKey: ['risiko-detail', risikoId] })
-      queryClient.invalidateQueries({ queryKey: ['risiko-evaluasi', risikoId] })
-      setSelectedK(null)
-      setSelectedD(null)
-      setFormErrors({})
-      setPenilaianForm((prev) => ({
-        jenis_penilaian: prev.jenis_penilaian === 'INHEREN' ? 'RESIDUAL' : 'INHEREN',
-        alasan_kemungkinan: '',
-        alasan_dampak: '',
-        kesimpulan: '',
-      }))
-    },
-    onError: (err) => {
-      setFormErrors(parseValidationErrors(err))
-      toast.error(getApiErrorMessage(err, 'Gagal menyimpan penilaian risiko.'))
-    },
-  })
-
   const submitKeputusanMutation = useMutation({
     mutationFn: async (payload: {
       keputusan: 'TERIMA' | 'MODIFIKASI' | 'TRANSFER' | 'HINDARI'
@@ -285,11 +296,12 @@ export const RisikoKeputusanPage: React.FC<RisikoKeputusanPageProps> = ({
     },
     onSuccess: (_res, vars) => {
       toast.success(
-        vars.kembalikan_ke_staff
+        vars.kembalikan_ke_staff || ['MODIFIKASI', 'TRANSFER', 'HINDARI'].includes(vars.keputusan)
           ? 'Usulan keputusan disimpan dan asesmen dikembalikan ke Staff untuk mitigasi.'
           : 'Usulan keputusan risiko berhasil diajukan.'
       )
       invalidateSimrisDomains(queryClient, ['asesmen', 'antrean-review', 'dashboard', 'log-audit'])
+      queryClient.invalidateQueries({ queryKey: ['notifikasi'] })
       queryClient.invalidateQueries({ queryKey: ['risiko-detail', risikoId] })
       queryClient.invalidateQueries({ queryKey: ['risiko-evaluasi', risikoId] })
       navigate(backDetailUrl)
@@ -318,12 +330,14 @@ export const RisikoKeputusanPage: React.FC<RisikoKeputusanPageProps> = ({
     )
   }
 
-  const risikoAsetList = risiko?.risiko_aset ?? risiko?.aset_terkait ?? []
+  const risikoAsetList = risiko?.aset ?? risiko?.risiko_aset ?? risiko?.aset_terkait ?? []
   const firstAsetName =
     risikoAsetList[0]?.nama_aset_snapshot ||
     risikoAsetList[0]?.aset?.nama ||
     risikoAsetList[0]?.kode_aset_snapshot ||
     '-'
+  const skenarioText =
+    risiko.skenario || risiko.skenario_risiko || risiko.deskripsi_risiko || risiko.deskripsi || '-'
 
   return (
     <div className={isStaffWorkspace ? 'w-full max-w-7xl mx-auto space-y-6 pb-10' : 'w-full max-w-full space-y-6 pb-10'}>
@@ -341,7 +355,7 @@ export const RisikoKeputusanPage: React.FC<RisikoKeputusanPageProps> = ({
           </Button>
           <div className="flex flex-wrap items-center gap-2.5">
             <Badge className="bg-[#7A0C12] text-white font-mono text-xs px-2.5 py-0.5 rounded-full">
-              {risiko.kode_risiko || `R-${risiko.id}`}
+              {risiko.kode || risiko.kode_risiko || `R-${risiko.id}`}
             </Badge>
             <h1 className="text-xl font-bold text-slate-900 tracking-tight">
               {canShowDecisionSection ? 'Penilaian & Usulan Keputusan Risiko' : 'Input Penilaian Risiko'}
@@ -372,7 +386,7 @@ export const RisikoKeputusanPage: React.FC<RisikoKeputusanPageProps> = ({
                   Skenario Risiko
                 </p>
                 <p className="text-xs text-slate-800 leading-relaxed font-medium">
-                  {risiko.skenario_risiko || risiko.deskripsi || '-'}
+                  {skenarioText}
                 </p>
               </div>
 
@@ -383,9 +397,12 @@ export const RisikoKeputusanPage: React.FC<RisikoKeputusanPageProps> = ({
                     {skorInheren > 0 ? skorInheren : '-'}
                   </p>
                   {inherenPenilaian?.matriks?.tingkat_risiko && (
-                    <p className="text-[11px] font-semibold text-slate-600 mt-0.5">
+                    <Badge
+                      variant="outline"
+                      className={`mt-1 text-[10px] font-semibold border ${getRiskLevelStyle(inherenPenilaian.matriks.tingkat_risiko, skorInheren).badgeClass}`}
+                    >
                       {inherenPenilaian.matriks.tingkat_risiko.nama || inherenPenilaian.matriks.tingkat_risiko.kode}
-                    </p>
+                    </Badge>
                   )}
                 </div>
 
@@ -395,9 +412,12 @@ export const RisikoKeputusanPage: React.FC<RisikoKeputusanPageProps> = ({
                     {skorResidual > 0 ? skorResidual : '-'}
                   </p>
                   {residualPenilaian?.matriks?.tingkat_risiko && (
-                    <p className="text-[11px] font-semibold text-slate-600 mt-0.5">
+                    <Badge
+                      variant="outline"
+                      className={`mt-1 text-[10px] font-semibold border ${getRiskLevelStyle(residualPenilaian.matriks.tingkat_risiko, skorResidual).badgeClass}`}
+                    >
                       {residualPenilaian.matriks.tingkat_risiko.nama || residualPenilaian.matriks.tingkat_risiko.kode}
-                    </p>
+                    </Badge>
                   )}
                 </div>
               </div>
@@ -406,6 +426,40 @@ export const RisikoKeputusanPage: React.FC<RisikoKeputusanPageProps> = ({
                 <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-900">
                   <span className="font-bold">Rekomendasi Evaluasi Sistem: </span>
                   <span>{evaluasi.rekomendasi_keputusan}</span>
+                </div>
+              )}
+
+              {/* Kurva Skor Inheren vs Residual */}
+              {(skorInheren > 0 || skorResidual > 0) && (
+                <div className="space-y-2 pt-1">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-slate-700">Kurva Skor (Inheren vs Residual)</span>
+                    {skorInheren > 0 && skorResidual > 0 && skorInheren - skorResidual > 0 && (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
+                        <TrendingDown className="w-3 h-3" />
+                        -{skorInheren - skorResidual} poin
+                      </span>
+                    )}
+                  </div>
+                  <div className="h-44 w-full rounded-xl border border-slate-100 bg-slate-50/60 p-2">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <LineChart
+                        data={[
+                          { metric: 'Kemungkinan', Inheren: inherenK, Residual: residualK },
+                          { metric: 'Dampak', Inheren: inherenD, Residual: residualD },
+                          { metric: 'Skor Total', Inheren: skorInheren, Residual: skorResidual },
+                        ]}
+                        margin={{ top: 8, right: 12, left: -24, bottom: 0 }}
+                      >
+                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
+                        <XAxis dataKey="metric" tick={{ fontSize: 10, fill: '#64748B' }} />
+                        <YAxis tick={{ fontSize: 10, fill: '#64748B' }} />
+                        <RechartsTooltip contentStyle={{ fontSize: '11px', borderRadius: '10px' }} />
+                        <Line type="monotone" dataKey="Inheren" stroke="#DC2626" strokeWidth={2} strokeDasharray="4 4" dot={{ r: 3 }} />
+                        <Line type="monotone" dataKey="Residual" stroke="#7A0C12" strokeWidth={2.5} dot={{ r: 3.5 }} />
+                      </LineChart>
+                    </ResponsiveContainer>
+                  </div>
                 </div>
               )}
 
@@ -464,40 +518,23 @@ export const RisikoKeputusanPage: React.FC<RisikoKeputusanPageProps> = ({
                 Bagian 1 — Penilaian Skor (Inheren &amp; Residual)
               </CardTitle>
               <CardDescription className="text-xs text-slate-500">
-                {canInputPenilaian
-                  ? 'Pilih tingkat Kemungkinan (L) dan Dampak (C) berdasarkan skala metode aktif.'
-                  : 'Asesmen berstatus non-draft atau dibuat oleh unit lain sehingga input skor bersifat baca-saja.'}
+                Data penilaian diinput oleh Staff (bersifat baca-saja pada halaman review).
               </CardDescription>
             </CardHeader>
             <CardContent>
               <form
                 onSubmit={(e) => {
                   e.preventDefault()
-                  if (!canInputPenilaian) return
-                  if (selectedK === null || selectedD === null) {
-                    toast.error('Pilih tingkat kemungkinan dan dampak terlebih dahulu.')
-                    return
-                  }
-                  submitPenilaianMutation.mutate({
-                    jenis_penilaian: penilaianForm.jenis_penilaian,
-                    nilai_kemungkinan: selectedK,
-                    nilai_dampak: selectedD,
-                    ...(selectedCell?.id ? { matriks_id: selectedCell.id } : {}),
-                    alasan_kemungkinan: penilaianForm.alasan_kemungkinan,
-                    alasan_dampak: penilaianForm.alasan_dampak,
-                    kesimpulan: penilaianForm.kesimpulan,
-                  })
                 }}
                 className="space-y-4"
               >
                 <div className="space-y-1.5">
                   <label className="text-xs font-semibold text-slate-700">Jenis Penilaian</label>
                   <Select
-                    disabled={!canInputPenilaian}
                     value={penilaianForm.jenis_penilaian}
                     onValueChange={(val) => setPenilaianForm({ ...penilaianForm, jenis_penilaian: val })}
                   >
-                    <SelectTrigger className="h-10 text-xs rounded-xl">
+                    <SelectTrigger className="h-10 text-xs rounded-xl bg-white">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent className="rounded-xl">
@@ -591,58 +628,37 @@ export const RisikoKeputusanPage: React.FC<RisikoKeputusanPageProps> = ({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1.5">
-                    <label className="text-xs font-semibold text-slate-700">Alasan Kemungkinan *</label>
+                    <label className="text-xs font-semibold text-slate-700">Alasan Kemungkinan</label>
                     <Input
-                      required
-                      disabled={!canInputPenilaian}
-                      placeholder="Dasar pertimbangan tingkat kemungkinan..."
+                      readOnly
+                      disabled
+                      placeholder="Belum diisi oleh Staff"
                       value={penilaianForm.alasan_kemungkinan}
-                      onChange={(e) => setPenilaianForm({ ...penilaianForm, alasan_kemungkinan: e.target.value })}
-                      className="h-10 text-xs rounded-xl"
+                      className="h-10 text-xs rounded-xl bg-slate-50 text-slate-900 opacity-100 cursor-not-allowed"
                     />
-                    {formErrors.alasan_kemungkinan && (
-                      <p className="text-[11px] text-rose-600">{formErrors.alasan_kemungkinan}</p>
-                    )}
                   </div>
                   <div className="space-y-1.5">
-                    <label className="text-xs font-semibold text-slate-700">Alasan Dampak *</label>
+                    <label className="text-xs font-semibold text-slate-700">Alasan Dampak</label>
                     <Input
-                      required
-                      disabled={!canInputPenilaian}
-                      placeholder="Dasar pertimbangan dampak risiko..."
+                      readOnly
+                      disabled
+                      placeholder="Belum diisi oleh Staff"
                       value={penilaianForm.alasan_dampak}
-                      onChange={(e) => setPenilaianForm({ ...penilaianForm, alasan_dampak: e.target.value })}
-                      className="h-10 text-xs rounded-xl"
+                      className="h-10 text-xs rounded-xl bg-slate-50 text-slate-900 opacity-100 cursor-not-allowed"
                     />
-                    {formErrors.alasan_dampak && (
-                      <p className="text-[11px] text-rose-600">{formErrors.alasan_dampak}</p>
-                    )}
                   </div>
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-slate-700">Kesimpulan Penilaian *</label>
+                  <label className="text-xs font-semibold text-slate-700">Kesimpulan Penilaian</label>
                   <Input
-                    required
-                    disabled={!canInputPenilaian}
-                    placeholder="Ringkasan kesimpulan evaluasi risiko..."
+                    readOnly
+                    disabled
+                    placeholder="Belum diisi oleh Staff"
                     value={penilaianForm.kesimpulan}
-                    onChange={(e) => setPenilaianForm({ ...penilaianForm, kesimpulan: e.target.value })}
-                    className="h-10 text-xs rounded-xl"
+                    className="h-10 text-xs rounded-xl bg-slate-50 text-slate-900 opacity-100 cursor-not-allowed"
                   />
                 </div>
-
-                {canInputPenilaian && (
-                  <div className="flex justify-end pt-2">
-                    <Button
-                      type="submit"
-                      disabled={submitPenilaianMutation.isPending}
-                      className="btn-pill-primary text-xs px-5"
-                    >
-                      {submitPenilaianMutation.isPending ? 'Menyimpan...' : 'Simpan Penilaian'}
-                    </Button>
-                  </div>
-                )}
               </form>
             </CardContent>
           </Card>
@@ -719,10 +735,15 @@ export const RisikoKeputusanPage: React.FC<RisikoKeputusanPageProps> = ({
                     </div>
                   </label>
 
-                  {skorInheren === 0 || skorResidual === 0 ? (
+                  {skorInheren === 0 ? (
                     <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
                       <AlertTriangle className="w-4 h-4 shrink-0" />
-                      <span>Pastikan penilaian Inheren dan Residual sudah terisi sebelum mengirim usulan keputusan.</span>
+                      <span>Penilaian Inheren oleh Staff wajib tersedia sebelum mengirim usulan keputusan.</span>
+                    </div>
+                  ) : skorResidual === 0 ? (
+                    <div className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-2 text-xs text-amber-800">
+                      <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600" />
+                      <span>Penilaian Residual belum diisi karena mitigasi baru dilakukan setelah review Kasub. Usulan tetap dapat dikirim.</span>
                     </div>
                   ) : null}
 
@@ -737,7 +758,7 @@ export const RisikoKeputusanPage: React.FC<RisikoKeputusanPageProps> = ({
                     </Button>
                     <Button
                       type="submit"
-                      disabled={submitKeputusanMutation.isPending}
+                      disabled={submitKeputusanMutation.isPending || skorInheren === 0}
                       className="btn-pill-primary text-xs px-5"
                     >
                       {submitKeputusanMutation.isPending ? 'Mengirim Usulan...' : 'Kirim Usulan Keputusan'}

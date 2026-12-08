@@ -5,6 +5,7 @@ import { api, getApiErrorMessage, parseValidationErrors } from '@/lib/api'
 import { useAuth } from '@/context/AuthContext'
 import { LIVE_POLL_FAST, invalidateSimrisDomains } from '@/lib/realtime'
 import { getRiskLevelStyle } from '@/lib/riskColor'
+import { extractPenilaianRisiko } from '@/lib/risikoNormalize'
 import { StatusBadge } from '@/components/shared/StatusBadge'
 import { RiskHeatmap } from '@/components/risk/RiskHeatmap'
 import { Button } from '@/components/ui/button'
@@ -111,9 +112,10 @@ export const RisikoDetailPage: React.FC<RisikoDetailPageProps> = ({
   const isStaff = role === 'STAFF'
   const isKasub = role === 'KASUB'
   const isKasatker = role === 'KASATKER'
-  const keputusanPageUrl = isStaffWorkspace
-    ? `/staff/asesmen/${asesmenId}/risiko/${risikoId}/keputusan`
-    : `/asesmen/${asesmenId}/risiko/${risikoId}/keputusan`
+  const penilaianPageUrl = isStaffWorkspace
+    ? `/staff/asesmen/${asesmenId}/risiko/${risikoId}/penilaian`
+    : `/asesmen/${asesmenId}/risiko/${risikoId}/penilaian`
+  const keputusanPageUrl = `/asesmen/${asesmenId}/risiko/${risikoId}/keputusan`
 
   // Bento Mode Toggle (Kurva Skor | Matriks 5x5 | Evaluasi)
   const [bentoMode, setBentoMode] = useState<'kurva' | 'matriks' | 'evaluasi'>('kurva')
@@ -360,6 +362,7 @@ export const RisikoDetailPage: React.FC<RisikoDetailPageProps> = ({
 
   // Form Rencana Penanganan Baru
   const [rencanaForm, setRencanaForm] = useState({
+    kode: '',
     deskripsi_tindakan: '',
     kategori_penanganan: 'MITIGASI',
     target_selesai: '',
@@ -372,39 +375,53 @@ export const RisikoDetailPage: React.FC<RisikoDetailPageProps> = ({
   // Status kelayakan edit
   const statusAsesmen = asesmen?.status
   const isEditable = statusAsesmen === 'DRAFT' || statusAsesmen === 'DIKEMBALIKAN'
+  const hasKasubMitigasiArahan =
+    statusAsesmen === 'DIKEMBALIKAN' ||
+    (Array.isArray(risiko?.usulan_keputusan) &&
+      risiko.usulan_keputusan.some((u: any) => u.keputusan === 'MODIFIKASI' || u.kembalikan_ke_staff))
 
   // Filter Rencana Penanganan khusus untuk risiko ini
   const relatedRencana = React.useMemo(() => {
     if (!risikoId) return []
-    return rencanaList.filter((rc: any) => Number(rc.risiko_id) === Number(risikoId))
+    return rencanaList.filter(
+      (rc: any) =>
+        Number(rc.risiko_id) === Number(risikoId) ||
+        (Array.isArray(rc.risiko) && rc.risiko.some((item: any) => Number(item.id) === Number(risikoId)))
+    )
   }, [rencanaList, risikoId])
 
-  // Cari Inheren & Residual Penilaian
-  const inherenPenilaian = penilaianList.find((p: any) => p.jenis_penilaian === 'INHEREN') || risiko?.penilaian_inheren
-  const residualPenilaian = penilaianList.find((p: any) => p.jenis_penilaian === 'RESIDUAL') || risiko?.penilaian_residual
+  // Cari Inheren & Residual Penilaian via helper normalisasi
+  const normalizedRisiko = React.useMemo(
+    () => extractPenilaianRisiko(risiko, penilaianList),
+    [risiko, penilaianList]
+  )
+  const inherenNorm = normalizedRisiko.inheren
+  const residualNorm = normalizedRisiko.residual
+  const inherenPenilaian = inherenNorm?.raw
+  const residualPenilaian = residualNorm?.raw
 
   // Chart Data: Kurva Perbandingan Inheren vs Residual
   const chartData = [
     {
       metric: 'Kemungkinan',
-      Inheren: inherenPenilaian?.matriks?.skala_kemungkinan?.nilai ?? inherenPenilaian?.kemungkinan_skor ?? 0,
-      Residual: residualPenilaian?.matriks?.skala_kemungkinan?.nilai ?? residualPenilaian?.kemungkinan_skor ?? 0,
+      Inheren: inherenNorm?.kemungkinan ?? 0,
+      Residual: residualNorm?.kemungkinan ?? 0,
     },
     {
       metric: 'Dampak',
-      Inheren: inherenPenilaian?.matriks?.skala_dampak?.nilai ?? inherenPenilaian?.dampak_skor ?? 0,
-      Residual: residualPenilaian?.matriks?.skala_dampak?.nilai ?? residualPenilaian?.dampak_skor ?? 0,
+      Inheren: inherenNorm?.dampak ?? 0,
+      Residual: residualNorm?.dampak ?? 0,
     },
     {
       metric: 'Skor Total',
-      Inheren: inherenPenilaian?.matriks?.skor_risiko ?? inherenPenilaian?.skor_risiko ?? 0,
-      Residual: residualPenilaian?.matriks?.skor_risiko ?? residualPenilaian?.skor_risiko ?? 0,
+      Inheren: inherenNorm?.skor ?? 0,
+      Residual: residualNorm?.skor ?? 0,
     },
   ]
 
   // Hitung selisih penurunan skor
-  const skorInheren = inherenPenilaian?.matriks?.skor_risiko ?? 0
-  const skorResidual = residualPenilaian?.matriks?.skor_risiko ?? 0
+  const skorInheren = inherenNorm?.skor ?? 0
+  const skorResidual = residualNorm?.skor ?? 0
   const penurunanSkor = skorInheren > 0 && skorResidual > 0 ? skorInheren - skorResidual : 0
 
   // -------------------------------------------------------------
@@ -544,22 +561,33 @@ export const RisikoDetailPage: React.FC<RisikoDetailPageProps> = ({
 
   const submitRencanaMutation = useMutation({
     mutationFn: async () => {
-      return await api.post('/rencana-penanganan', {
-        asesmen_id: Number(asesmenId),
-        risiko_id: Number(risikoId),
-        ...rencanaForm,
-        pic_pegawai_id: rencanaForm.pic_pegawai_id ? Number(rencanaForm.pic_pegawai_id) : null,
-        pic_unit_id: rencanaForm.pic_unit_id ? Number(rencanaForm.pic_unit_id) : null,
+      const picId = Number(rencanaForm.pic_pegawai_id || session?.pegawai?.id || 0)
+      return await api.post(`/asesmen/${asesmenId}/rencana-penanganan`, {
+        kode: rencanaForm.kode.trim() || `RP-${risikoId}-${Date.now().toString().slice(-3)}`,
+        uraian: rencanaForm.deskripsi_tindakan,
+        kategori_penanganan: rencanaForm.kategori_penanganan,
+        target_selesai: rencanaForm.target_selesai,
+        pic_id: picId,
+        risiko_ids: [Number(risikoId)],
       })
     },
     onSuccess: () => {
       toast.success('Rencana penanganan baru berhasil dibuat.')
+      queryClient.invalidateQueries({ queryKey: ['asesmen-rencana-list', asesmenId] })
       queryClient.invalidateQueries({ queryKey: ['asesmen-rencana-penanganan', asesmenId] })
       invalidateSimrisDomains(queryClient, ['asesmen', 'rencana-penanganan'])
       setTambahRencanaModalOpen(false)
+      setRencanaForm({
+        kode: '',
+        deskripsi_tindakan: '',
+        kategori_penanganan: 'MITIGASI',
+        target_selesai: '',
+        pic_pegawai_id: '',
+        pic_unit_id: '',
+      })
     },
-    onError: () => {
-      toast.error('Gagal membuat rencana penanganan.')
+    onError: (err) => {
+      toast.error(getApiErrorMessage(err, 'Gagal membuat rencana penanganan.'))
     },
   })
 
@@ -675,27 +703,76 @@ export const RisikoDetailPage: React.FC<RisikoDetailPageProps> = ({
                 <Button
                   size="sm"
                   variant="outline"
-                  onClick={() => navigate(keputusanPageUrl)}
+                  onClick={() => navigate(penilaianPageUrl)}
                   className="btn-pill-secondary text-xs h-9 px-4"
                 >
                   <Sliders className="w-3.5 h-3.5 mr-1.5 text-[#C59B27]" />
                   Input Penilaian
                 </Button>
               )}
-              {isKasub && ['DRAFT', 'DIKEMBALIKAN', 'DIAJUKAN'].includes(statusAsesmen) && (
+              {isKasub &&
+                (asesmen?.dibuat_oleh ?? risiko?.asesmen?.dibuat_oleh) !== session?.user?.id &&
+                ['DIAJUKAN', 'DIREVIU'].includes(statusAsesmen) && (
                 <Button
                   size="sm"
                   onClick={() => navigate(keputusanPageUrl)}
                   className="btn-pill-primary text-xs h-9 px-4"
                 >
                   <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />
-                  Ajukan Usulan
+                  Usulan Keputusan Perlakuan Risiko
                 </Button>
               )}
             </>
           )}
         </div>
       </div>
+
+      {/* 1B. CARD CATATAN & PERTIMBANGAN REVIEW KASUB (KHUSUS STAFF SAAT DIKEMBALIKAN / USULAN KASUB) */}
+      {isStaff && hasKasubMitigasiArahan && (() => {
+        const latestUsulan = [...(risiko?.usulan_keputusan ?? [])].sort((a: any, b: any) => (b.id ?? 0) - (a.id ?? 0))[0]
+        const kasubReviews = (asesmen?.review ?? []).filter((rev: any) => rev.tahap === 'KASUB')
+        const lastKasubReview = kasubReviews[kasubReviews.length - 1]
+        const keputusanKasub = latestUsulan?.keputusan || lastKasubReview?.keputusan || 'MODIFIKASI'
+        const alasanKasub =
+          latestUsulan?.alasan ||
+          lastKasubReview?.catatan ||
+          'Silakan tambahkan Rencana Penanganan pada tab di bawah, lalu perbarui Penilaian Residual sebelum mengajukan ulang.'
+
+        return (
+          <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 sm:p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+                <p className="text-sm font-bold text-amber-950">
+                  Catatan &amp; Pertimbangan Review Kasub
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge className="bg-[#7A0C12] text-white text-[11px] font-bold rounded-full">
+                  Keputusan Perlakuan: {keputusanKasub} (Terkunci)
+                </Badge>
+                <Badge variant="outline" className="bg-white border-amber-300 text-amber-900 text-[11px] rounded-full">
+                  Dikembalikan ke Staff — Lampirkan Rencana Penanganan &amp; Nilai Ulang Residual
+                </Badge>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex-1 min-w-[240px] rounded-xl bg-white/85 border border-amber-200 px-3.5 py-2.5 text-xs text-slate-800 leading-relaxed">
+                <span className="font-semibold text-amber-900">Alasan Pertimbangan / Arahan Mitigasi: </span>
+                <span>{alasanKasub}</span>
+              </div>
+              <Button
+                size="sm"
+                onClick={() => navigate(`${penilaianPageUrl}?jenis=RESIDUAL`)}
+                className="bg-[#7A0C12] hover:bg-[#5E080D] text-white text-xs rounded-full px-4 h-9 shrink-0 cursor-pointer"
+              >
+                <Sliders className="w-3.5 h-3.5 mr-1.5 text-[#E8C96A]" />
+                Input / Perbarui Penilaian Residual
+              </Button>
+            </div>
+          </div>
+        )
+      })()}
 
       {/* 1B. CARD DESKRIPSI & SKENARIO RISIKO */}
       <div className="bg-white border border-slate-200/80 rounded-xl p-5 shadow-xs space-y-3">
@@ -926,10 +1003,10 @@ export const RisikoDetailPage: React.FC<RisikoDetailPageProps> = ({
                 <div className="py-16 text-center space-y-3 bg-slate-50/50 rounded-2xl border border-dashed border-slate-200">
                   <Sliders className="w-8 h-8 text-slate-300 mx-auto" />
                   <p className="text-xs text-slate-500">Penilaian Inheren dan Residual belum diinputkan.</p>
-                  {isEditable && (
+                  {(isStaff || (isKasub && (asesmen?.dibuat_oleh ?? risiko?.asesmen?.dibuat_oleh) === session?.user?.id)) && isEditable && (
                     <Button
                       size="sm"
-                      onClick={() => navigate(keputusanPageUrl)}
+                      onClick={() => navigate(penilaianPageUrl)}
                       className="btn-pill-primary text-xs h-8"
                     >
                       Input Penilaian Sekarang
@@ -971,6 +1048,11 @@ export const RisikoDetailPage: React.FC<RisikoDetailPageProps> = ({
                       />
                     </LineChart>
                   </ResponsiveContainer>
+                  {skorInheren > 0 && skorResidual === 0 && (
+                    <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-1.5 mt-2">
+                      Residual akan dinilai setelah rencana penanganan.
+                    </p>
+                  )}
                 </div>
               )}
             </div>
@@ -1143,7 +1225,7 @@ export const RisikoDetailPage: React.FC<RisikoDetailPageProps> = ({
 
           {/* Header Kanan: 2 Tombol Kapsul Sesuai Tab & Role */}
           <div className="flex items-center gap-2">
-            {bottomTab === 'soa' && isEditable && (
+            {bottomTab === 'soa' && isEditable && !(isKasub && (asesmen?.dibuat_oleh ?? risiko?.asesmen?.dibuat_oleh) !== session?.user?.id) && (
               <Button
                 size="sm"
                 variant="outline"
@@ -1155,7 +1237,7 @@ export const RisikoDetailPage: React.FC<RisikoDetailPageProps> = ({
               </Button>
             )}
 
-            {bottomTab === 'bukti' && isEditable && (
+            {bottomTab === 'bukti' && isEditable && !(isKasub && (asesmen?.dibuat_oleh ?? risiko?.asesmen?.dibuat_oleh) !== session?.user?.id) && (
               <Button
                 size="sm"
                 variant="outline"
@@ -1167,7 +1249,7 @@ export const RisikoDetailPage: React.FC<RisikoDetailPageProps> = ({
               </Button>
             )}
 
-            {bottomTab === 'rencana' && !isKasatker && isEditable && (
+            {bottomTab === 'rencana' && isStaff && hasKasubMitigasiArahan && (
               <Button
                 size="sm"
                 onClick={() => setTambahRencanaModalOpen(true)}
@@ -1176,6 +1258,11 @@ export const RisikoDetailPage: React.FC<RisikoDetailPageProps> = ({
                 <Plus className="w-3.5 h-3.5 mr-1" />
                 Buat Penanganan
               </Button>
+            )}
+            {bottomTab === 'rencana' && isStaff && statusAsesmen === 'DRAFT' && !hasKasubMitigasiArahan && (
+              <span className="text-[11px] text-slate-500 italic">
+                Rencana penanganan dilampirkan setelah dilakukan review dan arahan mitigasi oleh Kasub.
+              </span>
             )}
 
             {bottomTab === 'rencana' && isKasatker && risiko.keputusan_risiko && (
