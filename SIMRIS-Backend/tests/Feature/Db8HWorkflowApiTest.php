@@ -115,12 +115,12 @@ class Db8HWorkflowApiTest extends TestCase
     public function test_non_staff_cannot_submit_an_assessment(): void
     {
         $fixture = $this->createAssessmentFixture();
-        Sanctum::actingAs($fixture['kasub']);
+        Sanctum::actingAs($fixture['kabid']);
 
         $this->postJson('/api/v1/asesmen/'.$fixture['assessment']->id.'/submit')
             ->assertConflict()
             ->assertJsonFragment([
-                'message' => 'Hanya STAFF yang dapat mengajukan asesmen.',
+                'message' => 'Hanya STAFF atau KASUB yang dapat mengajukan asesmen.',
             ]);
 
         $this->assertDatabaseHas('asesmen_risiko', [
@@ -506,6 +506,14 @@ class Db8HWorkflowApiTest extends TestCase
         $this->postJson('/api/v1/risiko/'.$risk->id.'/keputusan', [
             'usulkan' => true,
             'keputusan' => 'MODIFIKASI',
+            'alasan' => 'Staff tidak boleh mengusulkan keputusan.',
+        ])->assertConflict();
+
+        Sanctum::actingAs($fixture['kasub']);
+
+        $this->postJson('/api/v1/risiko/'.$risk->id.'/keputusan', [
+            'usulkan' => true,
+            'keputusan' => 'MODIFIKASI',
             'alasan' => 'Usulan berdasarkan hasil evaluasi.',
         ])->assertCreated()
             ->assertJsonPath('data.keputusan', 'MODIFIKASI');
@@ -513,7 +521,7 @@ class Db8HWorkflowApiTest extends TestCase
         $this->assertDatabaseCount('usulan_keputusan', 1);
         $this->assertDatabaseCount('keputusan_risiko', 0);
 
-        Sanctum::actingAs($fixture['kasub']);
+        Sanctum::actingAs($fixture['kabid']);
 
         $this->postJson('/api/v1/risiko/'.$risk->id.'/keputusan', [
             'keputusan' => 'MITIGASI',

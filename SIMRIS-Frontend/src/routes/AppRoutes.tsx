@@ -28,6 +28,7 @@ const PeriodePenilaianPage = lazy(() => import('@/pages/periode/PeriodePenilaian
 const AsesmenListPage = lazy(() => import('@/pages/asesmen/AsesmenListPage').then(m => ({ default: m.AsesmenListPage })))
 const AsesmenDetailPage = lazy(() => import('@/pages/asesmen/AsesmenDetailPage').then(m => ({ default: m.AsesmenDetailPage })))
 const RisikoDetailPage = lazy(() => import('@/pages/asesmen/RisikoDetailPage').then(m => ({ default: m.RisikoDetailPage })))
+const RisikoKeputusanPage = lazy(() => import('@/pages/asesmen/RisikoKeputusanPage').then(m => ({ default: m.RisikoKeputusanPage })))
 const AntreanReviewPage = lazy(() => import('@/pages/asesmen/AntreanReviewPage').then(m => ({ default: m.AntreanReviewPage })))
 const MitigasiPusatPage = lazy(() => import('@/pages/mitigasi/MitigasiPusatPage').then(m => ({ default: m.MitigasiPusatPage })))
 const NotFoundPage = lazy(() => import('@/pages/common/NotFoundPage').then(m => ({ default: m.NotFoundPage })))
@@ -92,6 +93,7 @@ export const AppRoutes: React.FC = () => {
           <Route path="/asesmen-risiko" element={<AsesmenListPage isStaffWorkspace={false} />} />
           <Route path="/asesmen/:id" element={<AsesmenDetailPage isStaffWorkspace={false} />} />
           <Route path="/asesmen/:id/risiko/:risikoId" element={<RisikoDetailPage isStaffWorkspace={false} />} />
+          <Route path="/asesmen/:id/risiko/:risikoId/keputusan" element={<RisikoKeputusanPage isStaffWorkspace={false} />} />
           <Route path="/rencana-penanganan" element={<MitigasiPusatPage isStaffWorkspace={false} />} />
 
           {/* Metode & Master Risiko (SUPER_ADMIN) */}
@@ -170,6 +172,7 @@ export const AppRoutes: React.FC = () => {
           <Route path="/staff/asesmen" element={<AsesmenListPage isStaffWorkspace={true} />} />
           <Route path="/staff/asesmen/:id" element={<AsesmenDetailPage isStaffWorkspace={true} />} />
           <Route path="/staff/asesmen/:id/risiko/:risikoId" element={<RisikoDetailPage isStaffWorkspace={true} />} />
+          <Route path="/staff/asesmen/:id/risiko/:risikoId/keputusan" element={<RisikoKeputusanPage isStaffWorkspace={true} />} />
           <Route path="/staff/mitigasi" element={<MitigasiPusatPage isStaffWorkspace={true} />} />
           <Route path="/staff/referensi" element={<StaffReferensiPage />} />
           <Route path="/staff/mutasi" element={<StaffMutasiPage />} />

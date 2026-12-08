@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import * as z from 'zod'
+import ReCAPTCHA from 'react-google-recaptcha'
 import {
   signInWithEmailAndPassword,
   sendEmailVerification,
@@ -133,6 +134,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({ defaultTab = 'login' }) =>
   const [showPassword, setShowPassword] = useState(false)
   const [loginBanner, setLoginBanner] = useState<LoginBannerState | null>(null)
   const [logoError, setLogoError] = useState(false)
+  const recaptchaSiteKey = (import.meta.env.VITE_RECAPTCHA_SITE_KEY as string | undefined)?.trim() || ''
+  const recaptchaRef = useRef<ReCAPTCHA | null>(null)
+  const [recaptchaToken, setRecaptchaToken] = useState<string | null>(null)
+  const [recaptchaError, setRecaptchaError] = useState<string | null>(null)
 
   // Dev & Reset Password Modals
   const [isDevDialogOpen, setIsDevDialogOpen] = useState(false)
@@ -274,6 +279,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({ defaultTab = 'login' }) =>
   // --- HANDLER SIGN IN ---
   const onSubmitLogin = async (data: LoginFormValues) => {
     setLoginBanner(null)
+    setRecaptchaError(null)
+
+    if (recaptchaSiteKey && !recaptchaToken) {
+      setRecaptchaError('Silakan centang verifikasi Google reCAPTCHA terlebih dahulu.')
+      return
+    }
 
     if (!isFirebaseConfigured) {
       toast.info(
@@ -285,8 +296,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({ defaultTab = 'login' }) =>
 
     setIsSubmitting(true)
     try {
-      await loginWithFirebase(data.email.trim(), data.password)
+      await loginWithFirebase(data.email.trim(), data.password, recaptchaToken ?? undefined)
     } catch (err: any) {
+      recaptchaRef.current?.reset()
+      setRecaptchaToken(null)
       const firebaseMsg = mapFirebaseAuthError(err)
       if (firebaseMsg) {
         setLoginBanner({
@@ -317,7 +330,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({ defaultTab = 'login' }) =>
         return
       }
 
+      const recaptchaFieldError = err?.response?.data?.errors?.recaptcha_token?.[0] as string | undefined
+      if (recaptchaFieldError) {
+        setRecaptchaError(recaptchaFieldError)
+      }
+
       const serverMsg = getApiErrorMessage(err, 'Gagal melakukan autentikasi.')
+      toast.error(serverMsg)
       setLoginBanner({
         variant: 'error',
         title:
@@ -325,6 +344,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({ defaultTab = 'login' }) =>
             ? 'NIP Belum Terhubung'
             : code === 'EMPLOYEE_INACTIVE'
             ? 'Kepegawaian Nonaktif'
+            : err?.response?.status === 422
+            ? 'Validasi Gagal'
             : 'Gagal Masuk',
         message: serverMsg,
       })
@@ -726,11 +747,37 @@ export const LoginPage: React.FC<LoginPageProps> = ({ defaultTab = 'login' }) =>
                   )}
                 </div>
 
+                {recaptchaSiteKey && (
+                  <div className="space-y-1.5 pt-1">
+                    <div className="flex justify-center overflow-x-auto">
+                      <ReCAPTCHA
+                        ref={recaptchaRef}
+                        sitekey={recaptchaSiteKey}
+                        onChange={(token) => {
+                          setRecaptchaToken(token)
+                          setRecaptchaError(null)
+                        }}
+                        onExpired={() => {
+                          setRecaptchaToken(null)
+                          setRecaptchaError('Verifikasi reCAPTCHA kedaluwarsa. Silakan centang ulang.')
+                        }}
+                        onErrored={() => {
+                          setRecaptchaToken(null)
+                          setRecaptchaError('Gagal memuat Google reCAPTCHA. Periksa koneksi internet Anda.')
+                        }}
+                      />
+                    </div>
+                    {recaptchaError && (
+                      <p className="text-[11px] text-red-600 font-medium text-center">{recaptchaError}</p>
+                    )}
+                  </div>
+                )}
+
                 <div className="pt-1">
                   <Button
                     type="submit"
-                    disabled={isSubmitting}
-                    className="w-full h-11 rounded-xl bg-gradient-to-r from-[#88131B] to-[#6E0E15] hover:brightness-110 text-white font-semibold text-sm shadow-md shadow-[#88131B]/20 border border-transparent hover:border-[#E8C96A]/40 transition-all cursor-pointer"
+                    disabled={isSubmitting || (Boolean(recaptchaSiteKey) && !recaptchaToken)}
+                    className="w-full h-11 rounded-xl bg-gradient-to-r from-[#88131B] to-[#6E0E15] hover:brightness-110 text-white font-semibold text-sm shadow-md shadow-[#88131B]/20 border border-transparent hover:border-[#E8C96A]/40 transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                   >
                     {isSubmitting ? 'Memproses...' : 'Masuk'}
                   </Button>

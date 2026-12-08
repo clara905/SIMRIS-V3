@@ -37,7 +37,11 @@ class AsesmenRisikoPolicy
     public function create(User $user): bool
     {
         try {
-            return $this->roleScopeService->getActiveRoleCode($user) === 'STAFF';
+            return in_array(
+                $this->roleScopeService->getActiveRoleCode($user),
+                ['STAFF', 'KASUB'],
+                true
+            );
         } catch (LogicException) {
             return false;
         }
@@ -46,7 +50,13 @@ class AsesmenRisikoPolicy
     public function update(User $user, AsesmenRisiko $asesmen): bool
     {
         try {
-            if ($this->roleScopeService->getActiveRoleCode($user) !== 'STAFF') {
+            if (
+                ! in_array(
+                    $this->roleScopeService->getActiveRoleCode($user),
+                    ['STAFF', 'KASUB'],
+                    true
+                )
+            ) {
                 return false;
             }
 

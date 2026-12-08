@@ -301,7 +301,8 @@ export const StaffMutasiPage: React.FC = () => {
               </p>
               <div className="pt-1">
                 <Button onClick={handleOpenAjukan} size="sm" className="bg-[#88131B] hover:bg-[#6E0E15] text-white text-xs">
-                  + Buat Pengajuan Mutasi
+                  <Plus className="w-3.5 h-3.5 mr-1.5" />
+                  Buat Pengajuan Mutasi
                 </Button>
               </div>
             </div>

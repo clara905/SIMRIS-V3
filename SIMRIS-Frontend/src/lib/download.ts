@@ -1,4 +1,4 @@
-import { api } from '@/lib/api'
+import { api, getApiErrorMessage } from '@/lib/api'
 import { toast } from 'sonner'
 
 /**
@@ -26,9 +26,10 @@ export async function downloadAuthenticatedFile(
     }
 
     // Buat Blob URL dan trigger download browser
-    const contentType = typeof response.headers['content-type'] === 'string'
-      ? response.headers['content-type']
-      : 'application/octet-stream'
+    const contentType =
+      typeof response.headers['content-type'] === 'string'
+        ? response.headers['content-type']
+        : 'application/octet-stream'
 
     const blob = new Blob([response.data], {
       type: contentType,
@@ -45,8 +46,24 @@ export async function downloadAuthenticatedFile(
     toast.success('Berkas berhasil diunduh.', { id: toastId })
   } catch (error: any) {
     console.error('Download error:', error)
-    toast.error('Gagal mengunduh berkas. Pastikan Anda memiliki hak akses dokumen.', {
-      id: toastId,
-    })
+
+    let errorMessage = 'Gagal mengunduh berkas. Pastikan Anda memiliki hak akses dokumen.'
+    const blobData = error?.response?.data
+
+    if (blobData instanceof Blob) {
+      try {
+        const text = await blobData.text()
+        const parsed = JSON.parse(text)
+        if (parsed?.message && typeof parsed.message === 'string') {
+          errorMessage = parsed.message
+        }
+      } catch {
+        // Gunakan pesan fallback jika blob bukan JSON
+      }
+    } else {
+      errorMessage = getApiErrorMessage(error, errorMessage)
+    }
+
+    toast.error(errorMessage, { id: toastId })
   }
 }

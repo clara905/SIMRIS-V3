@@ -132,7 +132,7 @@ export const ExecutiveLayout: React.FC = () => {
       ]
     }
     if (path.startsWith('/dokumen')) {
-      return [homeSegment, { label: 'Aset & Kepatuhan', to: '/aset' }, { label: 'Dokumen Privat' }]
+      return [homeSegment, { label: 'Aset & Kepatuhan', to: '/aset' }, { label: 'Dokumen Bukti Dukung' }]
     }
     if (path.startsWith('/kontrol')) {
       return [
@@ -277,11 +277,11 @@ export const ExecutiveLayout: React.FC = () => {
               </NavLink>
             )}
             {canAccessDokumen && (
-              <NavLink to="/dokumen" className={subNavItemClass} title="Dokumen Privat">
+              <NavLink to="/dokumen" className={subNavItemClass} title="Bukti Dukung">
                 {({ isActive }) => (
                   <>
                     <FileText className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-[#E8C96A]' : 'text-slate-400'}`} />
-                    {!collapsed && <span>Dokumen Privat</span>}
+                    {!collapsed && <span>Bukti Dukung</span>}
                   </>
                 )}
               </NavLink>
@@ -361,7 +361,7 @@ export const ExecutiveLayout: React.FC = () => {
     <div className="min-h-screen flex bg-[#F6F6F8] text-slate-800 antialiased">
       {/* DESKTOP SIDEBAR: Collapsible */}
       <aside
-        className={`hidden lg:flex flex-col fixed inset-y-0 z-30 bg-white border-r border-slate-100 shadow-[2px_0_12px_-4px_rgba(15,23,42,0.03)] transition-all duration-200 ${
+        className={`hidden lg:flex flex-col fixed inset-y-0 left-0 z-30 bg-white border-r border-slate-100 shadow-[2px_0_12px_-4px_rgba(15,23,42,0.03)] transition-all duration-200 shrink-0 ${
           isSidebarCollapsed ? 'w-20' : 'w-64'
         }`}
       >
@@ -472,7 +472,7 @@ export const ExecutiveLayout: React.FC = () => {
       </Sheet>
 
       {/* MAIN CONTAINER */}
-      <div className={`flex-1 flex flex-col min-h-screen transition-all duration-200 ${isSidebarCollapsed ? 'lg:pl-20' : 'lg:pl-64'}`}>
+      <div className={`flex-1 min-w-0 w-full max-w-full overflow-x-hidden flex flex-col min-h-screen transition-all duration-200 ${isSidebarCollapsed ? 'lg:pl-20' : 'lg:pl-64'}`}>
         {/* TOPBAR MINIMALIS TRANSPARAN (Menyatu dengan canvas #F6F6F8) */}
         <header className="sticky top-0 z-20 h-16 bg-[#F6F6F8]/80 backdrop-blur-md px-4 sm:px-8 flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -540,7 +540,7 @@ export const ExecutiveLayout: React.FC = () => {
         </header>
 
         {/* CONTENT VIEWPORT DENGAN PADDING AIRY */}
-        <main className="flex-1 px-4 sm:px-8 pb-10">
+        <main className="flex-1 min-w-0 w-full max-w-full overflow-x-hidden px-4 sm:px-8 pb-10">
           <Outlet />
         </main>
       </div>

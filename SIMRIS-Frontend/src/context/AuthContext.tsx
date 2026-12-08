@@ -10,8 +10,8 @@ interface AuthContextType {
   session: AuthSessionData | null
   isLoading: boolean
   isAuthenticated: boolean
-  loginWithFirebase: (email: string, password: string) => Promise<void>
-  loginFirebase: (email: string, password: string) => Promise<void>
+  loginWithFirebase: (email: string, password: string, recaptchaToken?: string) => Promise<void>
+  loginFirebase: (email: string, password: string, recaptchaToken?: string) => Promise<void>
   loginDev: (username: string) => Promise<void>
   sendResetPassword: (email: string) => Promise<void>
   refreshMe: () => Promise<void>
@@ -85,7 +85,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }
 
   // 1. Firebase Email & Password Login
-  const loginWithFirebase = async (email: string, password: string) => {
+  const loginWithFirebase = async (email: string, password: string, recaptchaToken?: string) => {
     if (!isFirebaseConfigured || !auth) {
       throw new Error(
         'Firebase belum dikonfigurasi pada .env.local (VITE_FIREBASE_API_KEY kosong). Gunakan panel Mode Pengembangan untuk pengujian lokal tanpa Firebase.'
@@ -98,6 +98,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       const res = await api.post<ApiResponse<AuthSessionData>>('/auth/firebase', {
         id_token: idToken,
+        ...(recaptchaToken
+          ? {
+              recaptcha_token: recaptchaToken,
+              'g-recaptcha-response': recaptchaToken,
+            }
+          : {}),
       })
 
       saveAuthSession(res.data.data)

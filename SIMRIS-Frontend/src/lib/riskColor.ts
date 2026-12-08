@@ -1,57 +1,50 @@
+export type RiskTierCode = 'LOW' | 'MIDDLE' | 'HIGH';
+
 export interface RiskLevelStyle {
-    /** Background & text color for dense matrix/heatmap cells (e.g. bg-[#15803D] text-white) */
+    /** Background & text color for matrix/heatmap cells */
     cellBg: string;
-    /** Background & text color for badges/pills in tables and detail cards (e.g. bg-emerald-100 text-emerald-900) */
+    /** Background & text color for badges/pills in tables and detail cards */
     badgeClass: string;
-    /** Dot indicator color (e.g. bg-[#15803D]) */
+    /** Dot indicator color */
     dotColor: string;
-    /** Level number 1-5 */
-    level: 1 | 2 | 3 | 4 | 5;
+    /** Level number 1-3 (1 = Low, 2 = Middle, 3 = High) */
+    level: 1 | 2 | 3;
+    /** Canonical 3-tier code */
+    tier: RiskTierCode;
     /** Standard canonical label */
     label: string;
 }
 
-export const RISK_LEVEL_STYLES: Record<1 | 2 | 3 | 4 | 5, RiskLevelStyle> = {
+export const RISK_LEVEL_STYLES: Record<1 | 2 | 3, RiskLevelStyle> = {
     1: {
-        cellBg: 'bg-[#15803D] text-white',
-        badgeClass: 'bg-emerald-100 text-emerald-900 border-emerald-300',
-        dotColor: 'bg-[#15803D]',
+        cellBg: 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100/80',
+        badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+        dotColor: 'bg-emerald-500',
         level: 1,
-        label: 'Sangat Rendah',
+        tier: 'LOW',
+        label: 'Low',
     },
     2: {
-        cellBg: 'bg-[#65A30D] text-white',
-        badgeClass: 'bg-lime-100 text-lime-900 border-lime-300',
-        dotColor: 'bg-[#65A30D]',
+        cellBg: 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100/80',
+        badgeClass: 'bg-amber-50 text-amber-700 border-amber-200',
+        dotColor: 'bg-amber-500',
         level: 2,
-        label: 'Rendah',
+        tier: 'MIDDLE',
+        label: 'Middle',
     },
     3: {
-        cellBg: 'bg-[#EAB308] text-slate-950',
-        badgeClass: 'bg-amber-100 text-amber-900 border-amber-300',
-        dotColor: 'bg-[#EAB308]',
+        cellBg: 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100/80',
+        badgeClass: 'bg-rose-50 text-rose-700 border-rose-200',
+        dotColor: 'bg-rose-500',
         level: 3,
-        label: 'Sedang',
-    },
-    4: {
-        cellBg: 'bg-[#F97316] text-white',
-        badgeClass: 'bg-orange-100 text-orange-900 border-orange-300',
-        dotColor: 'bg-[#F97316]',
-        level: 4,
-        label: 'Tinggi',
-    },
-    5: {
-        cellBg: 'bg-[#DC2626] text-white',
-        badgeClass: 'bg-red-100 text-red-900 border-red-300',
-        dotColor: 'bg-[#DC2626]',
-        level: 5,
-        label: 'Sangat Tinggi',
+        tier: 'HIGH',
+        label: 'High',
     },
 };
 
 /**
- * Returns consistent risk level styling by prioritizing level code / name,
- * then falling back to level order or numeric score.
+ * Returns consistent 3-tier risk level styling (LOW, MIDDLE, HIGH)
+ * by prioritizing level code / name, then falling back to level order or numeric score.
  */
 export function getRiskLevelStyle(
     tingkatRisiko?: { kode?: string; nama?: string; urutan?: number } | null,
@@ -61,82 +54,87 @@ export function getRiskLevelStyle(
     const rawNama = (tingkatRisiko?.nama || '').trim().toUpperCase();
     const urutan = tingkatRisiko?.urutan;
 
-    // 1. Check Sangat Rendah / Sangat Tinggi first to avoid substring collision with Rendah / Tinggi
     if (
-        rawKode === 'SANGAT_RENDAH' ||
-        rawKode === 'SR' ||
-        rawNama.includes('SANGAT RENDAH') ||
-        rawNama === 'VERY LOW'
-    ) {
-        return RISK_LEVEL_STYLES[1];
-    }
-
-    if (
+        rawKode === 'HIGH' ||
+        rawKode === 'H' ||
+        rawKode === 'TINGGI' ||
+        rawKode === 'T' ||
         rawKode === 'SANGAT_TINGGI' ||
         rawKode === 'ST' ||
         rawKode === 'EXTREME' ||
         rawKode === 'CRITICAL' ||
-        rawNama.includes('SANGAT TINGGI') ||
-        rawNama === 'VERY HIGH' ||
-        rawNama === 'EKSTREM' ||
-        rawNama === 'EXTREME'
-    ) {
-        return RISK_LEVEL_STYLES[5];
-    }
-
-    // 2. Check other levels (Sedang, Tinggi, Rendah)
-    if (
-        rawKode === 'SEDANG' ||
-        rawKode === 'S' ||
-        rawKode === 'MEDIUM' ||
-        rawKode === 'MODERATE' ||
-        rawKode === 'M' ||
-        rawNama.includes('SEDANG') ||
-        rawNama === 'MEDIUM'
+        rawNama.includes('HIGH') ||
+        rawNama.includes('TINGGI') ||
+        rawNama === 'EXTREME' ||
+        rawNama === 'CRITICAL'
     ) {
         return RISK_LEVEL_STYLES[3];
     }
 
     if (
-        rawKode === 'TINGGI' ||
-        rawKode === 'T' ||
-        rawKode === 'HIGH' ||
-        rawKode === 'H' ||
-        rawNama.includes('TINGGI') ||
-        rawNama === 'HIGH'
-    ) {
-        return RISK_LEVEL_STYLES[4];
-    }
-
-    if (
-        rawKode === 'RENDAH' ||
-        rawKode === 'R' ||
-        rawKode === 'LOW' ||
-        rawKode === 'L' ||
-        rawNama.includes('RENDAH') ||
-        rawNama === 'LOW'
+        rawKode === 'MIDDLE' ||
+        rawKode === 'MEDIUM' ||
+        rawKode === 'MODERATE' ||
+        rawKode === 'M' ||
+        rawKode === 'SEDANG' ||
+        rawKode === 'S' ||
+        rawNama.includes('MIDDLE') ||
+        rawNama.includes('MEDIUM') ||
+        rawNama.includes('SEDANG')
     ) {
         return RISK_LEVEL_STYLES[2];
     }
 
-    // 3. Fallback to urutan (1 to 5)
+    if (
+        rawKode === 'LOW' ||
+        rawKode === 'L' ||
+        rawKode === 'RENDAH' ||
+        rawKode === 'R' ||
+        rawKode === 'SANGAT_RENDAH' ||
+        rawKode === 'SR' ||
+        rawNama.includes('LOW') ||
+        rawNama.includes('RENDAH')
+    ) {
+        return RISK_LEVEL_STYLES[1];
+    }
+
     if (typeof urutan === 'number') {
-        if (urutan === 1) return RISK_LEVEL_STYLES[1];
+        if (urutan <= 1) return RISK_LEVEL_STYLES[1];
         if (urutan === 2) return RISK_LEVEL_STYLES[2];
-        if (urutan === 3) return RISK_LEVEL_STYLES[3];
-        if (urutan === 4) return RISK_LEVEL_STYLES[4];
-        if (urutan >= 5) return RISK_LEVEL_STYLES[5];
+        return RISK_LEVEL_STYLES[3];
     }
 
-    // 4. Fallback to score (1-5 = Sangat Rendah, 6-10 = Rendah, 11-15 = Sedang, 16-20 = Tinggi, 21-25 = Sangat Tinggi)
+    // Score fallback: 1-4 = LOW, 5-12 = MIDDLE, 13-25 = HIGH
     if (typeof skor === 'number' && !isNaN(skor)) {
-        if (skor <= 5) return RISK_LEVEL_STYLES[1];
-        if (skor <= 10) return RISK_LEVEL_STYLES[2];
-        if (skor <= 15) return RISK_LEVEL_STYLES[3];
-        if (skor <= 20) return RISK_LEVEL_STYLES[4];
-        return RISK_LEVEL_STYLES[5];
+        if (skor <= 4) return RISK_LEVEL_STYLES[1];
+        if (skor <= 12) return RISK_LEVEL_STYLES[2];
+        return RISK_LEVEL_STYLES[3];
     }
 
-    // Default neutral fallback (Sedang / Level 3)
-    return RISK_LEVEL_STYLES[3];
+    return RISK_LEVEL_STYLES[2];
+}
+
+/**
+ * Aggregates risk level distribution map into canonical 3-tier counts (low, middle, high).
+ */
+export function summarizeThreeTierCounts(
+    counts?: Record<string, number | undefined> | null
+): { low: number; middle: number; high: number } {
+    if (!counts) {
+        return { low: 0, middle: 0, high: 0 };
+    }
+
+    let low = 0;
+    let middle = 0;
+    let high = 0;
+
+    for (const [key, val] of Object.entries(counts)) {
+        const numeric = Number(val) || 0;
+        const style = getRiskLevelStyle({ kode: key });
+        if (style.tier === 'LOW') low += numeric;
+        else if (style.tier === 'MIDDLE') middle += numeric;
+        else high += numeric;
+    }
+
+    return { low, middle, high };
 }

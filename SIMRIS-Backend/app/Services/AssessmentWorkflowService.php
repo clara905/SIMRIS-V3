@@ -27,8 +27,8 @@ class AssessmentWorkflowService
 
             $role = $this->roleScopeService->getActiveRoleCode($actor);
 
-            if ($role !== 'STAFF') {
-                throw new LogicException('Hanya STAFF yang dapat mengajukan asesmen.');
+            if (! in_array($role, ['STAFF', 'KASUB'], true)) {
+                throw new LogicException('Hanya STAFF atau KASUB yang dapat mengajukan asesmen.');
             }
 
             $accessibleUnitIds = $this->unitAccessService->getAccessibleUnitIds($actor);
@@ -113,8 +113,19 @@ class AssessmentWorkflowService
             }
 
             $oldStatus = $locked->status;
-            $locked->status = 'DIAJUKAN';
+            $locked->status = $role === 'KASUB' ? 'DIREVIU' : 'DIAJUKAN';
             $locked->save();
+
+            if ($role === 'KASUB') {
+                ReviewAsesmen::create([
+                    'asesmen_id' => $locked->id,
+                    'reviewer_id' => $actor->id,
+                    'tahap' => 'KASUB',
+                    'keputusan' => 'DISETUJUI',
+                    'catatan' => 'Diajukan mandiri oleh Kasub langsung ke jenjang Kabid.',
+                    'waktu' => now(),
+                ]);
+            }
 
             $this->auditService->record(
                 'ASESMEN_DIAJUKAN',

@@ -41,7 +41,7 @@ export const StaffLayout: React.FC = () => {
 
   const navItems = [
     { to: '/staff/beranda', label: 'Beranda', icon: Home },
-    { to: '/staff/asesmen', label: 'Asesmen Saya', icon: ShieldAlert },
+    { to: '/staff/asesmen', label: 'Asesmen Risiko', icon: ShieldAlert },
     { to: '/staff/mitigasi', label: 'Mitigasi', icon: ClipboardList },
     { to: '/staff/referensi', label: 'Referensi Unit', icon: FolderArchive },
     { to: '/staff/mutasi', label: 'Mutasi Saya', icon: UserCheck },
@@ -194,7 +194,7 @@ export const StaffLayout: React.FC = () => {
       </Sheet>
 
       {/* MAIN VIEWPORT */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-8 py-6">
+      <main className="flex-1 min-w-0 max-w-7xl w-full mx-auto overflow-x-hidden px-4 sm:px-8 py-6">
         <Outlet />
       </main>
     </div>

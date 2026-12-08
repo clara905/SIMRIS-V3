@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Services\AuditService;
 use App\Services\Contracts\FirebaseTokenVerifier;
 use App\Services\FirebaseAuthFactory;
+use App\Services\RecaptchaService;
 use App\Services\RoleScopeService;
 use App\Services\UserSessionPayloadService;
 use Exception;
@@ -28,6 +29,7 @@ class AuthController extends Controller
         private readonly RoleScopeService $roleScopeService,
         private readonly AuditService $auditService,
         private readonly FirebaseAuthFactory $firebaseAuthFactory,
+        private readonly RecaptchaService $recaptchaService,
     ) {}
 
     /**
@@ -265,7 +267,12 @@ class AuthController extends Controller
     {
         $validated = $request->validate([
             'id_token' => ['required', 'string'],
+            'recaptcha_token' => ['nullable', 'string'],
+            'g-recaptcha-response' => ['nullable', 'string'],
         ]);
+
+        $recaptchaToken = $validated['recaptcha_token'] ?? $validated['g-recaptcha-response'] ?? null;
+        $this->recaptchaService->verify($recaptchaToken, $request->ip());
 
         $payload = $this->verifyFirebaseTokenOrAbort($validated['id_token']);
 

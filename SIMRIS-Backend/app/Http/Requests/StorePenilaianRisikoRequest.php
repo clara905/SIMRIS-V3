@@ -39,15 +39,15 @@ class StorePenilaianRisikoRequest extends FormRequest
                 Rule::in(['INHEREN', 'RESIDUAL']),
             ],
             'alasan_kemungkinan' => [
-                'required',
+                'nullable',
                 'string',
             ],
             'alasan_dampak' => [
-                'required',
+                'nullable',
                 'string',
             ],
             'kesimpulan' => [
-                'required',
+                'nullable',
                 'string',
             ],
         ];

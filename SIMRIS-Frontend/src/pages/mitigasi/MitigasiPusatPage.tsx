@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query'
+import { useSearchParams } from 'react-router-dom'
 import { api } from '@/lib/api'
 import { useAuth } from '@/context/AuthContext'
 import { downloadAuthenticatedFile } from '@/lib/download'
@@ -65,9 +66,12 @@ export const MitigasiPusatPage: React.FC<MitigasiPusatPageProps> = ({
   const role = session?.active_role || 'STAFF'
   const isStaff = role === 'STAFF'
 
+  const [searchParams] = useSearchParams()
+  const initialStatus = (searchParams.get('status') || 'ALL').toUpperCase()
+
   // Selected Asesmen Filter
   const [selectedAsesmenId, setSelectedAsesmenId] = useState<string>('')
-  const [statusFilter, setStatusFilter] = useState<string>('ALL')
+  const [statusFilter, setStatusFilter] = useState<string>(initialStatus)
 
   // Modal & Drawer States
   const [laporModalOpen, setLaporModalOpen] = useState(false)

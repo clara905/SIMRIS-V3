@@ -402,13 +402,18 @@ export const KontrolSopPage: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* HEADER SECTION */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-xl border border-slate-200/80 shadow-xs">
         <div className="space-y-1">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2.5">
             <FileCheck2 className="w-5 h-5 text-[#88131B]" />
             <h2 className="text-xl font-bold tracking-tight text-slate-900">
               Kontrol Keamanan &amp; SOP Bidang
             </h2>
+            {!canManage && (
+              <Badge className="bg-slate-100 text-slate-700 border border-slate-200 text-[11px] font-semibold rounded-full px-2.5 py-0.5">
+                Mode Baca (Read-Only Bidang Induk)
+              </Badge>
+            )}
           </div>
           <p className="text-xs text-slate-500">
             Daftar klausul kontrol pengamanan informasi dan dokumen versi SOP tingkat Bidang (kelola khusus KABID, baca oleh Subbidang/Staff)

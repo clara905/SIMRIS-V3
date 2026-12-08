@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'diusulkan_oleh',
     'keputusan',
     'alasan',
+    'kembalikan_ke_staff',
     'diusulkan_pada',
 ])]
 class UsulanKeputusan extends Model
@@ -24,6 +25,7 @@ class UsulanKeputusan extends Model
         return [
             'risiko_id' => 'integer',
             'diusulkan_oleh' => 'integer',
+            'kembalikan_ke_staff' => 'boolean',
             'diusulkan_pada' => 'datetime',
         ];
     }

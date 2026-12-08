@@ -35,6 +35,12 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({
   if (s === 'TERIMA') {
     return <span className={`inline-flex items-center rounded-full px-3 py-0.5 text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 ${className}`}>Terima</span>
   }
+  if (s === 'ACCEPT' || s === 'ACCEPTED') {
+    return <span className={`inline-flex items-center rounded-full px-3 py-0.5 text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 ${className}`}>ACCEPTED</span>
+  }
+  if (s === 'REJECT' || s === 'REJECTED') {
+    return <span className={`inline-flex items-center rounded-full px-3 py-0.5 text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200 ${className}`}>REJECTED</span>
+  }
 
   // 1. Jenis Unit Organisasi
   if (type === 'unit') {

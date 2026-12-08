@@ -115,24 +115,30 @@ export const AntreanReviewPage: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-white p-6 rounded-xl border border-slate-200/80 shadow-xs">
         <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
               Antrean Review Asesmen Berjenjang
             </h1>
-            <Badge className="bg-[#88131B] text-white text-xs px-2 py-0.5">
+            <Badge className="bg-rose-50 text-[#7A0C12] border border-rose-200 text-xs px-2.5 py-0.5 rounded-full font-semibold">
               Tahap: {role}
             </Badge>
+            {role === 'KASUB' && session?.role_scope?.unit_nama && (
+              <Badge variant="outline" className="text-xs px-2.5 py-0.5 rounded-full gap-1.5 text-slate-700 border-slate-200 bg-slate-50">
+                <Building2 className="w-3 h-3 text-slate-500" />
+                {session.role_scope.unit_nama}
+              </Badge>
+            )}
           </div>
-          <p className="text-sm text-slate-500 mt-1">
-            Daftar pengajuan asesmen risiko yang membutuhkan penelaahan, reviu kesesuaian kontrol, dan keputusan persetujuan.
+          <p className="text-xs sm:text-sm text-slate-500 mt-1">
+            Daftar pengajuan asesmen risiko yang membutuhkan penelaahan, reviu kesesuaian kontrol, dan keputusan persetujuan atau pengembalian dengan catatan.
           </p>
         </div>
       </div>
 
       {/* Table Antrean */}
-      <Card className="border border-slate-200 shadow-2xs overflow-hidden bg-white">
+      <Card className="rounded-xl border border-slate-200/80 shadow-xs overflow-hidden bg-white">
         <div className="overflow-x-auto">
           <Table>
             <TableHeader className="bg-slate-50/80">

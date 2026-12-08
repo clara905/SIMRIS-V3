@@ -210,9 +210,13 @@ export interface RingkasanAsesmen {
 }
 
 export interface RingkasanRisikoLevel {
-  H: number
-  M: number
-  L: number
+  LOW?: number
+  MIDDLE?: number
+  HIGH?: number
+  H?: number
+  M?: number
+  L?: number
+  [key: string]: number | undefined
 }
 
 export interface RingkasanRisiko {
@@ -263,6 +267,7 @@ export interface HeatmapTingkatRisiko {
 }
 
 export interface HeatmapMatriksCell {
+  matriks_id?: number
   kemungkinan: HeatmapKemungkinan
   dampak: HeatmapDampak
   skor: number

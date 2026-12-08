@@ -52,8 +52,11 @@ class RisikoPolicy
     {
         try {
             if (
-                $this->roleScopeService->getActiveRoleCode($user)
-                !== 'STAFF'
+                ! in_array(
+                    $this->roleScopeService->getActiveRoleCode($user),
+                    ['STAFF', 'KASUB'],
+                    true
+                )
             ) {
                 return false;
             }
@@ -76,8 +79,11 @@ class RisikoPolicy
     ): bool {
         try {
             if (
-                $this->roleScopeService->getActiveRoleCode($user)
-                !== 'STAFF'
+                ! in_array(
+                    $this->roleScopeService->getActiveRoleCode($user),
+                    ['STAFF', 'KASUB'],
+                    true
+                )
             ) {
                 return false;
             }

@@ -159,10 +159,9 @@ export const MetodeRisikoPage: React.FC = () => {
           { nilai: 5, nama: 'Sangat Tinggi', deskripsi: 'Dampak katastropik kelumpuhan total' },
         ],
         tingkat_risiko: [
-          { kode: 'RENDAH', nama: 'Rendah', urutan: 1 },
-          { kode: 'SEDANG', nama: 'Sedang', urutan: 2 },
-          { kode: 'TINGGI', nama: 'Tinggi', urutan: 3 },
-          { kode: 'SANGAT_TINGGI', nama: 'Sangat Tinggi', urutan: 4 },
+          { kode: 'LOW', nama: 'Low', urutan: 1 },
+          { kode: 'MIDDLE', nama: 'Middle', urutan: 2 },
+          { kode: 'HIGH', nama: 'High', urutan: 3 },
         ],
         matriks: [] as any[],
       };
@@ -170,17 +169,16 @@ export const MetodeRisikoPage: React.FC = () => {
       for (let k = 1; k <= 5; k++) {
         for (let d = 1; d <= 5; d++) {
           const skor = k * d;
-          let tingkat = 'RENDAH';
-          if (skor >= 16) tingkat = 'SANGAT_TINGGI';
-          else if (skor >= 10) tingkat = 'TINGGI';
-          else if (skor >= 5) tingkat = 'SEDANG';
+          let tingkat = 'LOW';
+          if (skor >= 13) tingkat = 'HIGH';
+          else if (skor >= 5) tingkat = 'MIDDLE';
 
           payload.matriks.push({
             kemungkinan_nilai: k,
             dampak_nilai: d,
             tingkat_risiko_kode: tingkat,
             skor: skor,
-            rekomendasi_keputusan: skor >= 16 ? 'MITIGASI_SEGERA' : skor >= 10 ? 'MITIGASI' : skor >= 5 ? 'PANTAU' : 'TERIMA',
+            rekomendasi_keputusan: skor >= 13 ? 'MODIFIKASI' : skor >= 5 ? 'MODIFIKASI' : 'TERIMA',
           });
         }
       }
@@ -838,7 +836,7 @@ const KerentananBatchModal = React.memo<{
             onClick={() => setRows((prev) => [...prev, { kode: '', nama: '' }])}
             className="btn-pill-secondary text-xs h-8"
           >
-            <Plus className="w-3.5 h-3.5 mr-1" /> + Tambah Baris Kerentanan
+            <Plus className="w-3.5 h-3.5 mr-1" /> Tambah Baris Kerentanan
           </Button>
         </div>
 
@@ -1011,7 +1009,7 @@ const AncamanBatchModal = React.memo<{
             onClick={() => setRows((prev) => [...prev, { kode: '', nama: '', sumber_kodes: ['S'] }])}
             className="btn-pill-secondary text-xs h-8"
           >
-            <Plus className="w-3.5 h-3.5 mr-1" /> + Tambah Baris Ancaman
+            <Plus className="w-3.5 h-3.5 mr-1" /> Tambah Baris Ancaman
           </Button>
         </div>
 
@@ -1572,7 +1570,7 @@ const MasterRiskGlobalSection: React.FC<{ isSuperAdmin: boolean }> = ({ isSuperA
                     }}
                     className="btn-pill-primary text-xs h-9 px-4"
                   >
-                    <Plus className="w-3.5 h-3.5 mr-1" /> + Input Multi-Baris Ancaman
+                    <Plus className="w-3.5 h-3.5 mr-1" /> Input Multi-Baris Ancaman
                   </Button>
                 </>
               )}
@@ -1819,7 +1817,7 @@ const MasterRiskGlobalSection: React.FC<{ isSuperAdmin: boolean }> = ({ isSuperA
                     }}
                     className="btn-pill-primary text-xs h-9 px-4"
                   >
-                    <Plus className="w-3.5 h-3.5 mr-1" /> + Input Multi-Baris Kerentanan
+                    <Plus className="w-3.5 h-3.5 mr-1" /> Input Multi-Baris Kerentanan
                   </Button>
                 </>
               )}

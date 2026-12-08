@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'diputuskan_oleh',
     'keputusan',
     'alasan',
+    'tindak_lanjut',
     'diputuskan_pada',
 ])]
 class KeputusanRisiko extends Model
@@ -34,6 +35,11 @@ class KeputusanRisiko extends Model
     }
 
     public function pembuat(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'diputuskan_oleh');
+    }
+
+    public function pemutus(): BelongsTo
     {
         return $this->belongsTo(User::class, 'diputuskan_oleh');
     }

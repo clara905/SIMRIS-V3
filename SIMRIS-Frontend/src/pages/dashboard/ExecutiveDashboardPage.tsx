@@ -5,6 +5,7 @@ import { api } from '@/lib/api'
 import { useAuth } from '@/context/AuthContext'
 import { LIVE_POLL_FAST, LIVE_POLL_NORMAL } from '@/lib/realtime'
 import { RiskHeatmap } from '@/components/risk/RiskHeatmap'
+import { summarizeThreeTierCounts, getRiskLevelStyle, type RiskTierCode } from '@/lib/riskColor'
 import { StatusBadge } from '@/components/shared/StatusBadge'
 import { sortUnitsHierarchically, formatUnitOptionLabel } from '@/lib/unitSort'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
@@ -43,6 +44,7 @@ import type {
   PaginatedResponse,
   DashboardSummaryData,
   HeatmapData,
+  HeatmapMatriksCell,
   JenisPenilaianRisiko,
   UnitOrganisasi,
   PeriodePenilaian,
@@ -73,12 +75,16 @@ export const ExecutiveDashboardPage: React.FC = () => {
   const role = session?.active_role || 'SUPER_ADMIN'
   const isSuperAdmin = role === 'SUPER_ADMIN'
   const isAdminSatker = role === 'ADMIN_SATKER'
+  const isKasub = role === 'KASUB'
+  const activeUnitName = session?.role_scope?.unit_nama
   const isGovernanceEligible = isSuperAdmin || isAdminSatker
 
   // Filter Bar State
   const [selectedUnit, setSelectedUnit] = useState<string>('ALL')
   const [selectedPeriode, setSelectedPeriode] = useState<string>('ALL')
   const [jenisPenilaian, setJenisPenilaian] = useState<JenisPenilaianRisiko>('RESIDUAL')
+  const [selectedRiskTier, setSelectedRiskTier] = useState<RiskTierCode | null>(null)
+  const [selectedHeatmapCell, setSelectedHeatmapCell] = useState<HeatmapMatriksCell | null>(null)
 
   // Multi-Dashboard Perspective Tabs
   const [activeTab, setActiveTab] = useState<'eksekutif' | 'analitik' | 'aset_mitigasi' | 'tata_kelola'>('eksekutif')
@@ -198,22 +204,25 @@ export const ExecutiveDashboardPage: React.FC = () => {
     if (activeTab === 'eksekutif') refetchHeatmap()
   }
 
-  // Data Grouped Bar Chart Risiko: Inheren vs Residual
+  const inherenTierCounts = summarizeThreeTierCounts(summaryData?.ringkasan_risiko?.inheren)
+  const residualTierCounts = summarizeThreeTierCounts(summaryData?.ringkasan_risiko?.residual)
+
+  // Data Grouped Bar Chart Risiko: Inheren vs Residual (3 Tingkatan: High, Middle, Low)
   const risikoChartData = [
     {
-      level: 'Tinggi (H)',
-      Inheren: summaryData?.ringkasan_risiko?.inheren?.H ?? 0,
-      Residual: summaryData?.ringkasan_risiko?.residual?.H ?? 0,
+      level: 'High',
+      Inheren: inherenTierCounts.high,
+      Residual: residualTierCounts.high,
     },
     {
-      level: 'Sedang (M)',
-      Inheren: summaryData?.ringkasan_risiko?.inheren?.M ?? 0,
-      Residual: summaryData?.ringkasan_risiko?.residual?.M ?? 0,
+      level: 'Middle',
+      Inheren: inherenTierCounts.middle,
+      Residual: residualTierCounts.middle,
     },
     {
-      level: 'Rendah (L)',
-      Inheren: summaryData?.ringkasan_risiko?.inheren?.L ?? 0,
-      Residual: summaryData?.ringkasan_risiko?.residual?.L ?? 0,
+      level: 'Low',
+      Inheren: inherenTierCounts.low,
+      Residual: residualTierCounts.low,
     },
   ]
 
@@ -239,16 +248,25 @@ export const ExecutiveDashboardPage: React.FC = () => {
       {/* ------------------------------------------------------------- */}
       {/* TOP HEADER & FILTER BAR                                       */}
       {/* ------------------------------------------------------------- */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white p-6 rounded-3xl border border-slate-200/60 shadow-[0_2px_12px_-4px_rgba(15,23,42,0.05)]">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white p-6 rounded-xl border border-slate-200/80 shadow-xs">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2.5">
             <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900">
-              Dashboard Eksekutif SIMRIS
+              {isKasub ? 'Dashboard Subbidang / Seksi' : 'Dashboard Eksekutif SIMRIS'}
             </h2>
-            <span className="h-2 w-2 rounded-full bg-[#C59B27]" />
+            {isKasub && activeUnitName ? (
+              <Badge className="bg-rose-50 text-[#7A0C12] border border-rose-200 font-semibold text-xs px-2.5 py-0.5 rounded-full gap-1.5">
+                <Building2 className="w-3 h-3" />
+                {activeUnitName}
+              </Badge>
+            ) : (
+              <span className="h-2 w-2 rounded-full bg-[#C59B27]" />
+            )}
           </div>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Pusat monitoring profil risiko keamanan informasi, status mitigasi, dan tata kelola unit
+          <p className="text-xs text-slate-500 mt-1">
+            {isKasub
+              ? 'Ringkasan profil risiko Subbidang, antrean review asesmen, progres mitigasi, dan distribusi Low / Middle / High'
+              : 'Pusat monitoring profil risiko keamanan informasi, status mitigasi, dan tata kelola unit'}
           </p>
         </div>
 
@@ -442,9 +460,17 @@ export const ExecutiveDashboardPage: React.FC = () => {
                 <span className="text-xs font-normal text-slate-500 ml-1.5">item</span>
               </div>
             )}
-            <p className="text-[11px] text-slate-500 font-mono">
-              Residual H: <strong className="text-red-600">{summaryData?.ringkasan_risiko?.residual?.H ?? 0}</strong>, M: <strong className="text-amber-600">{summaryData?.ringkasan_risiko?.residual?.M ?? 0}</strong>, L: <strong className="text-green-600">{summaryData?.ringkasan_risiko?.residual?.L ?? 0}</strong>
-            </p>
+            <div className="flex flex-wrap items-center gap-2 text-[11px] pt-1">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 font-semibold tabular-nums">
+                High: {residualTierCounts.high}
+              </span>
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 font-semibold tabular-nums">
+                Middle: {residualTierCounts.middle}
+              </span>
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold tabular-nums">
+                Low: {residualTierCounts.low}
+              </span>
+            </div>
           </CardContent>
         </Card>
 
@@ -486,19 +512,80 @@ export const ExecutiveDashboardPage: React.FC = () => {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             {/* Kolom Kiri: Heatmap 5x5 */}
             <div className="lg:col-span-7">
-              <Card className="rounded-3xl border border-slate-200/60 shadow-[0_2px_12px_-4px_rgba(15,23,42,0.05)] bg-white h-full">
-                <CardContent className="p-6">
+              <Card className="rounded-xl border border-slate-200/80 shadow-xs bg-white h-full">
+                <CardContent className="p-6 space-y-4">
                   {isHeatmapLoading ? (
                     <div className="space-y-3">
                       <Skeleton className="h-6 w-48 rounded-full" />
                       <Skeleton className="h-64 w-full rounded-2xl" />
                     </div>
                   ) : (
-                    <RiskHeatmap
-                      matriks={heatmapData?.matriks || []}
-                      jenisPenilaian={jenisPenilaian}
-                      onJenisChange={setJenisPenilaian}
-                    />
+                    <>
+                      <RiskHeatmap
+                        matriks={heatmapData?.matriks || []}
+                        jenisPenilaian={jenisPenilaian}
+                        onJenisChange={(jenis) => {
+                          setJenisPenilaian(jenis)
+                          setSelectedHeatmapCell(null)
+                        }}
+                        selectedTier={selectedRiskTier}
+                        selectedCell={
+                          selectedHeatmapCell
+                            ? {
+                                kemungkinan: selectedHeatmapCell.kemungkinan?.nilai ?? 0,
+                                dampak: selectedHeatmapCell.dampak?.nilai ?? 0,
+                              }
+                            : null
+                        }
+                        onCellClick={(cell) => {
+                          const isSame =
+                            selectedHeatmapCell?.kemungkinan?.nilai === cell.kemungkinan?.nilai &&
+                            selectedHeatmapCell?.dampak?.nilai === cell.dampak?.nilai
+                          setSelectedHeatmapCell(isSame ? null : cell)
+                          setSelectedRiskTier(isSame ? null : getRiskLevelStyle(cell.tingkat_risiko, cell.skor).tier)
+                        }}
+                        onTierClick={(tier) => {
+                          setSelectedRiskTier(tier)
+                          setSelectedHeatmapCell(null)
+                        }}
+                      />
+
+                      {(selectedRiskTier || selectedHeatmapCell) && (
+                        <div className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200/80 text-xs">
+                          <div className="flex flex-wrap items-center gap-2 text-slate-700">
+                            <span className="font-semibold">Filter Aktif:</span>
+                            {selectedHeatmapCell ? (
+                              <span>
+                                Sel K{selectedHeatmapCell.kemungkinan?.nilai} &times; D{selectedHeatmapCell.dampak?.nilai} (Skor {selectedHeatmapCell.skor}) &bull;{' '}
+                                <strong>{selectedHeatmapCell.jumlah_risiko} risiko</strong>
+                              </span>
+                            ) : (
+                              <span>
+                                Tingkat <strong>{selectedRiskTier}</strong> ({jenisPenilaian})
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <Link
+                              to="/asesmen"
+                              className="font-semibold text-[#7A0C12] hover:underline inline-flex items-center gap-1"
+                            >
+                              Lihat Asesmen <ArrowRight className="w-3 h-3" />
+                            </Link>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedRiskTier(null)
+                                setSelectedHeatmapCell(null)
+                              }}
+                              className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-600 hover:text-slate-900 cursor-pointer"
+                            >
+                              Reset
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </>
                   )}
                 </CardContent>
               </Card>
@@ -921,7 +1008,7 @@ export const ExecutiveDashboardPage: React.FC = () => {
                 <div className="p-3 rounded-xl bg-slate-50 border flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <FileText className="w-4 h-4 text-[#C59B27]" />
-                    <span className="font-semibold text-slate-800">Dokumen Privat &amp; Bukti</span>
+                    <span className="font-semibold text-slate-800">Dokumen Bukti Dukung</span>
                   </div>
                   <Button asChild size="sm" variant="outline" className="h-7 text-xs">
                     <Link to="/dokumen">Akses</Link>

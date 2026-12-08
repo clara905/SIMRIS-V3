@@ -172,13 +172,13 @@
                 <td class="meta-label">Nomor Seri & Versi:</td>
                 <td class="meta-val"><strong>{{ $asesmen->seri->kode ?? '-' }}</strong> (Versi {{ $asesmen->nomor_versi }})</td>
                 <td class="meta-label">Unit Kerja / Satker:</td>
-                <td class="meta-val">{{ $asesmen->unit->nama_unit ?? '-' }} ({{ $asesmen->unit->jenis_unit ?? '-' }})</td>
+                <td class="meta-val">{{ $asesmen->unit->nama ?? '-' }} ({{ $asesmen->unit->jenis ?? '-' }})</td>
             </tr>
             <tr>
                 <td class="meta-label">Periode Penilaian:</td>
-                <td class="meta-val">{{ $asesmen->periode->nama_periode ?? '-' }} (Tahun {{ $asesmen->periode->tahun ?? '-' }})</td>
+                <td class="meta-val">{{ $asesmen->periode->nama_periode ?? '-' }}</td>
                 <td class="meta-label">Metode Risiko:</td>
-                <td class="meta-val">{{ $asesmen->versiMetode->nama_metode ?? '-' }} (Versi {{ $asesmen->versiMetode->versi ?? '-' }})</td>
+                <td class="meta-val">{{ $asesmen->versiMetode->nama ?? '-' }} ({{ $asesmen->versiMetode->kode_versi ?? '-' }})</td>
             </tr>
             <tr>
                 <td class="meta-label">Status Asesmen:</td>
@@ -188,7 +188,7 @@
                     </span>
                 </td>
                 <td class="meta-label">Penyusun / Tanggal:</td>
-                <td class="meta-val">{{ $asesmen->pembuat->name ?? '-' }} / {{ $asesmen->created_at ? $asesmen->created_at->format('d/m/Y H:i') : '-' }}</td>
+                <td class="meta-val">{{ $asesmen->pembuat?->pegawai?->nama ?? $asesmen->pembuat?->username ?? '-' }} / {{ $asesmen->dibuat_pada ? \Carbon\Carbon::parse($asesmen->dibuat_pada)->format('d/m/Y H:i') : '-' }}</td>
             </tr>
         </table>
     </div>
@@ -212,40 +212,47 @@
         <tbody>
             @forelse($asesmen->risiko as $index => $item)
                 @php
-                    $inhMatriks = $item->penilaianInheren->matriks ?? null;
-                    $resMatriks = $item->penilaianResidual->matriks ?? null;
-                    $tingkatInh = $inhMatriks->tingkatRisiko->nama ?? '-';
-                    $tingkatRes = $resMatriks->tingkatRisiko->nama ?? '-';
+                    $penilaianInh = $item->penilaianRisiko->firstWhere('jenis_penilaian', 'INHEREN');
+                    $penilaianRes = $item->penilaianRisiko->firstWhere('jenis_penilaian', 'RESIDUAL');
+                    $inhMatriks = $penilaianInh?->matriks;
+                    $resMatriks = $penilaianRes?->matriks;
+                    $tingkatInh = $inhMatriks?->tingkatRisiko?->nama ?? '-';
+                    $tingkatRes = $resMatriks?->tingkatRisiko?->nama ?? '-';
+                    $asetNames = $item->risikoAset
+                        ->map(fn ($ra) => $ra->nama_aset_snapshot ?: $ra->aset?->nama)
+                        ->filter()
+                        ->implode(', ');
+                    $itemKontrols = ($kontrolByRisiko ?? collect())->get($item->id, collect());
                 @endphp
                 <tr>
                     <td class="text-center">{{ $index + 1 }}</td>
-                    <td class="text-center"><strong>{{ $item->kode_risiko }}</strong></td>
-                    <td>{{ $item->aset }}</td>
+                    <td class="text-center"><strong>{{ $item->kode ?? '-' }}</strong></td>
+                    <td>{{ $asetNames !== '' ? $asetNames : '-' }}</td>
                     <td>
-                        <strong>Skenario:</strong> {{ $item->skenario }}<br>
-                        <span style="color: #64748b;">Kerentanan: {{ $item->kerentanan->nama ?? $item->kerentanan_teks ?? '-' }}</span>
+                        <strong>Skenario:</strong> {{ $item->skenario ?? '-' }}<br>
+                        <span style="color: #64748b;">Kerentanan: {{ $item->kerentanan->nama ?? $item->uraian_kerentanan ?? '-' }}</span>
                     </td>
                     <td>
                         @php
                             $sumberDisplay = ($item->sumberAncamanList && $item->sumberAncamanList->isNotEmpty())
                                 ? $item->sumberAncamanList->map(fn ($s) => $s->kode ?: $s->nama)->filter()->implode(', ')
-                                : ($item->sumberAncaman->nama ?? $item->sumber_ancaman_teks ?? '-');
+                                : ($item->sumberAncaman->nama ?? '-');
                         @endphp
-                        <strong>Ancaman:</strong> {{ $item->ancaman->nama ?? $item->ancaman_teks ?? '-' }}<br>
+                        <strong>Ancaman:</strong> {{ $item->ancaman->nama ?? '-' }}<br>
                         <span style="color: #64748b;">Sumber: {{ $sumberDisplay }}</span>
                     </td>
                     <td class="text-center">
-                        K: {{ $item->penilaianInheren->skalaKemungkinan->urutan ?? '-' }} | D: {{ $item->penilaianInheren->skalaDampak->urutan ?? '-' }}<br>
-                        Skor: <strong>{{ $item->penilaianInheren->skor ?? '-' }}</strong><br>
-                        <span class="badge {{ str_contains(strtoupper($tingkatInh), 'TINGGI') ? 'badge-danger' : (str_contains(strtoupper($tingkatInh), 'SEDANG') ? 'badge-warning' : 'badge-success') }}">
+                        K: {{ $inhMatriks?->kemungkinan?->nilai ?? '-' }} | D: {{ $inhMatriks?->dampak?->nilai ?? '-' }}<br>
+                        Skor: <strong>{{ $inhMatriks?->skor ?? '-' }}</strong><br>
+                        <span class="badge {{ str_contains(strtoupper($tingkatInh), 'HIGH') || str_contains(strtoupper($tingkatInh), 'TINGGI') ? 'badge-danger' : (str_contains(strtoupper($tingkatInh), 'MIDDLE') || str_contains(strtoupper($tingkatInh), 'SEDANG') ? 'badge-warning' : 'badge-success') }}">
                             {{ $tingkatInh }}
                         </span>
                     </td>
                     <td>
-                        @if($item->kontrol && $item->kontrol->count() > 0)
+                        @if($itemKontrols->count() > 0)
                             <ul style="margin: 0; padding-left: 12px;">
-                                @foreach($item->kontrol as $k)
-                                    <li>{{ $k->kode_kontrol }}: {{ $k->nama_kontrol }}</li>
+                                @foreach($itemKontrols as $k)
+                                    <li>{{ $k->kode }}: {{ $k->nama }}</li>
                                 @endforeach
                             </ul>
                         @else
@@ -253,10 +260,10 @@
                         @endif
                     </td>
                     <td class="text-center">
-                        @if($item->penilaianResidual)
-                            K: {{ $item->penilaianResidual->skalaKemungkinan->urutan ?? '-' }} | D: {{ $item->penilaianResidual->skalaDampak->urutan ?? '-' }}<br>
-                            Skor: <strong>{{ $item->penilaianResidual->skor ?? '-' }}</strong><br>
-                            <span class="badge {{ str_contains(strtoupper($tingkatRes), 'TINGGI') ? 'badge-danger' : (str_contains(strtoupper($tingkatRes), 'SEDANG') ? 'badge-warning' : 'badge-success') }}">
+                        @if($penilaianRes)
+                            K: {{ $resMatriks?->kemungkinan?->nilai ?? '-' }} | D: {{ $resMatriks?->dampak?->nilai ?? '-' }}<br>
+                            Skor: <strong>{{ $resMatriks?->skor ?? '-' }}</strong><br>
+                            <span class="badge {{ str_contains(strtoupper($tingkatRes), 'HIGH') || str_contains(strtoupper($tingkatRes), 'TINGGI') ? 'badge-danger' : (str_contains(strtoupper($tingkatRes), 'MIDDLE') || str_contains(strtoupper($tingkatRes), 'SEDANG') ? 'badge-warning' : 'badge-success') }}">
                                 {{ $tingkatRes }}
                             </span>
                         @else
@@ -264,7 +271,7 @@
                         @endif
                     </td>
                     <td class="text-center">
-                        <strong>{{ $item->keputusanRisiko->opsi_penanganan ?? 'BELUM DITENTUKAN' }}</strong>
+                        <strong>{{ $item->keputusanRisiko?->keputusan ?? 'BELUM DITENTUKAN' }}</strong>
                         @if($item->keputusanRisiko && $item->keputusanRisiko->alasan)
                             <br><span style="color: #64748b; font-size: 7pt;">{{ $item->keputusanRisiko->alasan }}</span>
                         @endif
@@ -296,34 +303,25 @@
         </thead>
         <tbody>
             @php $noRtp = 1; @endphp
-            @forelse($asesmen->risiko as $r)
-                @if($r->rencanaPenanganan && $r->rencanaPenanganan->count() > 0)
-                    @foreach($r->rencanaPenanganan as $rtp)
-                        <tr>
-                            <td class="text-center">{{ $noRtp++ }}</td>
-                            <td class="text-center"><strong>{{ $r->kode_risiko }}</strong></td>
-                            <td>{{ $rtp->deskripsi_tindakan }}</td>
-                            <td class="text-center">{{ $rtp->target_selesai ? \Carbon\Carbon::parse($rtp->target_selesai)->format('d/m/Y') : '-' }}</td>
-                            <td>{{ $rtp->picPegawai->nama ?? $rtp->pic_teks ?? '-' }}</td>
-                            <td class="text-center">
-                                <span class="badge {{ $rtp->status === 'SELESAI' ? 'badge-success' : ($rtp->status === 'SEDANG_BERJALAN' ? 'badge-info' : 'badge-warning') }}">
-                                    {{ $rtp->status ?? 'RENCANA' }}
-                                </span>
-                            </td>
-                            <td>{{ $rtp->alokasi_sumber_daya ?? '-' }}</td>
-                        </tr>
-                    @endforeach
-                @endif
+            @forelse($asesmen->rencanaPenanganan as $rtp)
+                <tr>
+                    <td class="text-center">{{ $noRtp++ }}</td>
+                    <td class="text-center"><strong>{{ $rtp->risiko->pluck('kode')->filter()->implode(', ') ?: '-' }}</strong></td>
+                    <td>{{ $rtp->deskripsi_tindakan }}</td>
+                    <td class="text-center">{{ $rtp->target_selesai ? \Carbon\Carbon::parse($rtp->target_selesai)->format('d/m/Y') : '-' }}</td>
+                    <td>{{ $rtp->pic?->nama ?? '-' }}</td>
+                    <td class="text-center">
+                        <span class="badge {{ $rtp->status === 'SELESAI' ? 'badge-success' : ($rtp->status === 'SEDANG_DILAKSANAKAN' ? 'badge-info' : 'badge-warning') }}">
+                            {{ $rtp->status ?? 'RENCANA' }}
+                        </span>
+                    </td>
+                    <td>{{ $rtp->kategori_penanganan ?? '-' }}</td>
+                </tr>
             @empty
                 <tr>
                     <td colspan="7" class="text-center" style="padding: 10px; color: #94a3b8;">Tidak ada data rencana penanganan.</td>
                 </tr>
             @endforelse
-            @if($noRtp === 1)
-                <tr>
-                    <td colspan="7" class="text-center" style="padding: 10px; color: #94a3b8;">Belum ada rencana penanganan yang didefinisikan.</td>
-                </tr>
-            @endif
         </tbody>
     </table>
 
@@ -343,9 +341,9 @@
             @forelse($asesmen->review as $rev)
                 <tr>
                     <td class="text-center"><strong>{{ $rev->tahap }}</strong></td>
-                    <td>{{ $rev->reviewer->name ?? '-' }} ({{ $rev->reviewer->role ?? '-' }})</td>
+                    <td>{{ $rev->reviewer?->pegawai?->nama ?? $rev->reviewer?->username ?? '-' }}</td>
                     <td class="text-center">
-                        <span class="badge {{ $rev->keputusan === 'SETUJU' ? 'badge-success' : ($rev->keputusan === 'KEMBALIKAN' ? 'badge-danger' : 'badge-secondary') }}">
+                        <span class="badge {{ $rev->keputusan === 'DISETUJUI' ? 'badge-success' : ($rev->keputusan === 'DIKEMBALIKAN' ? 'badge-danger' : 'badge-secondary') }}">
                             {{ $rev->keputusan }}
                         </span>
                     </td>
@@ -366,20 +364,20 @@
             <td style="width: 33%; text-align: center; vertical-align: top;">
                 <p style="margin: 0; font-size: 8pt;">Penyusun / Staf:</p>
                 <div style="height: 45px;"></div>
-                <p style="margin: 0; font-weight: bold; text-decoration: underline;">{{ $asesmen->pembuat->name ?? '....................................' }}</p>
-                <p style="margin: 0; font-size: 7.5pt; color: #64748b;">NIP. {{ $asesmen->pembuat->nip ?? '........................' }}</p>
+                <p style="margin: 0; font-weight: bold; text-decoration: underline;">{{ $asesmen->pembuat?->pegawai?->nama ?? $asesmen->pembuat?->username ?? '....................................' }}</p>
+                <p style="margin: 0; font-size: 7.5pt; color: #64748b;">NIP. {{ $asesmen->pembuat?->pegawai?->nip ?? '........................' }}</p>
             </td>
             <td style="width: 33%; text-align: center; vertical-align: top;">
                 <p style="margin: 0; font-size: 8pt;">Mengetahui / Penelaah:</p>
                 <div style="height: 45px;"></div>
-                <p style="margin: 0; font-weight: bold; text-decoration: underline;">{{ $asesmen->review->last()?->reviewer->name ?? '....................................' }}</p>
+                <p style="margin: 0; font-weight: bold; text-decoration: underline;">{{ $asesmen->review->last()?->reviewer?->pegawai?->nama ?? $asesmen->review->last()?->reviewer?->username ?? '....................................' }}</p>
                 <p style="margin: 0; font-size: 7.5pt; color: #64748b;">Pejabat Penelaah</p>
             </td>
             <td style="width: 33%; text-align: center; vertical-align: top;">
                 <p style="margin: 0; font-size: 8pt;">Disahkan oleh:</p>
                 <div style="height: 45px;"></div>
                 <p style="margin: 0; font-weight: bold; text-decoration: underline;">Kepala Satuan Kerja</p>
-                <p style="margin: 0; font-size: 7.5pt; color: #64748b;">{{ $asesmen->unit->nama_unit ?? 'Satuan Kerja' }}</p>
+                <p style="margin: 0; font-size: 7.5pt; color: #64748b;">{{ $asesmen->unit->nama ?? 'Satuan Kerja' }}</p>
             </td>
         </tr>
     </table>

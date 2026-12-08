@@ -108,24 +108,16 @@ class MetodeRisikoSeeder extends Seeder
 
             $tingkatRisiko = [
                 1 => [
-                    'kode' => 'SANGAT_RENDAH',
-                    'nama' => 'Sangat Rendah',
+                    'kode' => 'LOW',
+                    'nama' => 'Low',
                 ],
                 2 => [
-                    'kode' => 'RENDAH',
-                    'nama' => 'Rendah',
+                    'kode' => 'MIDDLE',
+                    'nama' => 'Middle',
                 ],
                 3 => [
-                    'kode' => 'SEDANG',
-                    'nama' => 'Sedang',
-                ],
-                4 => [
-                    'kode' => 'TINGGI',
-                    'nama' => 'Tinggi',
-                ],
-                5 => [
-                    'kode' => 'SANGAT_TINGGI',
-                    'nama' => 'Sangat Tinggi',
+                    'kode' => 'HIGH',
+                    'nama' => 'High',
                 ],
             ];
 
@@ -178,13 +170,11 @@ class MetodeRisikoSeeder extends Seeder
                 foreach ($baris as $indexDampak => $skor) {
                     $levelDampak = $indexDampak + 1;
 
-                    // Tingkat risiko mengikuti rentang warna pada Tabel 4.10.
+                    // Tingkat risiko mengikuti 3 tingkatan (LOW: 1-4, MIDDLE: 5-12, HIGH: 13-25).
                     $urutanTingkatRisiko = match (true) {
-                        $skor <= 5 => 1,
-                        $skor <= 10 => 2,
-                        $skor <= 15 => 3,
-                        $skor <= 20 => 4,
-                        default => 5,
+                        $skor <= 4 => 1,
+                        $skor <= 12 => 2,
+                        default => 3,
                     };
 
                     MatriksRisiko::firstOrCreate(

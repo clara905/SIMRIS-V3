@@ -414,11 +414,11 @@ export const DokumenPage: React.FC = () => {
           <div className="flex items-center gap-2">
             <FileText className="w-5 h-5 text-[#88131B]" />
             <h2 className="text-xl font-bold tracking-tight text-slate-900">
-              Dokumen Privat &amp; Bukti Dukung
+              Dokumen Bukti Dukung
             </h2>
           </div>
           <p className="text-xs text-slate-500">
-            Repositori penyimpanan dokumen rahasia, SOP, dan bukti verifikasi pengamanan unit kerja
+            Repositori penyimpanan SOP dan dokumen bukti verifikasi pengamanan unit kerja
           </p>
         </div>
 

@@ -12,6 +12,7 @@ use App\Models\UserRoleScope;
 use App\Services\Contracts\FirebaseTokenVerifier;
 use Exception;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Laravel\Sanctum\Sanctum;
 use Mockery;
 use Tests\TestCase;
@@ -791,6 +792,76 @@ class AuthApiTest extends TestCase
         $response->assertOk()
             ->assertJsonPath('data.user.username', 'db8-staff-a')
             ->assertJsonPath('data.pegawai.nip', 'DB8-STAFF-A')
+            ->assertJsonPath('data.active_role', 'STAFF');
+    }
+
+    public function test_firebase_login_rejects_missing_recaptcha_when_secret_configured(): void
+    {
+        config(['services.recaptcha.secret_key' => 'test-secret-key']);
+
+        $response = $this->postJson('/api/v1/auth/firebase', [
+            'id_token' => 'fake-id-token',
+        ]);
+
+        $response->assertStatus(422)
+            ->assertJsonValidationErrors(['recaptcha_token']);
+    }
+
+    public function test_firebase_login_rejects_invalid_recaptcha_from_google_siteverify(): void
+    {
+        config(['services.recaptcha.secret_key' => 'test-secret-key']);
+        Http::fake([
+            'https://www.google.com/recaptcha/api/siteverify' => Http::response([
+                'success' => false,
+                'error-codes' => ['invalid-input-response'],
+            ], 200),
+        ]);
+
+        $response = $this->postJson('/api/v1/auth/firebase', [
+            'id_token' => 'fake-id-token',
+            'recaptcha_token' => 'invalid-recaptcha-token',
+        ]);
+
+        $response->assertStatus(422)
+            ->assertJsonValidationErrors(['recaptcha_token']);
+    }
+
+    public function test_firebase_login_accepts_valid_recaptcha_and_proceeds_to_login(): void
+    {
+        config(['services.recaptcha.secret_key' => 'test-secret-key']);
+        Http::fake([
+            'https://www.google.com/recaptcha/api/siteverify' => Http::response([
+                'success' => true,
+            ], 200),
+        ]);
+
+        $satker = $this->createUnit('SATKER');
+        $pegawai = $this->createPegawaiWithPlacement($satker, '199105052020011099');
+        $user = $this->createUser([
+            'pegawai_id' => $pegawai->id,
+            'firebase_uid' => 'fb-uid-recaptcha-ok',
+            'aktif' => true,
+        ]);
+        $this->assignRole($user, 'STAFF', $satker->id);
+
+        $verifier = Mockery::mock(FirebaseTokenVerifier::class);
+        $verifier->shouldReceive('verifyIdToken')
+            ->once()
+            ->with('valid-firebase-token')
+            ->andReturn([
+                'uid' => 'fb-uid-recaptcha-ok',
+                'email' => $user->email,
+                'email_verified' => true,
+            ]);
+        $this->app->instance(FirebaseTokenVerifier::class, $verifier);
+
+        $response = $this->postJson('/api/v1/auth/firebase', [
+            'id_token' => 'valid-firebase-token',
+            'recaptcha_token' => 'valid-recaptcha-token',
+        ]);
+
+        $response->assertOk()
+            ->assertJsonPath('data.user.id', $user->id)
             ->assertJsonPath('data.active_role', 'STAFF');
     }
 }

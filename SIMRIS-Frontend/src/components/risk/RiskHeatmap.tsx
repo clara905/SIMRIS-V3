@@ -7,7 +7,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
-import { getRiskLevelStyle } from '@/lib/riskColor'
+import { getRiskLevelStyle, type RiskTierCode } from '@/lib/riskColor'
 
 interface RiskHeatmapProps {
   matriks: HeatmapMatriksCell[]
@@ -16,19 +16,56 @@ interface RiskHeatmapProps {
   readOnlyToggle?: boolean
   compact?: boolean
   className?: string
+  selectedTier?: RiskTierCode | null
+  selectedCell?: { kemungkinan: number; dampak: number } | null
+  activePosition?: { kemungkinan: number; dampak: number; label?: string } | null
+  onCellClick?: (cell: HeatmapMatriksCell) => void
+  onTierClick?: (tier: RiskTierCode | null) => void
 }
 
 /**
- * Mapping warna akurat tingkat risiko terpusat via getRiskLevelStyle
+ * Mapping warna akurat 3 tingkat risiko (LOW, MIDDLE, HIGH) dengan gradasi skor 1-25 (static Tailwind classes)
  */
-export function getHeatmapCellColor(cell?: Partial<HeatmapMatriksCell> | null): {
+export function getHeatmapCellColor(
+  cell?: Partial<HeatmapMatriksCell> | null,
+  fallbackScore?: number
+): {
   bgClass: string
   label: string
+  tier: RiskTierCode
 } {
-  const style = getRiskLevelStyle(cell?.tingkat_risiko, cell?.skor)
+  const style = getRiskLevelStyle(cell?.tingkat_risiko, cell?.skor ?? fallbackScore)
+  const score = typeof cell?.skor === 'number' ? cell.skor : fallbackScore ?? 0
+
+  if (style.tier === 'LOW') {
+    return {
+      bgClass:
+        score > 0 && score <= 2
+          ? 'bg-emerald-700 hover:bg-emerald-800 text-white border-emerald-800'
+          : 'bg-emerald-800 hover:bg-emerald-900 text-white border-emerald-950',
+      label: style.label,
+      tier: style.tier,
+    }
+  }
+
+  if (style.tier === 'MIDDLE') {
+    return {
+      bgClass:
+        score >= 9
+          ? 'bg-orange-600 hover:bg-orange-700 text-white border-orange-700'
+          : 'bg-amber-500 hover:bg-amber-600 text-slate-950 border-amber-600',
+      label: style.label,
+      tier: style.tier,
+    }
+  }
+
   return {
-    bgClass: style.cellBg,
+    bgClass:
+      score >= 20
+        ? 'bg-red-900 hover:bg-red-950 text-white border-red-950'
+        : 'bg-red-700 hover:bg-red-800 text-white border-red-800',
     label: style.label,
+    tier: style.tier,
   }
 }
 
@@ -39,6 +76,11 @@ export const RiskHeatmap: React.FC<RiskHeatmapProps> = ({
   readOnlyToggle = false,
   compact = false,
   className,
+  selectedTier = null,
+  selectedCell = null,
+  activePosition = null,
+  onCellClick,
+  onTierClick,
 }) => {
   // Y-axis: Kemungkinan (5 down to 1)
   const yValues = [5, 4, 3, 2, 1]
@@ -51,19 +93,22 @@ export const RiskHeatmap: React.FC<RiskHeatmapProps> = ({
     )
   }
 
+  const tierLegend: Array<{ tier: RiskTierCode; label: string; range: string; swatch: string; activeRing: string }> = [
+    { tier: 'LOW', label: 'Low', range: '1–4', swatch: 'bg-emerald-700 border-emerald-800 text-white', activeRing: 'ring-2 ring-emerald-500/60' },
+    { tier: 'MIDDLE', label: 'Middle', range: '5–12', swatch: 'bg-amber-500 border-amber-600 text-slate-950', activeRing: 'ring-2 ring-amber-500/60' },
+    { tier: 'HIGH', label: 'High', range: '13–25', swatch: 'bg-red-800 border-red-900 text-white', activeRing: 'ring-2 ring-red-600/60' },
+  ]
+
   return (
     <div className={cn('space-y-4', className)}>
       {/* Header & Segmented Toggle RESIDUAL vs INHEREN */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h4 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-            <span>Matriks Evaluasi Risiko 5&times;5</span>
-            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-mono">
-              ISO/IEC 27005
-            </span>
+          <h4 className="text-sm font-bold text-slate-900">
+            Matriks Risiko 5&times;5
           </h4>
           <p className="text-xs text-slate-500">
-            Penilaian Frekuensi Kemungkinan (Y) vs Derajat Dampak (X)
+            Kemungkinan (Y) vs Dampak (X){onCellClick ? ' • Klik sel untuk memfilter daftar risiko' : ''}
           </p>
         </div>
 
@@ -101,10 +146,9 @@ export const RiskHeatmap: React.FC<RiskHeatmapProps> = ({
       <TooltipProvider delayDuration={150}>
         <div className="overflow-x-auto">
           <div className="min-w-[340px]">
-            {/* Kemungkinan label Y */}
             <div className="flex">
-              <div className="w-12 flex items-center justify-center">
-                <span className="text-[10px] font-bold text-slate-400 uppercase -rotate-90 tracking-widest">
+              <div className="w-10 flex items-center justify-center">
+                <span className="text-[10px] font-bold text-slate-400 uppercase -rotate-90 tracking-widest whitespace-nowrap">
                   Kemungkinan
                 </span>
               </div>
@@ -112,48 +156,64 @@ export const RiskHeatmap: React.FC<RiskHeatmapProps> = ({
               <div className="flex-1 space-y-1.5">
                 {yValues.map((kVal) => (
                   <div key={kVal} className="flex items-center gap-1.5">
-                    {/* Y scale index */}
                     <span className="w-5 text-right text-xs font-bold text-slate-500 tabular-nums">
                       {kVal}
                     </span>
 
-                    {/* 5 columns */}
                     <div className="grid grid-cols-5 gap-1.5 flex-1">
                       {xValues.map((dVal) => {
                         const cell = getCell(kVal, dVal)
                         const count = cell?.jumlah_risiko ?? 0
-                        const { bgClass, label } = getHeatmapCellColor(cell)
+                        const cellScore = cell?.skor ?? kVal * dVal
+                        const { bgClass, label, tier } = getHeatmapCellColor(cell, cellScore)
+
+                        const isCellSelected =
+                          selectedCell?.kemungkinan === kVal && selectedCell?.dampak === dVal
+                        const isActivePosition =
+                          activePosition?.kemungkinan === kVal && activePosition?.dampak === dVal
+                        const isDimmed =
+                          (selectedTier !== null && selectedTier !== tier) ||
+                          (selectedCell !== null && !isCellSelected)
 
                         return (
                           <Tooltip key={`${kVal}-${dVal}`}>
                             <TooltipTrigger asChild>
-                              <div
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (cell && onCellClick) onCellClick(cell)
+                                }}
                                 className={cn(
-                                  'rounded-xl flex flex-col items-center justify-center cursor-pointer transition shadow-2xs font-extrabold relative group border border-black/5',
+                                  'rounded-lg flex flex-col items-center justify-center transition-all relative border',
+                                  onCellClick ? 'cursor-pointer' : 'cursor-default',
                                   compact ? 'h-11 text-xs' : 'h-14 text-sm',
-                                  bgClass
+                                  bgClass,
+                                  (isCellSelected || isActivePosition) && 'ring-2 ring-white outline-2 outline-slate-900 scale-[1.02] z-10',
+                                  isDimmed && 'opacity-40'
                                 )}
                               >
-                                <span className="tabular-nums text-base leading-none drop-shadow-xs">
+                                <span className="tabular-nums text-base leading-none font-bold">
                                   {count}
                                 </span>
                                 {!compact && (
-                                  <span className="text-[10px] opacity-90 font-medium tracking-tight mt-0.5">
-                                    Skor {cell?.skor ?? '-'}
+                                  <span className="text-xs opacity-90 font-medium tracking-tight mt-0.5 tabular-nums">
+                                    Skor {cellScore}
                                   </span>
                                 )}
                                 {count > 0 && (
-                                  <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-white animate-pulse" />
+                                  <span className="absolute top-1 right-1 px-1 min-w-[16px] h-4 rounded-full bg-white text-slate-900 text-[9px] font-bold flex items-center justify-center shadow-xs tabular-nums">
+                                    {count}
+                                  </span>
                                 )}
-                              </div>
+                              </button>
                             </TooltipTrigger>
                             <TooltipContent side="top" className="max-w-xs space-y-1.5 p-3 rounded-xl bg-slate-950 text-white border-slate-800 shadow-xl">
                               <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-1">
                                 <span className="font-extrabold text-xs text-amber-400">
-                                  {cell?.tingkat_risiko?.nama || label}
+                                  {label} ({tier})
                                 </span>
                                 <span className="font-mono text-xs bg-white/10 px-1.5 py-0.5 rounded text-slate-300">
-                                  Skor {cell?.skor || '-'}
+                                  Skor {cell?.skor ?? kVal * dVal}
                                 </span>
                               </div>
                               <div className="text-[11px] text-slate-300 space-y-1">
@@ -179,7 +239,7 @@ export const RiskHeatmap: React.FC<RiskHeatmapProps> = ({
                 ))}
 
                 {/* X scale index */}
-                <div className="flex items-center gap-1.5 pt-1">
+                <div className="flex items-center gap-1.5 pt-1 pb-1">
                   <span className="w-5" />
                   <div className="grid grid-cols-5 gap-1.5 flex-1 text-center">
                     {xValues.map((dVal) => (
@@ -189,41 +249,38 @@ export const RiskHeatmap: React.FC<RiskHeatmapProps> = ({
                     ))}
                   </div>
                 </div>
-
-                {/* Dampak label X */}
-                <div className="text-center pt-1">
-                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">
-                    Derajat Dampak (Severity) &rarr;
-                  </span>
-                </div>
               </div>
             </div>
           </div>
         </div>
       </TooltipProvider>
 
-      {/* Legend Lengkap Sesuai MetodeRisikoSeeder 5 Tingkat */}
-      <div className="flex flex-wrap items-center justify-end gap-3 text-xs pt-2 border-t border-slate-100">
-        <div className="flex items-center gap-1.5">
-          <span className="w-3 h-3 rounded-md bg-[#15803D]" />
-          <span className="text-slate-600 text-[11px]">Sangat Rendah (1-5)</span>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <span className="w-3 h-3 rounded-md bg-[#65A30D]" />
-          <span className="text-slate-600 text-[11px]">Rendah (6-10)</span>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <span className="w-3 h-3 rounded-md bg-[#EAB308]" />
-          <span className="text-slate-600 text-[11px]">Sedang (11-15)</span>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <span className="w-3 h-3 rounded-md bg-[#F97316]" />
-          <span className="text-slate-600 text-[11px]">Tinggi (16-20)</span>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <span className="w-3 h-3 rounded-md bg-[#DC2626]" />
-          <span className="text-slate-600 text-[11px]">Sangat Tinggi (21-25)</span>
-        </div>
+      {/* Legend 3 Tingkatan (Low, Middle, High) */}
+      <div className="flex flex-wrap items-center justify-end gap-2 text-xs pt-2 border-t border-slate-100">
+        {tierLegend.map((item) => {
+          const isSelected = selectedTier === item.tier
+          const Tag = onTierClick ? 'button' : 'div'
+          return (
+            <Tag
+              key={item.tier}
+              {...(onTierClick
+                ? {
+                    type: 'button' as const,
+                    onClick: () => onTierClick(isSelected ? null : item.tier),
+                  }
+                : {})}
+              className={cn(
+                'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-semibold transition-all',
+                item.swatch,
+                onTierClick && 'cursor-pointer hover:brightness-95',
+                isSelected && item.activeRing
+              )}
+            >
+              <span>{item.label}</span>
+              <span className="opacity-75 font-mono text-[10px]">({item.range})</span>
+            </Tag>
+          )
+        })}
       </div>
     </div>
   )

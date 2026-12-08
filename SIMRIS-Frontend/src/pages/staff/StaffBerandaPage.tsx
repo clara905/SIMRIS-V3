@@ -25,6 +25,7 @@ import {
   FileEdit,
   Clock,
   ArrowRight,
+  ArrowUpRight,
   ClipboardList,
   CheckCircle2,
   Calendar,
@@ -175,71 +176,98 @@ export const StaffBerandaPage: React.FC = () => {
         </div>
       </div>
 
-      {/* 3 STAT KARTU BENTO TERTUMPUK RINGKAS */}
+      {/* 3 STAT KARTU BENTO TERTUMPUK RINGKAS (INTERAKTIF) */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
         {/* Stat 1: Butuh Tindak Lanjut (Soft Rose #FDF2F3) */}
-        <div className="flex items-center gap-4 bg-[#FDF2F3] border border-[#7A0C12]/15 p-5 rounded-3xl shadow-2xs">
-          <div className="p-3 rounded-2xl bg-white text-[#7A0C12] shadow-2xs">
-            <FileEdit className="w-5 h-5 text-[#7A0C12]" />
-          </div>
-          <div>
-            <div className="text-[11px] font-bold uppercase tracking-wider text-[#7A0C12]">
-              Perlu Tindak Lanjut
+        <Link
+          to="/staff/asesmen?status=TINDAK_LANJUT"
+          aria-label="Lihat asesmen yang perlu tindak lanjut (Draft & Revisi)"
+          className="group relative flex items-center justify-between gap-4 bg-[#FDF2F3] border border-[#7A0C12]/15 hover:border-[#7A0C12]/40 p-5 rounded-3xl shadow-2xs cursor-pointer transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7A0C12] focus-visible:ring-offset-2"
+        >
+          <div className="flex items-center gap-4 min-w-0">
+            <div className="p-3 rounded-2xl bg-white text-[#7A0C12] shadow-2xs shrink-0">
+              <FileEdit className="w-5 h-5 text-[#7A0C12]" />
             </div>
-            {isSummaryLoading ? (
-              <Skeleton className="h-6 w-16 mt-1 rounded-full" />
-            ) : (
-              <div className="text-2xl font-extrabold text-slate-900 tabular-nums">
-                {butuhTindakLanjut}{' '}
-                <span className="text-xs font-normal text-slate-500">
-                  (Draft &amp; Revisi)
-                </span>
+            <div className="min-w-0">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-[#7A0C12]">
+                Perlu Tindak Lanjut
               </div>
-            )}
+              {isSummaryLoading ? (
+                <Skeleton className="h-6 w-16 mt-1 rounded-full" />
+              ) : (
+                <div className="text-2xl font-extrabold text-slate-900 tabular-nums">
+                  {butuhTindakLanjut}{' '}
+                  <span className="text-xs font-normal text-slate-500">
+                    (Draft &amp; Revisi)
+                  </span>
+                </div>
+              )}
+            </div>
           </div>
-        </div>
+          <ArrowUpRight className="w-4 h-4 text-[#7A0C12]/60 group-hover:text-[#7A0C12] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all shrink-0 self-start" />
+        </Link>
 
         {/* Stat 2: Mitigasi Sedang Berjalan (Soft Emas #FDF8E8) */}
-        <div className="flex items-center gap-4 bg-[#FDF8E8] border border-[#E5C96B]/60 p-5 rounded-3xl shadow-2xs">
-          <div className="p-3 rounded-2xl bg-white text-[#9A7411] shadow-2xs">
-            <ClipboardList className="w-5 h-5 text-[#9A7411]" />
-          </div>
-          <div>
-            <div className="text-[11px] font-bold uppercase tracking-wider text-[#8F6B10]">
-              Mitigasi Unit Berjalan
+        <Link
+          to="/staff/mitigasi?status=SEDANG_DILAKSANAKAN"
+          aria-label="Lihat rencana mitigasi unit yang sedang berjalan"
+          className="group relative flex items-center justify-between gap-4 bg-[#FDF8E8] border border-[#E5C96B]/60 hover:border-[#C59B27] p-5 rounded-3xl shadow-2xs cursor-pointer transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C59B27] focus-visible:ring-offset-2"
+        >
+          <div className="flex items-center gap-4 min-w-0">
+            <div className="p-3 rounded-2xl bg-white text-[#9A7411] shadow-2xs shrink-0">
+              <ClipboardList className="w-5 h-5 text-[#9A7411]" />
             </div>
-            {isSummaryLoading ? (
-              <Skeleton className="h-6 w-16 mt-1 rounded-full" />
-            ) : (
-              <div className="text-2xl font-extrabold text-slate-900 tabular-nums">
-                {summaryData?.ringkasan_mitigasi?.sedang_dilaksanakan ?? 0}{' '}
-                <span className="text-xs font-normal text-slate-500">
-                  {summaryData?.ringkasan_mitigasi?.overdue ? `(${summaryData.ringkasan_mitigasi.overdue} overdue)` : 'rencana'}
-                </span>
+            <div className="min-w-0">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-[#8F6B10]">
+                Mitigasi Unit Berjalan
               </div>
-            )}
+              {isSummaryLoading ? (
+                <Skeleton className="h-6 w-16 mt-1 rounded-full" />
+              ) : (
+                <div className="text-2xl font-extrabold text-slate-900 tabular-nums">
+                  {summaryData?.ringkasan_mitigasi?.sedang_dilaksanakan ?? 0}{' '}
+                  <span className="text-xs font-normal text-slate-500">
+                    {summaryData?.ringkasan_mitigasi?.overdue ? `(${summaryData.ringkasan_mitigasi.overdue} overdue)` : 'rencana'}
+                  </span>
+                </div>
+              )}
+            </div>
           </div>
-        </div>
+          <ArrowUpRight className="w-4 h-4 text-[#9A7411]/60 group-hover:text-[#9A7411] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all shrink-0 self-start" />
+        </Link>
 
         {/* Stat 3: Total Risiko Teridentifikasi (Deep Maroon) */}
-        <div className="flex items-center gap-4 bg-gradient-to-br from-[#5C080D] to-[#3B0408] text-white p-5 rounded-3xl shadow-sm">
-          <div className="p-3 rounded-2xl bg-white/10 border border-[#C59B27]/40 text-[#F7E3A1]">
-            <ShieldCheck className="w-5 h-5 text-[#E8C96A]" />
-          </div>
-          <div>
-            <div className="text-[11px] font-bold uppercase tracking-wider text-[#E8C96A]">
-              Risiko Teridentifikasi
+        <Link
+          to={
+            (() => {
+              const items = asesmenResponse?.data || []
+              const targetAsesmen = items.find((a: any) => (a.risiko_count ?? 0) > 0) || items[0]
+              return targetAsesmen ? `/staff/asesmen/${targetAsesmen.id}` : '/staff/asesmen'
+            })()
+          }
+          aria-label="Lihat daftar risiko teridentifikasi pada asesmen unit"
+          className="group relative flex items-center justify-between gap-4 bg-gradient-to-br from-[#5C080D] to-[#3B0408] hover:brightness-110 border border-transparent hover:border-[#E8C96A]/40 text-white p-5 rounded-3xl shadow-sm cursor-pointer transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E8C96A] focus-visible:ring-offset-2"
+        >
+          <div className="flex items-center gap-4 min-w-0">
+            <div className="p-3 rounded-2xl bg-white/10 border border-[#C59B27]/40 text-[#F7E3A1] shrink-0">
+              <ShieldCheck className="w-5 h-5 text-[#E8C96A]" />
             </div>
-            {isSummaryLoading ? (
-              <Skeleton className="h-6 w-16 mt-1 rounded-full bg-white/20" />
-            ) : (
-              <div className="text-2xl font-extrabold text-white tabular-nums">
-                {summaryData?.ringkasan_risiko?.total ?? 0}{' '}
-                <span className="text-xs font-normal text-white/70">item</span>
+            <div className="min-w-0">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-[#E8C96A]">
+                Risiko Teridentifikasi
               </div>
-            )}
+              {isSummaryLoading ? (
+                <Skeleton className="h-6 w-16 mt-1 rounded-full bg-white/20" />
+              ) : (
+                <div className="text-2xl font-extrabold text-white tabular-nums">
+                  {summaryData?.ringkasan_risiko?.total ?? 0}{' '}
+                  <span className="text-xs font-normal text-white/70">item</span>
+                </div>
+              )}
+            </div>
           </div>
-        </div>
+          <ArrowUpRight className="w-4 h-4 text-[#E8C96A]/70 group-hover:text-[#E8C96A] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all shrink-0 self-start" />
+        </Link>
       </div>
 
       {/* DUA KOLOM: ASESMEN TERBARU (CARD LIST) & COMPACT HEATMAP */}
@@ -318,7 +346,10 @@ export const StaffBerandaPage: React.FC = () => {
               </p>
               <div className="pt-4">
                 <Button asChild size="sm" className="btn-pill-primary text-xs h-8 px-4">
-                  <Link to="/staff/asesmen">+ Buat Draf Asesmen</Link>
+                  <Link to="/staff/asesmen" className="inline-flex items-center gap-1.5">
+                    <Plus className="w-3.5 h-3.5" />
+                    Buat Draf Asesmen
+                  </Link>
                 </Button>
               </div>
             </div>

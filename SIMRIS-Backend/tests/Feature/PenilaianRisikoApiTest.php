@@ -127,6 +127,44 @@ class PenilaianRisikoApiTest extends TestCase
         ]);
     }
 
+    public function test_penilaian_accepts_optional_text_fields_and_enables_evaluasi_after_inheren_and_residual(): void
+    {
+        $fixture = $this->createRiskFixture();
+        Sanctum::actingAs($fixture['user']);
+
+        // 1. Sebelum INHEREN & RESIDUAL lengkap, evaluasi mengembalikan 409 yang jelas
+        $this->getJson("/api/v1/risiko/{$fixture['risiko']->id}/evaluasi")
+            ->assertStatus(409);
+
+        // 2. Simpan INHEREN tanpa kesimpulan/alasan wajib
+        $this->postJson(
+            "/api/v1/risiko/{$fixture['risiko']->id}/penilaian",
+            [
+                'nilai_kemungkinan' => $fixture['matriks']->kemungkinan->nilai,
+                'nilai_dampak' => $fixture['matriks']->dampak->nilai,
+                'jenis_penilaian' => 'INHEREN',
+                'alasan_kemungkinan' => '',
+                'alasan_dampak' => '',
+                'kesimpulan' => '',
+            ]
+        )->assertCreated();
+
+        // 3. Simpan RESIDUAL tanpa kesimpulan/alasan wajib
+        $this->postJson(
+            "/api/v1/risiko/{$fixture['risiko']->id}/penilaian",
+            [
+                'nilai_kemungkinan' => $fixture['matriks']->kemungkinan->nilai,
+                'nilai_dampak' => $fixture['matriks']->dampak->nilai,
+                'jenis_penilaian' => 'RESIDUAL',
+            ]
+        )->assertCreated();
+
+        // 4. Setelah INHEREN & RESIDUAL tersimpan, evaluasi berhasil (200)
+        $this->getJson("/api/v1/risiko/{$fixture['risiko']->id}/evaluasi")
+            ->assertOk()
+            ->assertJsonPath('data.risiko_id', $fixture['risiko']->id);
+    }
+
     public function test_duplicate_inherent_assessment_returns_conflict_without_adding_history(): void
     {
         $fixture = $this->createRiskFixture();

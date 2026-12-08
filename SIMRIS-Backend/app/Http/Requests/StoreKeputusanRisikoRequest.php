@@ -16,13 +16,22 @@ class StoreKeputusanRisikoRequest extends FormRequest
     {
         return [
             'usulkan' => ['sometimes', 'boolean'],
+            'kembalikan_ke_staff' => ['sometimes', 'boolean'],
             'keputusan' => [
-                'required',
+                'required_without:status_keputusan',
+                'nullable',
                 'string',
                 'max:100',
-                Rule::in(['TERIMA', 'MODIFIKASI']),
+                Rule::in(['TERIMA', 'MODIFIKASI', 'TRANSFER', 'HINDARI', 'ACCEPT', 'REJECT']),
             ],
-            'alasan' => ['required', 'string', 'min:1', 'max:5000'],
+            'status_keputusan' => [
+                'nullable',
+                'string',
+                Rule::in(['ACCEPT', 'REJECT']),
+            ],
+            'alasan' => ['required_without:deskripsi_keputusan', 'nullable', 'string', 'min:1', 'max:5000'],
+            'deskripsi_keputusan' => ['nullable', 'string', 'min:1', 'max:5000'],
+            'tindak_lanjut' => ['nullable', 'string', 'max:5000'],
         ];
     }
 }

@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, parseValidationErrors } from '@/lib/api'
 import { useAuth } from '@/context/AuthContext'
 import { LIVE_POLL_FAST, LIVE_POLL_NORMAL, invalidateSimrisDomains } from '@/lib/realtime'
@@ -64,14 +64,22 @@ export const AsesmenListPage: React.FC<AsesmenListPageProps> = ({ isStaffWorkspa
   const { session } = useAuth()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const role = session?.active_role || 'STAFF'
   const isStaff = role === 'STAFF'
+  const canCreateAsesmen = isStaff || role === 'KASUB'
+
+  const initialStatusParam = (searchParams.get('status') || 'ALL').toUpperCase()
+  const initialStatus =
+    initialStatusParam === 'DRAFT,REVISI' || initialStatusParam === 'DRAFT,DIKEMBALIKAN'
+      ? 'TINDAK_LANJUT'
+      : initialStatusParam
 
   // Filter States
   const [searchQuery, setSearchQuery] = useState<string>('')
   const [selectedUnit, setSelectedUnit] = useState<string>('ALL')
   const [selectedPeriode, setSelectedPeriode] = useState<string>('ALL')
-  const [selectedStatus, setSelectedStatus] = useState<string>('ALL')
+  const [selectedStatus, setSelectedStatus] = useState<string>(initialStatus)
   const [page, setPage] = useState<number>(1)
 
   // Modal State for Staff: Buat Asesmen Baru
@@ -175,7 +183,9 @@ export const AsesmenListPage: React.FC<AsesmenListPageProps> = ({ isStaffWorkspa
       if (searchQuery) params.q = searchQuery
       if (selectedUnit !== 'ALL') params.unit_id = selectedUnit
       if (selectedPeriode !== 'ALL') params.periode_id = selectedPeriode
-      if (selectedStatus !== 'ALL') params.status = selectedStatus
+      if (selectedStatus !== 'ALL' && selectedStatus !== 'TINDAK_LANJUT') {
+        params.status = selectedStatus
+      }
       const res = await api.get<PaginatedResponse<AsesmenRisiko>>('/asesmen', { params })
       return res.data
     },
@@ -230,7 +240,11 @@ export const AsesmenListPage: React.FC<AsesmenListPageProps> = ({ isStaffWorkspa
     },
   })
 
-  const dataList = asesmenResponse?.data || []
+  const rawList = asesmenResponse?.data || []
+  const dataList =
+    selectedStatus === 'TINDAK_LANJUT'
+      ? rawList.filter((item) => item.status === 'DRAFT' || item.status === 'DIKEMBALIKAN')
+      : rawList
   const activePeriodeList = periodeList.filter((p) => p.status === 'AKTIF')
   const frozenMetodeList = metodeList.filter((m) => m.dibekukan === true || m.dibekukan === 1)
 
@@ -240,7 +254,7 @@ export const AsesmenListPage: React.FC<AsesmenListPageProps> = ({ isStaffWorkspa
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            {isStaffWorkspace ? 'Daftar Asesmen Risiko Saya' : 'Koleksi Asesmen Risiko Satker'}
+            {isStaffWorkspace ? 'Daftar Asesmen Risiko' : 'Koleksi Asesmen Risiko Satker'}
           </h1>
           <p className="text-sm text-slate-500 mt-1">
             {isStaffWorkspace
@@ -249,7 +263,7 @@ export const AsesmenListPage: React.FC<AsesmenListPageProps> = ({ isStaffWorkspa
           </p>
         </div>
 
-        {isStaff && (
+        {canCreateAsesmen && (
           <Button
             onClick={() => {
               setFormErrors({})
@@ -258,7 +272,7 @@ export const AsesmenListPage: React.FC<AsesmenListPageProps> = ({ isStaffWorkspa
             className="bg-[#88131B] hover:bg-[#701016] text-white shadow-xs cursor-pointer"
           >
             <Plus className="w-4 h-4 mr-2" />
-            + Buat Asesmen Baru
+            Buat Asesmen Baru
           </Button>
         )}
       </div>
@@ -320,6 +334,7 @@ export const AsesmenListPage: React.FC<AsesmenListPageProps> = ({ isStaffWorkspa
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="ALL">Semua Status</SelectItem>
+                <SelectItem value="TINDAK_LANJUT">Perlu Tindak Lanjut (Draft &amp; Revisi)</SelectItem>
                 <SelectItem value="DRAFT">DRAFT</SelectItem>
                 <SelectItem value="DIAJUKAN">DIAJUKAN</SelectItem>
                 <SelectItem value="DIREVIU">DIREVIU</SelectItem>
@@ -350,12 +365,14 @@ export const AsesmenListPage: React.FC<AsesmenListPageProps> = ({ isStaffWorkspa
               <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
                 Mulai identifikasi risiko sistem informasi pada unit Anda dengan membuat berkas asesmen baru.
               </p>
-              <Button
-                onClick={() => setCreateModalOpen(true)}
-                className="mt-4 bg-[#88131B] text-white text-xs"
-              >
-                <Plus className="w-3.5 h-3.5 mr-1.5" /> Buat Asesmen Baru
-              </Button>
+              {canCreateAsesmen && (
+                <Button
+                  onClick={() => setCreateModalOpen(true)}
+                  className="mt-4 bg-[#88131B] text-white text-xs"
+                >
+                  <Plus className="w-3.5 h-3.5 mr-1.5" /> Buat Asesmen Baru
+                </Button>
+              )}
             </Card>
           ) : (
             dataList.map((item) => {
@@ -589,7 +606,7 @@ export const AsesmenListPage: React.FC<AsesmenListPageProps> = ({ isStaffWorkspa
                   onClick={() => setCreateSeriInlineOpen(!createSeriInlineOpen)}
                   className="text-xs text-[#88131B] font-semibold hover:underline"
                 >
-                  {createSeriInlineOpen ? 'Batal Tambah Seri' : '+ Buat Seri Baru'}
+                  {createSeriInlineOpen ? 'Batal Tambah Seri' : 'Buat Seri Baru'}
                 </button>
               </div>
 

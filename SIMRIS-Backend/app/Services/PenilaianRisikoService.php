@@ -120,9 +120,9 @@ class PenilaianRisikoService
                 'matriks_id' => $matriks->id,
                 'dinilai_oleh' => $user->id,
                 'jenis_penilaian' => $data['jenis_penilaian'],
-                'alasan_kemungkinan' => $data['alasan_kemungkinan'],
-                'alasan_dampak' => $data['alasan_dampak'],
-                'kesimpulan' => $data['kesimpulan'],
+                'alasan_kemungkinan' => filled($data['alasan_kemungkinan'] ?? null) ? $data['alasan_kemungkinan'] : '-',
+                'alasan_dampak' => filled($data['alasan_dampak'] ?? null) ? $data['alasan_dampak'] : '-',
+                'kesimpulan' => filled($data['kesimpulan'] ?? null) ? $data['kesimpulan'] : '-',
                 'dinilai_pada' => now(),
             ]);
 

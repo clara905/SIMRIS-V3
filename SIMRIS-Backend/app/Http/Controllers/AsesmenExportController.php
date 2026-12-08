@@ -7,6 +7,8 @@ use App\Services\AuditService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
@@ -25,26 +27,52 @@ class AsesmenExportController extends Controller
     {
         return $asesmen->load([
             'seri',
-            'periode.unit',
+            'periode',
             'unit',
             'versiMetode',
             'pembuat.pegawai',
+            'risiko.risikoAset.aset',
             'risiko.ancaman',
             'risiko.sumberAncaman',
             'risiko.sumberAncamanList:id,kode,nama',
             'risiko.kerentanan',
-            'risiko.penilaianInheren.skalaKemungkinan',
-            'risiko.penilaianInheren.skalaDampak',
-            'risiko.penilaianInheren.matriks.tingkatRisiko',
-            'risiko.penilaianResidual.skalaKemungkinan',
-            'risiko.penilaianResidual.skalaDampak',
-            'risiko.penilaianResidual.matriks.tingkatRisiko',
-            'risiko.keputusanRisiko.ditetapkanOleh',
-            'risiko.rencanaPenanganan.picPegawai',
-            'risiko.kontrol.standar',
-            'risiko.kontrol.sopVersi.sop',
+            'risiko.penilaianRisiko.matriks.kemungkinan',
+            'risiko.penilaianRisiko.matriks.dampak',
+            'risiko.penilaianRisiko.matriks.tingkatRisiko',
+            'risiko.keputusanRisiko.pemutus.pegawai',
+            'rencanaPenanganan.pic',
+            'rencanaPenanganan.risiko',
             'review.reviewer.pegawai',
         ]);
+    }
+
+    /**
+     * Mengambil pemetaan kontrol keamanan per risiko_id untuk PDF & Excel.
+     *
+     * @return Collection<int, Collection<int, object>>
+     */
+    protected function loadKontrolByRisiko(AsesmenRisiko $asesmen): Collection
+    {
+        $risikoIds = $asesmen->risiko->pluck('id')->all();
+        if ($risikoIds === []) {
+            return collect();
+        }
+
+        return DB::table('risiko_kontrol as rk')
+            ->join('kontrol_keamanan as k', 'k.id', '=', 'rk.kontrol_id')
+            ->leftJoin('standar_kontrol as sk', 'sk.id', '=', 'k.standar_kontrol_id')
+            ->whereIn('rk.risiko_id', $risikoIds)
+            ->select(
+                'rk.risiko_id',
+                'rk.kode_snapshot as kode',
+                'rk.nama_snapshot as nama',
+                'rk.uraian_penerapan',
+                'k.jenis as kategori',
+                'sk.nama as standar_nama'
+            )
+            ->orderBy('rk.kode_snapshot')
+            ->get()
+            ->groupBy('risiko_id');
     }
 
     public function exportPdf(Request $request, AsesmenRisiko $asesmen): Response
@@ -52,6 +80,7 @@ class AsesmenExportController extends Controller
         Gate::authorize('view', $asesmen);
 
         $asesmen = $this->loadAsesmenRelations($asesmen);
+        $kontrolByRisiko = $this->loadKontrolByRisiko($asesmen);
 
         $this->auditService->record(
             'EXPORT_PDF',
@@ -59,13 +88,14 @@ class AsesmenExportController extends Controller
             $asesmen->id,
             null,
             ['format' => 'pdf', 'versi' => $asesmen->nomor_versi],
-            "Ekspor dokumen PDF asesmen {$asesmen->seri->kode} versi {$asesmen->nomor_versi}"
+            "Ekspor dokumen PDF asesmen " . ($asesmen->seri->kode ?? "ASESMEN-{$asesmen->id}") . " versi {$asesmen->nomor_versi}"
         );
 
         $printedAt = now()->timezone('Asia/Jakarta')->format('d/m/Y H:i T');
 
         $pdf = Pdf::loadView('exports.asesmen_penilaian_pdf', [
             'asesmen' => $asesmen,
+            'kontrolByRisiko' => $kontrolByRisiko,
             'printed_at' => $printedAt,
         ])->setPaper('a4', 'landscape');
 
@@ -83,6 +113,7 @@ class AsesmenExportController extends Controller
         Gate::authorize('view', $asesmen);
 
         $asesmen = $this->loadAsesmenRelations($asesmen);
+        $kontrolByRisiko = $this->loadKontrolByRisiko($asesmen);
 
         $this->auditService->record(
             'EXPORT_XLSX',
@@ -90,7 +121,7 @@ class AsesmenExportController extends Controller
             $asesmen->id,
             null,
             ['format' => 'xlsx', 'versi' => $asesmen->nomor_versi],
-            "Ekspor spreadsheet Excel asesmen {$asesmen->seri->kode} versi {$asesmen->nomor_versi}"
+            "Ekspor spreadsheet Excel asesmen " . ($asesmen->seri->kode ?? "ASESMEN-{$asesmen->id}") . " versi {$asesmen->nomor_versi}"
         );
 
         $spreadsheet = new Spreadsheet();
@@ -130,7 +161,6 @@ class AsesmenExportController extends Controller
         $sheet1 = $spreadsheet->getActiveSheet();
         $sheet1->setTitle('Penilaian Risiko');
 
-        // Header Metadata
         $sheet1->setCellValue('A1', 'KEMENTERIAN PERTAHANAN RI - PUSAT DATA DAN INFORMASI (PUSDATIN)');
         $sheet1->setCellValue('A2', 'LAPORAN PENILAIAN RISIKO KEAMANAN INFORMASI & SPBE');
         $sheet1->mergeCells('A1:L1');
@@ -139,76 +169,84 @@ class AsesmenExportController extends Controller
         $sheet1->getStyle('A1')->getFont()->setSize(12)->getColor()->setARGB('FF' . $maroonColor);
         $sheet1->getStyle('A2')->getFont()->setSize(10);
 
+        $penyusunNama = $asesmen->pembuat?->pegawai?->nama ?? $asesmen->pembuat?->username ?? '-';
+
         $sheet1->setCellValue('A4', 'Nomor Seri:');
         $sheet1->setCellValue('B4', $asesmen->seri->kode ?? '-');
         $sheet1->setCellValue('D4', 'Unit Kerja:');
-        $sheet1->setCellValue('E4', $asesmen->unit->nama_unit ?? '-');
+        $sheet1->setCellValue('E4', $asesmen->unit->nama ?? '-');
 
         $sheet1->setCellValue('A5', 'Periode Penilaian:');
         $sheet1->setCellValue('B5', $asesmen->periode->nama_periode ?? '-');
         $sheet1->setCellValue('D5', 'Metode:');
-        $sheet1->setCellValue('E5', $asesmen->versiMetode->nama_metode ?? '-');
+        $sheet1->setCellValue('E5', $asesmen->versiMetode->nama ?? '-');
 
         $sheet1->setCellValue('A6', 'Status:');
         $sheet1->setCellValue('B6', $asesmen->status);
         $sheet1->setCellValue('D6', 'Penyusun:');
-        $sheet1->setCellValue('E6', $asesmen->pembuat->name ?? '-');
+        $sheet1->setCellValue('E6', $penyusunNama);
         $sheet1->getStyle('A4:A6')->getFont()->setBold(true);
         $sheet1->getStyle('D4:D6')->getFont()->setBold(true);
 
-        // Header Tabel Sheet 1
         $headersSheet1 = [
-            'A8' => ['No', 'A8'],
-            'B8' => ['Kode Risiko', 'B8'],
-            'C8' => ['Aset / Layanan', 'C8'],
-            'D8' => ['Skenario Risiko', 'D8'],
-            'E8' => ['Kerentanan', 'E8'],
-            'F8' => ['Ancaman', 'F8'],
-            'G8' => ['Sumber Ancaman', 'G8'],
-            'H8' => ['K (Inh)', 'H8'],
-            'I8' => ['D (Inh)', 'I8'],
-            'J8' => ['Skor (Inh)', 'J8'],
-            'K8' => ['Tingkat (Inh)', 'K8'],
-            'L8' => ['K (Res)', 'L8'],
-            'M8' => ['D (Res)', 'M8'],
-            'N8' => ['Skor (Res)', 'N8'],
-            'O8' => ['Tingkat (Res)', 'O8'],
-            'P8' => ['Keputusan', 'P8'],
-            'Q8' => ['Alasan Keputusan', 'Q8'],
+            'A8' => 'No',
+            'B8' => 'Kode Risiko',
+            'C8' => 'Aset / Layanan',
+            'D8' => 'Skenario Risiko',
+            'E8' => 'Kerentanan',
+            'F8' => 'Ancaman',
+            'G8' => 'Sumber Ancaman',
+            'H8' => 'K (Inh)',
+            'I8' => 'D (Inh)',
+            'J8' => 'Skor (Inh)',
+            'K8' => 'Tingkat (Inh)',
+            'L8' => 'K (Res)',
+            'M8' => 'D (Res)',
+            'N8' => 'Skor (Res)',
+            'O8' => 'Tingkat (Res)',
+            'P8' => 'Keputusan',
+            'Q8' => 'Alasan Keputusan',
         ];
 
-        foreach ($headersSheet1 as $cell => $info) {
-            $sheet1->setCellValue($cell, $info[0]);
+        foreach ($headersSheet1 as $cell => $label) {
+            $sheet1->setCellValue($cell, $label);
         }
         $sheet1->getStyle('A8:Q8')->applyFromArray($headerStyle);
 
         $row1 = 9;
         foreach ($asesmen->risiko as $idx => $r) {
-            $inhMatriks = $r->penilaianInheren->matriks ?? null;
-            $resMatriks = $r->penilaianResidual->matriks ?? null;
+            $penilaianInh = $r->penilaianRisiko->firstWhere('jenis_penilaian', 'INHEREN');
+            $penilaianRes = $r->penilaianRisiko->firstWhere('jenis_penilaian', 'RESIDUAL');
+            $inhMatriks = $penilaianInh?->matriks;
+            $resMatriks = $penilaianRes?->matriks;
 
-            $sheet1->setCellValue("A{$row1}", $idx + 1);
-            $sheet1->setCellValue("B{$row1}", $r->kode_risiko);
-            $sheet1->setCellValue("C{$row1}", $r->aset);
-            $sheet1->setCellValue("D{$row1}", $r->skenario);
-            $sheet1->setCellValue("E{$row1}", $r->kerentanan->nama ?? $r->kerentanan_teks ?? '-');
+            $asetNames = $r->risikoAset
+                ->map(fn ($ra) => $ra->nama_aset_snapshot ?: $ra->aset?->nama)
+                ->filter()
+                ->implode(', ');
+
             $sumberList = $r->sumberAncamanList;
             $sumberText = ($sumberList && $sumberList->isNotEmpty())
                 ? $sumberList->map(fn ($s) => $s->kode ?: $s->nama)->filter()->implode(', ')
-                : ($r->sumberAncaman->nama ?? $r->sumber_ancaman_teks ?? '-');
+                : ($r->sumberAncaman->nama ?? '-');
 
-            $sheet1->setCellValue("F{$row1}", $r->ancaman->nama ?? $r->ancaman_teks ?? '-');
+            $sheet1->setCellValue("A{$row1}", $idx + 1);
+            $sheet1->setCellValue("B{$row1}", $r->kode ?? '-');
+            $sheet1->setCellValue("C{$row1}", $asetNames !== '' ? $asetNames : '-');
+            $sheet1->setCellValue("D{$row1}", $r->skenario ?? '-');
+            $sheet1->setCellValue("E{$row1}", $r->kerentanan->nama ?? $r->uraian_kerentanan ?? '-');
+            $sheet1->setCellValue("F{$row1}", $r->ancaman->nama ?? '-');
             $sheet1->setCellValue("G{$row1}", $sumberText);
-            $sheet1->setCellValue("H{$row1}", $r->penilaianInheren->skalaKemungkinan->urutan ?? '-');
-            $sheet1->setCellValue("I{$row1}", $r->penilaianInheren->skalaDampak->urutan ?? '-');
-            $sheet1->setCellValue("J{$row1}", $r->penilaianInheren->skor ?? '-');
-            $sheet1->setCellValue("K{$row1}", $inhMatriks->tingkatRisiko->nama ?? '-');
-            $sheet1->setCellValue("L{$row1}", $r->penilaianResidual->skalaKemungkinan->urutan ?? '-');
-            $sheet1->setCellValue("M{$row1}", $r->penilaianResidual->skalaDampak->urutan ?? '-');
-            $sheet1->setCellValue("N{$row1}", $r->penilaianResidual->skor ?? '-');
-            $sheet1->setCellValue("O{$row1}", $resMatriks->tingkatRisiko->nama ?? '-');
-            $sheet1->setCellValue("P{$row1}", $r->keputusanRisiko->opsi_penanganan ?? 'BELUM DITENTUKAN');
-            $sheet1->setCellValue("Q{$row1}", $r->keputusanRisiko->alasan ?? '-');
+            $sheet1->setCellValue("H{$row1}", $inhMatriks?->kemungkinan?->nilai ?? '-');
+            $sheet1->setCellValue("I{$row1}", $inhMatriks?->dampak?->nilai ?? '-');
+            $sheet1->setCellValue("J{$row1}", $inhMatriks?->skor ?? '-');
+            $sheet1->setCellValue("K{$row1}", $inhMatriks?->tingkatRisiko?->nama ?? '-');
+            $sheet1->setCellValue("L{$row1}", $resMatriks?->kemungkinan?->nilai ?? '-');
+            $sheet1->setCellValue("M{$row1}", $resMatriks?->dampak?->nilai ?? '-');
+            $sheet1->setCellValue("N{$row1}", $resMatriks?->skor ?? '-');
+            $sheet1->setCellValue("O{$row1}", $resMatriks?->tingkatRisiko?->nama ?? '-');
+            $sheet1->setCellValue("P{$row1}", $r->keputusanRisiko?->keputusan ?? 'BELUM DITENTUKAN');
+            $sheet1->setCellValue("Q{$row1}", $r->keputusanRisiko?->alasan ?? '-');
 
             $sheet1->getStyle("A{$row1}:Q{$row1}")->applyFromArray($borderThin);
             $sheet1->getStyle("A{$row1}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
@@ -233,7 +271,7 @@ class AsesmenExportController extends Controller
             'D1' => 'Nama Kontrol',
             'E1' => 'Standar Referensi',
             'F1' => 'Kategori Kontrol',
-            'G1' => 'Terkait SOP',
+            'G1' => 'Uraian Penerapan',
         ];
         foreach ($headersSheet2 as $cell => $title) {
             $sheet2->setCellValue($cell, $title);
@@ -243,19 +281,18 @@ class AsesmenExportController extends Controller
         $row2 = 2;
         $no2 = 1;
         foreach ($asesmen->risiko as $r) {
-            if ($r->kontrol && $r->kontrol->count() > 0) {
-                foreach ($r->kontrol as $k) {
-                    $sheet2->setCellValue("A{$row2}", $no2++);
-                    $sheet2->setCellValue("B{$row2}", $r->kode_risiko);
-                    $sheet2->setCellValue("C{$row2}", $k->kode_kontrol);
-                    $sheet2->setCellValue("D{$row2}", $k->nama_kontrol);
-                    $sheet2->setCellValue("E{$row2}", $k->standar->nama ?? '-');
-                    $sheet2->setCellValue("F{$row2}", $k->kategori ?? '-');
-                    $sheet2->setCellValue("G{$row2}", $k->sopVersi->sop->judul ?? '-');
-                    $sheet2->getStyle("A{$row2}:G{$row2}")->applyFromArray($borderThin);
-                    $sheet2->getStyle("A{$row2}:C{$row2}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
-                    $row2++;
-                }
+            $kontrols = $kontrolByRisiko->get($r->id, collect());
+            foreach ($kontrols as $k) {
+                $sheet2->setCellValue("A{$row2}", $no2++);
+                $sheet2->setCellValue("B{$row2}", $r->kode ?? '-');
+                $sheet2->setCellValue("C{$row2}", $k->kode ?? '-');
+                $sheet2->setCellValue("D{$row2}", $k->nama ?? '-');
+                $sheet2->setCellValue("E{$row2}", $k->standar_nama ?? '-');
+                $sheet2->setCellValue("F{$row2}", $k->kategori ?? '-');
+                $sheet2->setCellValue("G{$row2}", $k->uraian_penerapan ?? '-');
+                $sheet2->getStyle("A{$row2}:G{$row2}")->applyFromArray($borderThin);
+                $sheet2->getStyle("A{$row2}:C{$row2}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+                $row2++;
             }
         }
         foreach (range('A', 'G') as $col) {
@@ -270,7 +307,7 @@ class AsesmenExportController extends Controller
             'A1' => 'No',
             'B1' => 'Tahap Review',
             'C1' => 'Nama Pejabat Reviewer',
-            'D1' => 'Role Pejabat',
+            'D1' => 'Username Reviewer',
             'E1' => 'Keputusan',
             'F1' => 'Waktu Telaah',
             'G1' => 'Catatan / Komentar Review',
@@ -282,11 +319,12 @@ class AsesmenExportController extends Controller
 
         $row3 = 2;
         foreach ($asesmen->review as $idxRev => $rev) {
+            $reviewerNama = $rev->reviewer?->pegawai?->nama ?? $rev->reviewer?->username ?? '-';
             $sheet3->setCellValue("A{$row3}", $idxRev + 1);
-            $sheet3->setCellValue("B{$row3}", $rev->tahap);
-            $sheet3->setCellValue("C{$row3}", $rev->reviewer->name ?? '-');
-            $sheet3->setCellValue("D{$row3}", $rev->reviewer->role ?? '-');
-            $sheet3->setCellValue("E{$row3}", $rev->keputusan);
+            $sheet3->setCellValue("B{$row3}", $rev->tahap ?? '-');
+            $sheet3->setCellValue("C{$row3}", $reviewerNama);
+            $sheet3->setCellValue("D{$row3}", $rev->reviewer?->username ?? '-');
+            $sheet3->setCellValue("E{$row3}", $rev->keputusan ?? '-');
             $sheet3->setCellValue("F{$row3}", $rev->ditelaah_pada ? \Carbon\Carbon::parse($rev->ditelaah_pada)->format('d/m/Y H:i') : '-');
             $sheet3->setCellValue("G{$row3}", $rev->catatan ?? '-');
             $sheet3->getStyle("A{$row3}:G{$row3}")->applyFromArray($borderThin);
@@ -298,7 +336,6 @@ class AsesmenExportController extends Controller
             $sheet3->getColumnDimension($col)->setAutoSize(true);
         }
 
-        // Set active sheet kembali ke sheet 1
         $spreadsheet->setActiveSheetIndex(0);
 
         $kodeClean = preg_replace('/[^A-Za-z0-9_-]/', '_', $asesmen->seri->kode ?? 'ASESMEN');

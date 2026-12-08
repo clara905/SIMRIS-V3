@@ -820,11 +820,9 @@ class Db8DummySeeder extends Seeder
             ])
             ->all();
         $expectedRiskLevels = [
-            [1, 'SANGAT_RENDAH', 'Sangat Rendah'],
-            [2, 'RENDAH', 'Rendah'],
-            [3, 'SEDANG', 'Sedang'],
-            [4, 'TINGGI', 'Tinggi'],
-            [5, 'SANGAT_TINGGI', 'Sangat Tinggi'],
+            [1, 'LOW', 'Low'],
+            [2, 'MIDDLE', 'Middle'],
+            [3, 'HIGH', 'High'],
         ];
         $matrices = $method->matriksRisiko()
             ->with(['kemungkinan', 'dampak', 'tingkatRisiko'])
@@ -891,11 +889,9 @@ class Db8DummySeeder extends Seeder
 
             $score = $scores[$likelihood - 1][$impact - 1];
             $expectedRiskLevelCode = match (true) {
-                $score <= 5 => 'SANGAT_RENDAH',
-                $score <= 10 => 'RENDAH',
-                $score <= 15 => 'SEDANG',
-                $score <= 20 => 'TINGGI',
-                default => 'SANGAT_TINGGI',
+                $score <= 4 => 'LOW',
+                $score <= 12 => 'MIDDLE',
+                default => 'HIGH',
             };
 
             if (

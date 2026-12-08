@@ -69,7 +69,7 @@ class DatabaseSeederTest extends TestCase
         $matriks->update(['rekomendasi_keputusan' => 'MODIFIKASI']);
         TingkatRisiko::query()
             ->where('versi_metode_id', $versi->id)
-            ->where('kode', 'SANGAT_RENDAH')
+            ->where('kode', 'LOW')
             ->update(['nama' => 'Label tingkat yang dikelola pengguna']);
         SumberAncaman::query()
             ->where('kode', 'S')
@@ -101,7 +101,7 @@ class DatabaseSeederTest extends TestCase
             'versions' => 1,
             'probability_scales' => 5,
             'impact_scales' => 5,
-            'risk_levels' => 5,
+            'risk_levels' => 3,
             'matrices' => 25,
             'threat_sources' => 3,
         ], $countsBeforeSecondRun);
@@ -130,7 +130,7 @@ class DatabaseSeederTest extends TestCase
             'Label tingkat yang dikelola pengguna',
             TingkatRisiko::query()
                 ->where('versi_metode_id', $versi->id)
-                ->where('kode', 'SANGAT_RENDAH')
+                ->where('kode', 'LOW')
                 ->value('nama')
         );
         $this->assertSame(

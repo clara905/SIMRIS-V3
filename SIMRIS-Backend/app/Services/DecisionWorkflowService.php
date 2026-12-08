@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\KeputusanRisiko;
 use App\Models\MatriksRisiko;
+use App\Models\ReviewAsesmen;
 use App\Models\Risiko;
 use App\Models\User;
 use App\Models\UsulanKeputusan;
@@ -108,20 +109,62 @@ class DecisionWorkflowService
                 throw new LogicException('Anda tidak memiliki akses ke risiko ini.');
             }
 
-            if (! in_array($role, ['STAFF', 'KASUB', 'KABID', 'KASATKER'], true)) {
-                throw new LogicException('Role Anda tidak dapat membuat keputusan risiko.');
+            if (! in_array($role, ['KASUB', 'KABID', 'KASATKER'], true)) {
+                throw new LogicException('Role Anda tidak memiliki wewenang untuk mengusulkan atau menetapkan keputusan risiko.');
             }
 
-            $this->evaluate($locked);
+            $keputusanValue = strtoupper(trim((string) ($data['status_keputusan'] ?? $data['keputusan'] ?? '')));
+            $alasanValue = trim((string) ($data['deskripsi_keputusan'] ?? $data['alasan'] ?? ''));
+            $tindakLanjutValue = isset($data['tindak_lanjut']) ? trim((string) $data['tindak_lanjut']) : null;
+            $isKasatkerAcceptReject = in_array($keputusanValue, ['ACCEPT', 'REJECT'], true);
+
+            if (! $isKasatkerAcceptReject) {
+                $this->evaluate($locked);
+            }
 
             $proposal = (bool) ($data['usulkan'] ?? false);
+
+            if ($proposal && $role !== 'KASUB') {
+                throw new LogicException('Hanya role KASUB yang dapat mengajukan usulan keputusan risiko.');
+            }
 
             if (! $proposal) {
                 if (! in_array($role, ['KASUB', 'KABID', 'KASATKER'], true)) {
                     throw new LogicException('Hanya role reviewer yang dapat membuat keputusan final.');
                 }
 
-                if (KeputusanRisiko::query()->where('risiko_id', $locked->id)->exists()) {
+                if ($isKasatkerAcceptReject && $role !== 'KASATKER') {
+                    throw new LogicException('Hanya role KASATKER yang dapat menetapkan keputusan Accept/Reject.');
+                }
+
+                $existingDecision = KeputusanRisiko::query()->where('risiko_id', $locked->id)->first();
+
+                if ($existingDecision) {
+                    if ($role === 'KASATKER' && $isKasatkerAcceptReject) {
+                        $existingDecision->update([
+                            'diputuskan_oleh' => $actor->id,
+                            'keputusan' => $keputusanValue,
+                            'alasan' => $alasanValue,
+                            'tindak_lanjut' => $tindakLanjutValue !== '' ? $tindakLanjutValue : null,
+                            'diputuskan_pada' => now(),
+                        ]);
+
+                        $this->auditService->record(
+                            'KEPUTUSAN_KASATKER_DIPERBARUI',
+                            'keputusan_risiko',
+                            (int) $existingDecision->id,
+                            null,
+                            [
+                                'risiko_id' => $locked->id,
+                                'keputusan' => $existingDecision->keputusan,
+                                'alasan' => $existingDecision->alasan,
+                                'tindak_lanjut' => $existingDecision->tindak_lanjut,
+                            ]
+                        );
+
+                        return $existingDecision->fresh();
+                    }
+
                     throw new LogicException(
                         'Keputusan final untuk risiko ini sudah tercatat.'
                     );
@@ -130,8 +173,9 @@ class DecisionWorkflowService
                 $decision = KeputusanRisiko::create([
                     'risiko_id' => $locked->id,
                     'diputuskan_oleh' => $actor->id,
-                    'keputusan' => $data['keputusan'],
-                    'alasan' => trim($data['alasan']),
+                    'keputusan' => $keputusanValue,
+                    'alasan' => $alasanValue,
+                    'tindak_lanjut' => $tindakLanjutValue !== '' ? $tindakLanjutValue : null,
                     'diputuskan_pada' => now(),
                 ]);
 
@@ -144,19 +188,55 @@ class DecisionWorkflowService
                         'risiko_id' => $locked->id,
                         'keputusan' => $decision->keputusan,
                         'alasan' => $decision->alasan,
+                        'tindak_lanjut' => $decision->tindak_lanjut,
                     ]
                 );
 
                 return $decision;
             }
 
+            $kembalikanKeStaff = (bool) ($data['kembalikan_ke_staff'] ?? false);
+
             $proposalRecord = UsulanKeputusan::create([
                 'risiko_id' => $locked->id,
                 'diusulkan_oleh' => $actor->id,
-                'keputusan' => $data['keputusan'],
-                'alasan' => trim($data['alasan']),
+                'keputusan' => $keputusanValue,
+                'alasan' => $alasanValue,
+                'kembalikan_ke_staff' => $kembalikanKeStaff,
                 'diusulkan_pada' => now(),
             ]);
+
+            if (
+                $kembalikanKeStaff
+                && $locked->asesmen
+                && $locked->asesmen->status === 'DIAJUKAN'
+                && (int) $locked->asesmen->dibuat_oleh !== (int) $actor->id
+            ) {
+                $asesmenLocked = $locked->asesmen;
+                $oldAsesmenStatus = $asesmenLocked->status;
+                $asesmenLocked->status = 'DIKEMBALIKAN';
+                $asesmenLocked->save();
+
+                ReviewAsesmen::create([
+                    'asesmen_id' => $asesmenLocked->id,
+                    'reviewer_id' => $actor->id,
+                    'tahap' => 'KASUB',
+                    'keputusan' => 'DIKEMBALIKAN',
+                    'catatan' => $alasanValue !== ''
+                        ? $alasanValue
+                        : 'Dikembalikan ke Staff untuk melengkapi rencana penanganan / mitigasi risiko.',
+                    'waktu' => now(),
+                ]);
+
+                $this->auditService->record(
+                    'ASESMEN_DIKEMBALIKAN_UNTUK_MITIGASI',
+                    'asesmen_risiko',
+                    (int) $asesmenLocked->id,
+                    ['status' => $oldAsesmenStatus],
+                    ['status' => 'DIKEMBALIKAN', 'risiko_id' => $locked->id],
+                    'Asesmen dikembalikan ke Staff dari halaman usulan keputusan risiko.'
+                );
+            }
 
             $this->auditService->record(
                 'USULAN_KEPUTUSAN_RISIKO_DIBUAT',
