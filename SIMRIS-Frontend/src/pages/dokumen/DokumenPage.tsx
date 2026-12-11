@@ -63,7 +63,6 @@ export const DokumenPage: React.FC = () => {
   const { session } = useAuth()
   const queryClient = useQueryClient()
   const role = session?.active_role
-  const isKabid = role === 'KABID'
   const canUpload = canManageDokumen(role)
   const ownedUnitId = session?.role_scope?.unit_id ?? null
 
@@ -130,15 +129,15 @@ export const DokumenPage: React.FC = () => {
   })
 
   const units = React.useMemo(() => sortUnitsHierarchically(rawUnits), [rawUnits])
-  const ownedUnitType = isKabid ? 'BIDANG' : 'SUBBIDANG'
   const selectableUnits = React.useMemo(() => {
-    const filtered = units.filter((u) => u.aktif && u.jenis === ownedUnitType)
     if (ownedUnitId) {
-      const exactOwned = filtered.filter((u) => u.id === ownedUnitId)
+      const exactOwned = units.filter((u) => u.aktif && u.id === ownedUnitId)
       if (exactOwned.length > 0) return exactOwned
     }
-    return filtered
-  }, [units, ownedUnitType, ownedUnitId])
+    return units.filter(
+      (u) => u.aktif && (u.jenis === 'SUBBIDANG' || u.jenis === 'SUBBAGIAN')
+    )
+  }, [units, ownedUnitId])
 
   useEffect(() => {
     if (!isUploadOpen || selectableUnits.length === 0) return
@@ -613,11 +612,11 @@ export const DokumenPage: React.FC = () => {
           <form onSubmit={handleSubmitUpload} className="space-y-3.5 pt-2 text-xs">
             <div className="space-y-1">
               <label className="font-semibold text-slate-700">
-                {isKabid ? 'Unit Pemilik (Bidang)' : 'Unit Pemilik (Subbidang)'}
+                Unit Pemilik (Subbidang)
               </label>
               <Select value={formUnitId} onValueChange={setFormUnitId}>
                 <SelectTrigger className="h-9 text-xs">
-                  <SelectValue placeholder={isKabid ? 'Pilih bidang' : 'Pilih subbidang'} />
+                  <SelectValue placeholder="Pilih subbidang" />
                 </SelectTrigger>
                 <SelectContent>
                   {selectableUnits.map((u) => (
@@ -733,6 +732,12 @@ export const DokumenPage: React.FC = () => {
                   <span className="text-[11px] text-slate-400 block">Diunggah Pada</span>
                   <span className="text-slate-700">
                     {previewDoc.dibuat_pada ? new Date(previewDoc.dibuat_pada).toLocaleString('id-ID') : '-'}
+                  </span>
+                </div>
+                <div className="col-span-2 sm:col-span-3 pt-1 border-t border-slate-200/80">
+                  <span className="text-[11px] text-slate-400 block">Integritas Checksum (SHA-256)</span>
+                  <span className="font-mono text-[11px] text-slate-700 break-all select-all">
+                    {previewDoc.checksum_sha256 || '-'}
                   </span>
                 </div>
               </div>

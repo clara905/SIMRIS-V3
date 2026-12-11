@@ -67,7 +67,7 @@ export const KasubPengajuanListPage: React.FC = () => {
     enabled: createModalOpen,
     queryFn: async () => {
       const res = await api.get<PaginatedResponse<PeriodePenilaian>>('/periode-penilaian', {
-        params: { per_page: 100 },
+        params: { status: 'AKTIF', per_page: 100 },
       })
       return res.data.data || []
     },
@@ -194,15 +194,15 @@ export const KasubPengajuanListPage: React.FC = () => {
                 <div className="space-y-1.5 min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge className="bg-[#7A0C12] text-white font-mono text-[11px] rounded-full">
-                      {item.seri?.kode || `ASS-${item.id}`} v{item.versi ?? 1}
+                      {item.seri?.kode || `ASS-${item.id}`} v{item.nomor_versi ?? item.versi ?? 1}
                     </Badge>
                     <Badge variant="outline" className="text-[11px] rounded-full">
                       {item.status}
                     </Badge>
-                    {item.periode?.nama && (
+                    {(item.periode?.nama_periode || item.periode?.nama) && (
                       <span className="inline-flex items-center gap-1 text-[11px] text-slate-500">
                         <Calendar className="w-3 h-3" />
-                        {item.periode.nama}
+                        {item.periode?.nama_periode || item.periode?.nama}
                       </span>
                     )}
                     {item.unit?.nama && (
@@ -280,7 +280,7 @@ export const KasubPengajuanListPage: React.FC = () => {
                   <SelectContent className="rounded-xl">
                     {periodeList.map((p: any) => (
                       <SelectItem key={p.id} value={String(p.id)}>
-                        {p.nama} ({p.tahun})
+                        {p.nama_periode || p.nama}
                       </SelectItem>
                     ))}
                   </SelectContent>

@@ -67,7 +67,7 @@ class RiskIdentificationController extends Controller
         }
 
         $risiko->load([
-            'asesmen',
+            'asesmen.review.reviewer.pegawai',
             'ancaman',
             'sumberAncaman',
             'sumberAncamanList:id,kode,nama',

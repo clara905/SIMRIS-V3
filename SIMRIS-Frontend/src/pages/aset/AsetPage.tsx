@@ -169,13 +169,29 @@ export const AsetPage: React.FC = () => {
   })
 
   const unitsList = React.useMemo(() => sortUnitsHierarchically(rawUnitsList), [rawUnitsList])
-  const subbidangUnits = React.useMemo(
-    () => unitsList.filter((u) => u.aktif && u.jenis === 'SUBBIDANG'),
-    [unitsList]
-  )
+  const subbidangUnits = React.useMemo(() => {
+    const allowed = unitsList.filter((u) => u.aktif && (u.jenis === 'SUBBIDANG' || u.jenis === 'SUBBAGIAN'))
+    if (role === 'KASUB' && session?.role_scope?.unit_id) {
+      const own = allowed.filter((u) => u.id === session.role_scope?.unit_id)
+      if (own.length > 0) return own
+    }
+    return allowed
+  }, [unitsList, role, session?.role_scope?.unit_id])
 
   useEffect(() => {
-    if (!isCreateOpen || subbidangUnits.length === 0) return
+    if (!isCreateOpen) return
+
+    if (!formSumberId && sumberList.length > 0) {
+      setFormSumberId(String(sumberList[0].id))
+    }
+    if (!formKategoriId && sortedKategoriList.length > 0) {
+      setFormKategoriId(String(sortedKategoriList[0].item.id))
+    }
+    if (!formKlasifikasiId && klasifikasiList.length > 0) {
+      setFormKlasifikasiId(String(klasifikasiList[0].id))
+    }
+
+    if (subbidangUnits.length === 0) return
 
     const roleUnitId = session?.role_scope?.unit_id
     const matchedRoleUnit = roleUnitId
@@ -185,7 +201,18 @@ export const AsetPage: React.FC = () => {
     if (!formUnitPemilikId || !subbidangUnits.some((u) => String(u.id) === formUnitPemilikId)) {
       setFormUnitPemilikId(matchedRoleUnit ? String(matchedRoleUnit.id) : String(subbidangUnits[0].id))
     }
-  }, [isCreateOpen, subbidangUnits, session?.role_scope?.unit_id, formUnitPemilikId])
+  }, [
+    isCreateOpen,
+    sumberList,
+    sortedKategoriList,
+    klasifikasiList,
+    subbidangUnits,
+    session?.role_scope?.unit_id,
+    formSumberId,
+    formKategoriId,
+    formKlasifikasiId,
+    formUnitPemilikId,
+  ])
 
   useEffect(() => {
     return () => {
@@ -241,8 +268,51 @@ export const AsetPage: React.FC = () => {
     },
   })
 
+  const parseServerErrorPayload = (err: any): { message?: string; errors?: Record<string, string[] | string>; rawText?: string } | null => {
+    const data = err?.response?.data
+    if (!data) return null
+    if (typeof data === 'object') return data
+    if (typeof data === 'string') {
+      const trimmed = data.trim()
+      const jsonStart = trimmed.lastIndexOf('{"')
+      if (jsonStart !== -1) {
+        try {
+          const parsed = JSON.parse(trimmed.slice(jsonStart))
+          if (parsed && typeof parsed === 'object') {
+            return { ...parsed, rawText: trimmed }
+          }
+        } catch {
+          // ignore malformed trailing json
+        }
+      }
+      return { rawText: trimmed }
+    }
+    return null
+  }
+
+  const extractValidationErrors = (err: any): Record<string, string> => {
+    const parsed = parseValidationErrors(err)
+    if (Object.keys(parsed).length > 0) return parsed
+
+    const payload = parseServerErrorPayload(err)
+    if (payload?.errors && typeof payload.errors === 'object') {
+      const result: Record<string, string> = {}
+      for (const [field, messages] of Object.entries(payload.errors)) {
+        if (Array.isArray(messages) && typeof messages[0] === 'string') {
+          result[field] = messages[0]
+        } else if (typeof messages === 'string' && messages.trim() !== '') {
+          result[field] = messages
+        }
+      }
+      return result
+    }
+
+    return {}
+  }
+
   const extractMutationErrorMessage = (err: any, fallback: string) => {
-    const rawErrors = err?.response?.data?.errors
+    const payload = parseServerErrorPayload(err)
+    const rawErrors = payload?.errors
     const firstErr =
       rawErrors && typeof rawErrors === 'object'
         ? Object.values(rawErrors)
@@ -250,11 +320,23 @@ export const AsetPage: React.FC = () => {
             .find((msg): msg is string => typeof msg === 'string' && msg.trim() !== '')
         : undefined
     const serverMsg =
-      typeof err?.response?.data?.message === 'string' && err.response.data.message.trim() !== ''
-        ? err.response.data.message.trim()
+      typeof payload?.message === 'string' && payload.message.trim() !== ''
+        ? payload.message.trim()
         : undefined
 
-    return firstErr || serverMsg || getApiErrorMessage(err, fallback)
+    if (firstErr) return firstErr
+    if (serverMsg) return serverMsg
+
+    if (payload?.rawText) {
+      if (payload.rawText.includes('unable to create a temporary file') || payload.rawText.includes('File upload error')) {
+        return 'Server gagal membuat file sementara untuk unggahan. Pastikan folder temp PHP/server aktif dan restart backend.'
+      }
+      if (payload.rawText.includes('POST Content-Length') || payload.rawText.includes('exceeds the limit')) {
+        return 'Ukuran total data unggahan melebihi batas server PHP.'
+      }
+    }
+
+    return getApiErrorMessage(err, fallback)
   }
 
   // 6. Mutations
@@ -269,7 +351,7 @@ export const AsetPage: React.FC = () => {
       resetForm()
     },
     onError: (err) => {
-      const valErrors = parseValidationErrors(err)
+      const valErrors = extractValidationErrors(err)
       setFormErrors(valErrors)
       toast.error(extractMutationErrorMessage(err, 'Gagal menambahkan aset informasi.'))
     },
@@ -286,7 +368,7 @@ export const AsetPage: React.FC = () => {
       resetForm()
     },
     onError: (err) => {
-      const valErrors = parseValidationErrors(err)
+      const valErrors = extractValidationErrors(err)
       setFormErrors(valErrors)
       toast.error(extractMutationErrorMessage(err, 'Gagal menyimpan perubahan aset.'))
     },
@@ -512,6 +594,32 @@ export const AsetPage: React.FC = () => {
       toast.error('Ukuran bukti foto/video maksimal 50 MB.')
       return
     }
+
+    const trimmedNama = formNama.trim()
+    const trimmedDeskripsi = formDeskripsi.trim()
+    const trimmedMerk = formMerk.trim()
+    const trimmedLokasi = formLokasi.trim()
+    const trimmedSeri = formNomorSeri.trim()
+
+    const localErrors: Record<string, string> = {}
+    if (!trimmedNama) localErrors.nama = 'Nama aset wajib diisi.'
+    else if (trimmedNama.length > 255) localErrors.nama = 'Nama aset maksimal 255 karakter.'
+    if (!trimmedDeskripsi) localErrors.deskripsi = 'Deskripsi aset wajib diisi.'
+    if (!formSumberId) localErrors.sumber_id = 'Sumber aset wajib dipilih.'
+    if (!formKategoriId) localErrors.kategori_id = 'Kategori aset wajib dipilih.'
+    if (!formKlasifikasiId) localErrors.klasifikasi_informasi_id = 'Klasifikasi informasi wajib dipilih.'
+    if (!formUnitPemilikId) localErrors.unit_pemilik_id = 'Unit pemilik aset wajib dipilih.'
+    if (!trimmedMerk) localErrors.merk = 'Merk / tipe wajib diisi.'
+    else if (trimmedMerk.length > 150) localErrors.merk = 'Merk / tipe maksimal 150 karakter.'
+    if (!trimmedLokasi) localErrors.lokasi = 'Lokasi penempatan wajib diisi.'
+    else if (trimmedLokasi.length > 255) localErrors.lokasi = 'Lokasi penempatan maksimal 255 karakter.'
+
+    if (Object.keys(localErrors).length > 0) {
+      setFormErrors(localErrors)
+      toast.error(Object.values(localErrors)[0])
+      return
+    }
+
     setFormErrors({})
 
     const fd = new FormData()
@@ -520,15 +628,15 @@ export const AsetPage: React.FC = () => {
     fd.append('unit_pemilik_id', formUnitPemilikId)
     fd.append('kategori_id', formKategoriId)
     fd.append('klasifikasi_informasi_id', formKlasifikasiId)
-    fd.append('nama', formNama)
-    fd.append('deskripsi', formDeskripsi)
-    fd.append('merk', formMerk)
-    if (formNomorSeri) fd.append('nomor_seri', formNomorSeri)
-    fd.append('jumlah', String(formJumlah))
+    fd.append('nama', trimmedNama)
+    fd.append('deskripsi', trimmedDeskripsi)
+    fd.append('merk', trimmedMerk)
+    if (trimmedSeri) fd.append('nomor_seri', trimmedSeri)
+    fd.append('jumlah', String(Math.max(1, Number(formJumlah) || 1)))
     fd.append('kondisi', formKondisi)
-    fd.append('lokasi', formLokasi)
+    fd.append('lokasi', trimmedLokasi)
     fd.append('tanggal_pengadaan', formTanggalPengadaan)
-    fd.append('status', formStatus)
+    fd.append('status', formStatus || 'AKTIF')
     if (formBuktiFile) {
       fd.append('bukti_kondisi', formBuktiFile)
     }
@@ -1018,15 +1126,27 @@ export const AsetPage: React.FC = () => {
           </DialogHeader>
 
           <form onSubmit={handleSubmitCreate} className="space-y-3 pt-2 text-xs">
+            {Object.keys(formErrors).length > 0 && (
+              <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-red-700 space-y-0.5">
+                {Object.entries(formErrors).map(([field, msg]) => (
+                  <p key={field} className="text-[11px]">{msg}</p>
+                ))}
+              </div>
+            )}
+
             <div className="space-y-1">
               <label className="font-semibold text-slate-700">Nama Aset</label>
               <Input
                 required
+                maxLength={255}
                 placeholder="Nama perangkat atau sistem"
                 value={formNama}
                 onChange={(e) => setFormNama(e.target.value)}
                 className="h-9 text-xs"
               />
+              {formErrors.nama && (
+                <p className="text-[11px] text-red-600">{formErrors.nama}</p>
+              )}
             </div>
 
             <div className="space-y-1">
@@ -1038,6 +1158,9 @@ export const AsetPage: React.FC = () => {
                 onChange={(e) => setFormDeskripsi(e.target.value)}
                 className="w-full rounded-xl border border-slate-200 p-2 text-xs focus:outline-none focus:border-[#88131B]"
               />
+              {formErrors.deskripsi && (
+                <p className="text-[11px] text-red-600">{formErrors.deskripsi}</p>
+              )}
             </div>
 
             <div className="grid grid-cols-3 gap-3">
@@ -1177,6 +1300,14 @@ export const AsetPage: React.FC = () => {
           )}
 
           <form onSubmit={handleSubmitEdit} className="space-y-3 pt-2 text-xs">
+            {Object.keys(formErrors).length > 0 && (
+              <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-red-700 space-y-0.5">
+                {Object.entries(formErrors).map(([field, msg]) => (
+                  <p key={field} className="text-[11px]">{msg}</p>
+                ))}
+              </div>
+            )}
+
             <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-50 border border-slate-200">
               <span className="text-slate-500 font-semibold">IDX Aset</span>
               <span className="font-mono tabular-nums font-bold text-slate-900">#{editingAset?.idx}</span>
@@ -1208,7 +1339,10 @@ export const AsetPage: React.FC = () => {
               <Select value={formStatus} onValueChange={(v: any) => setFormStatus(v)}>
                 <SelectTrigger className="h-9 text-xs"><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  {STATUS_LIST.map((s) => (<SelectItem key={s} value={s}>{s}</SelectItem>))}
+                  {(editingAset?.external_id
+                    ? STATUS_LIST.filter((s) => s !== 'DIHAPUS')
+                    : STATUS_LIST
+                  ).map((s) => (<SelectItem key={s} value={s}>{s}</SelectItem>))}
                 </SelectContent>
               </Select>
             </div>
@@ -1218,12 +1352,12 @@ export const AsetPage: React.FC = () => {
               <>
                 <div className="space-y-1">
                   <label className="font-semibold text-slate-700">Nama Aset</label>
-                  <Input required value={formNama} onChange={(e) => setFormNama(e.target.value)} className="h-9 text-xs" />
+                  <Input required maxLength={255} value={formNama} onChange={(e) => setFormNama(e.target.value)} className="h-9 text-xs" />
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-1">
                     <label className="font-semibold text-slate-700">Merk / Tipe</label>
-                    <Input required value={formMerk} onChange={(e) => setFormMerk(e.target.value)} className="h-9 text-xs" />
+                    <Input required maxLength={150} value={formMerk} onChange={(e) => setFormMerk(e.target.value)} className="h-9 text-xs" />
                   </div>
                   <div className="space-y-1">
                     <label className="font-semibold text-slate-700">Nomor Seri</label>
@@ -1249,7 +1383,7 @@ export const AsetPage: React.FC = () => {
                   </div>
                   <div className="space-y-1">
                     <label className="font-semibold text-slate-700">Lokasi</label>
-                    <Input required value={formLokasi} onChange={(e) => setFormLokasi(e.target.value)} className="h-9 text-xs" />
+                    <Input required maxLength={255} value={formLokasi} onChange={(e) => setFormLokasi(e.target.value)} className="h-9 text-xs" />
                   </div>
                 </div>
               </>

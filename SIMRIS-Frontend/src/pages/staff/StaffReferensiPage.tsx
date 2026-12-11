@@ -263,24 +263,24 @@ export const StaffReferensiPage: React.FC = () => {
                   dokumenList.map((d: any) => (
                     <TableRow key={d.id}>
                       <TableCell className="font-mono text-xs font-semibold text-gray-900">
-                        {d.nomor_dokumen || '-'}
+                        {d.kode || d.nomor_dokumen || '-'}
                       </TableCell>
                       <TableCell>
                         <div className="font-medium text-xs text-gray-900">{d.judul}</div>
-                        {d.deskripsi && (
-                          <div className="text-[11px] text-gray-400 line-clamp-1">{d.deskripsi}</div>
+                        {d.nama_file_asli && (
+                          <div className="text-[11px] text-gray-400 line-clamp-1">{d.nama_file_asli}</div>
                         )}
                       </TableCell>
                       <TableCell>
                         <Badge variant="outline" className="text-[10px] bg-slate-50 text-slate-700">
-                          {d.tipe_dokumen}
+                          {d.jenis || d.tipe_dokumen || '-'}
                         </Badge>
                       </TableCell>
                       <TableCell className="text-xs text-gray-600 font-mono">
-                        v{d.versi || '1.0'}
+                        {d.ekstensi ? `.${d.ekstensi}` : d.versi ? `v${d.versi}` : '-'}
                       </TableCell>
                       <TableCell className="text-xs text-gray-500">
-                        {d.tanggal_berlaku || d.created_at?.slice(0, 10) || '-'}
+                        {(d.dibuat_pada || d.tanggal_berlaku || d.created_at || '').slice(0, 10) || '-'}
                       </TableCell>
                       <TableCell className="text-right">
                         <Button
@@ -334,30 +334,30 @@ export const StaffReferensiPage: React.FC = () => {
                   ) : (
                     kontrolList.map((k: any) => (
                       <TableRow key={k.id}>
-                        <TableCell className="font-mono text-xs font-semibold">{k.kode_kontrol}</TableCell>
+                        <TableCell className="font-mono text-xs font-semibold">{k.kode || k.kode_kontrol || '-'}</TableCell>
                         <TableCell>
                           <div className="font-medium text-xs text-gray-900">{k.nama}</div>
                           {k.deskripsi && <div className="text-[11px] text-gray-500 line-clamp-1">{k.deskripsi}</div>}
                         </TableCell>
                         <TableCell>
                           <Badge variant="outline" className="text-[10px] bg-slate-50 text-slate-700">
-                            {k.tipe_kontrol}
+                            {k.jenis || k.tipe_kontrol || '-'}
                           </Badge>
                         </TableCell>
                         <TableCell className="text-center">
                           <Badge
                             variant="outline"
                             className={`text-[10px] ${
-                              k.status_implementasi === 'TERIMPLEMENTASI'
+                              k.aktif !== false
                                 ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
-                                : 'bg-amber-50 text-amber-700 border-amber-300'
+                                : 'bg-slate-100 text-slate-600 border-slate-300'
                             }`}
                           >
-                            {k.status_implementasi}
+                            {k.aktif !== false ? 'AKTIF' : 'NONAKTIF'}
                           </Badge>
                         </TableCell>
                         <TableCell className="text-xs text-gray-600">
-                          {k.standar_kontrol?.nama || '-'}
+                          {k.standar?.nama || k.standar_kontrol?.nama || '-'}
                         </TableCell>
                       </TableRow>
                     ))
@@ -391,30 +391,36 @@ export const StaffReferensiPage: React.FC = () => {
                   ) : sopList.length === 0 ? (
                     <TableRow><TableCell colSpan={4} className="text-center py-6 text-gray-500">Belum ada SOP aktif</TableCell></TableRow>
                   ) : (
-                    sopList.map((s: any) => (
-                      <TableRow key={s.id}>
-                        <TableCell className="font-mono text-xs font-semibold">{s.nomor_sop}</TableCell>
-                        <TableCell>
-                          <div className="font-medium text-xs text-gray-900">{s.judul}</div>
-                          {s.tujuan && <div className="text-[11px] text-gray-500 line-clamp-1">{s.tujuan}</div>}
-                        </TableCell>
-                        <TableCell className="text-center">
-                          <Badge
-                            variant="outline"
-                            className={`text-[10px] ${
-                              s.status === 'AKTIF'
-                                ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
-                                : 'bg-gray-50 text-gray-600 border-gray-300'
-                            }`}
-                          >
-                            {s.status}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="text-xs text-gray-600">
-                          {s.kategori || 'Operasional'}
-                        </TableCell>
-                      </TableRow>
-                    ))
+                    sopList.map((s: any) => {
+                      const latestVersi = Array.isArray(s.versi) && s.versi.length > 0 ? s.versi[s.versi.length - 1] : null
+                      const sopStatus = latestVersi?.status || (s.aktif !== false ? 'AKTIF' : 'NONAKTIF')
+                      return (
+                        <TableRow key={s.id}>
+                          <TableCell className="font-mono text-xs font-semibold">{s.kode || s.nomor_sop || '-'}</TableCell>
+                          <TableCell>
+                            <div className="font-medium text-xs text-gray-900">{s.judul}</div>
+                            {(s.deskripsi || s.tujuan) && (
+                              <div className="text-[11px] text-gray-500 line-clamp-1">{s.deskripsi || s.tujuan}</div>
+                            )}
+                          </TableCell>
+                          <TableCell className="text-center">
+                            <Badge
+                              variant="outline"
+                              className={`text-[10px] ${
+                                sopStatus === 'AKTIF'
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
+                                  : 'bg-gray-50 text-gray-600 border-gray-300'
+                              }`}
+                            >
+                              {sopStatus}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="text-xs text-gray-600">
+                            {latestVersi ? `Versi ${latestVersi.nomor_versi}` : s.unit?.nama || 'Operasional'}
+                          </TableCell>
+                        </TableRow>
+                      )
+                    })
                   )}
                 </TableBody>
               </Table>

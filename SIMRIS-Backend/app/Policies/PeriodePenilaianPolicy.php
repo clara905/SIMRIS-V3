@@ -75,6 +75,7 @@ class PeriodePenilaianPolicy
 
     public function delete(User $user, PeriodePenilaian $periode): bool
     {
-        return $this->update($user, $periode);
+        // Sesuai Probis Opsi 1 (Hal. 12): periode_penilaian dikelola tanpa hard-delete.
+        return false;
     }
 }

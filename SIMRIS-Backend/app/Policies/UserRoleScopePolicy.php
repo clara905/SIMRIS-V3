@@ -50,12 +50,30 @@ class UserRoleScopePolicy
             $isSuperAdmin = $this->roleScopeService
                 ->hasGlobalAccess($actor);
 
+            // Proteksi permanen SUPER_ADMIN (Probis Opsi 1 Hal. 10):
+            // Akun SUPER_ADMIN tidak boleh diubah rolenya oleh siapa pun.
+            $targetCurrentRole = null;
+            try {
+                $targetCurrentRole = $this->roleScopeService->getActiveRoleCode($target);
+            } catch (LogicException) {
+                $targetCurrentRole = null;
+            }
+
+            if ($targetCurrentRole === 'SUPER_ADMIN') {
+                return false;
+            }
+
             // SUPER_ADMIN HANYA boleh menunjuk ADMIN_SATKER
             if ($actorRole === 'SUPER_ADMIN' && $isSuperAdmin) {
                 return $roleCode === 'ADMIN_SATKER' && $unitId !== null;
             }
 
             if ($actorRole !== 'ADMIN_SATKER' || $isSuperAdmin) {
+                return false;
+            }
+
+            // ADMIN_SATKER tidak boleh mengubah role sesama ADMIN_SATKER
+            if ($targetCurrentRole === 'ADMIN_SATKER') {
                 return false;
             }
 

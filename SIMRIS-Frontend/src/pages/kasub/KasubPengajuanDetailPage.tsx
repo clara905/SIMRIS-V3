@@ -53,6 +53,9 @@ export const KasubPengajuanDetailPage: React.FC = () => {
     pemilik_risiko_id: '',
     uraian_kerentanan: '',
     uraian_dampak: '',
+    arah_dampak: 'NEGATIF' as 'NEGATIF' | 'POSITIF',
+    uraian_pelaksanaan_rencana_kerja: '',
+    uraian_penerapan_sop_kontrol: '',
   })
 
   const { data: asesmen, isLoading: asesmenLoading } = useQuery({
@@ -141,6 +144,9 @@ export const KasubPengajuanDetailPage: React.FC = () => {
         pemilik_risiko_id: '',
         uraian_kerentanan: '',
         uraian_dampak: '',
+        arah_dampak: 'NEGATIF',
+        uraian_pelaksanaan_rencana_kerja: '',
+        uraian_penerapan_sop_kontrol: '',
       })
     },
     onError: (err) => {
@@ -338,14 +344,20 @@ export const KasubPengajuanDetailPage: React.FC = () => {
               addRisikoMutation.mutate({
                 kode: risikoForm.kode,
                 skenario: risikoForm.skenario,
-                aset_idx: [Number(risikoForm.aset_idx)],
+                aset_idx: Number(risikoForm.aset_idx),
                 ancaman_id: Number(risikoForm.ancaman_id),
                 sumber_ancaman_id: Number(risikoForm.sumber_ancaman_id),
                 kerentanan_id: Number(risikoForm.kerentanan_id),
                 pemilik_risiko_id: Number(risikoForm.pemilik_risiko_id),
-                uraian_kerentanan: risikoForm.uraian_kerentanan || '-',
-                uraian_dampak: risikoForm.uraian_dampak || '-',
-                arah_dampak: true,
+                uraian_kerentanan: risikoForm.uraian_kerentanan.trim() || '-',
+                uraian_dampak: risikoForm.uraian_dampak.trim() || '-',
+                arah_dampak: risikoForm.arah_dampak === 'NEGATIF',
+                ...(risikoForm.uraian_pelaksanaan_rencana_kerja.trim()
+                  ? { uraian_pelaksanaan_rencana_kerja: risikoForm.uraian_pelaksanaan_rencana_kerja.trim() }
+                  : {}),
+                ...(risikoForm.uraian_penerapan_sop_kontrol.trim()
+                  ? { uraian_penerapan_sop_kontrol: risikoForm.uraian_penerapan_sop_kontrol.trim() }
+                  : {}),
               })
             }}
             className="space-y-3.5 pt-2"
@@ -372,7 +384,7 @@ export const KasubPengajuanDetailPage: React.FC = () => {
                   <SelectContent className="rounded-xl">
                     {asetList.map((a: any) => (
                       <SelectItem key={a.idx} value={String(a.idx)}>
-                        {a.kode_aset} — {a.nama_aset}
+                        {a.kode_aset} — {a.nama || a.nama_aset}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -465,6 +477,76 @@ export const KasubPengajuanDetailPage: React.FC = () => {
                     ))}
                   </SelectContent>
                 </Select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-slate-700">Uraian Kerentanan *</label>
+                <textarea
+                  rows={2}
+                  placeholder="Jelaskan kelemahan atau celah kontrol yang teridentifikasi..."
+                  value={risikoForm.uraian_kerentanan}
+                  onChange={(e) => setRisikoForm({ ...risikoForm, uraian_kerentanan: e.target.value })}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#7A0C12]/20"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-slate-700">Uraian Dampak *</label>
+                <textarea
+                  rows={2}
+                  placeholder="Jelaskan dampak terhadap operasional, layanan, atau keamanan informasi..."
+                  value={risikoForm.uraian_dampak}
+                  onChange={(e) => setRisikoForm({ ...risikoForm, uraian_dampak: e.target.value })}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#7A0C12]/20"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs font-semibold text-slate-700">Arah Dampak *</label>
+              <Select
+                value={risikoForm.arah_dampak}
+                onValueChange={(val: 'NEGATIF' | 'POSITIF') =>
+                  setRisikoForm({ ...risikoForm, arah_dampak: val })
+                }
+              >
+                <SelectTrigger className="h-9 text-xs rounded-xl">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className="rounded-xl">
+                  <SelectItem value="NEGATIF">Negatif (Merugikan / Ancaman)</SelectItem>
+                  <SelectItem value="POSITIF">Positif (Peluang / Peningkatan)</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-slate-700">Uraian Pelaksanaan Rencana Kerja</label>
+                <textarea
+                  rows={2}
+                  placeholder="Opsional — keterkaitan dengan pelaksanaan rencana kerja unit..."
+                  value={risikoForm.uraian_pelaksanaan_rencana_kerja}
+                  onChange={(e) =>
+                    setRisikoForm({ ...risikoForm, uraian_pelaksanaan_rencana_kerja: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#7A0C12]/20"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-slate-700">Uraian Penerapan SOP &amp; Kontrol</label>
+                <textarea
+                  rows={2}
+                  placeholder="Opsional — penerapan SOP atau kontrol eksisting yang berjalan..."
+                  value={risikoForm.uraian_penerapan_sop_kontrol}
+                  onChange={(e) =>
+                    setRisikoForm({ ...risikoForm, uraian_penerapan_sop_kontrol: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#7A0C12]/20"
+                />
               </div>
             </div>
 

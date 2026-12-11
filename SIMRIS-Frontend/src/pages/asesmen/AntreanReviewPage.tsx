@@ -215,14 +215,16 @@ export const AntreanReviewPage: React.FC = () => {
                         >
                           Tinjau
                         </Button>
-                        <Button
-                          size="sm"
-                          onClick={() => handleOpenReview(item)}
-                          className="h-7 text-xs px-2.5 bg-[#88131B] hover:bg-[#701016] text-white shadow-2xs"
-                        >
-                          Proses Review
-                          <ArrowRight className="w-3 h-3 ml-1" />
-                        </Button>
+                        {item.dibuat_oleh !== session?.user?.id && (
+                          <Button
+                            size="sm"
+                            onClick={() => handleOpenReview(item)}
+                            className="h-7 text-xs px-2.5 bg-[#88131B] hover:bg-[#701016] text-white shadow-2xs"
+                          >
+                            Proses Review
+                            <ArrowRight className="w-3 h-3 ml-1" />
+                          </Button>
+                        )}
                       </div>
                     </TableCell>
                   </TableRow>

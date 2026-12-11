@@ -6,6 +6,11 @@ import { useAuth } from '@/context/AuthContext'
 import { LIVE_POLL_FAST, invalidateSimrisDomains } from '@/lib/realtime'
 import { getRiskLevelStyle } from '@/lib/riskColor'
 import { extractPenilaianRisiko } from '@/lib/risikoNormalize'
+import {
+  getAsesmenReviewCycleState,
+  canStaffCreateMitigationPlan,
+  isKasubReviewReady,
+} from '@/lib/reviewCycle'
 import { StatusBadge } from '@/components/shared/StatusBadge'
 import { RisikoDetailDrawer } from '@/pages/asesmen/RisikoDetailDrawer'
 import { Button } from '@/components/ui/button'
@@ -458,10 +463,24 @@ export const AsesmenDetailPage: React.FC<AsesmenDetailPageProps> = ({
   const isEditable =
     (isStaff || (role === 'KASUB' && isCreator)) &&
     ['DRAFT', 'DIKEMBALIKAN'].includes(asesmen.status)
+  const reviewCycle = getAsesmenReviewCycleState(asesmen)
+  const isKasubReviewEligible =
+    role === 'KASUB' &&
+    !isCreator &&
+    isKasubReviewReady(asesmen, {
+      risikoList: risikoList.length > 0 ? risikoList : undefined,
+      rencanaList: rencanaList.length > 0 ? rencanaList : undefined,
+    })
+  const isKabidReviewEligible =
+    role === 'KABID' && reviewCycle.isKabidTurn && !isCreator
+  const isKasatkerReviewEligible =
+    role === 'KASATKER' && reviewCycle.isKasatkerTurn && !isCreator
   const isReviewerEligible =
-    ['KASUB', 'KABID', 'KASATKER'].includes(role) &&
-    ['DIAJUKAN', 'DIREVIU'].includes(asesmen.status) &&
-    !isCreator
+    role === 'KASUB'
+      ? isKasubReviewEligible
+      : role === 'KABID'
+        ? isKabidReviewEligible
+        : isKasatkerReviewEligible
 
   // Visual Stepper 5 Tahap
   const steps = [
@@ -478,6 +497,7 @@ export const AsesmenDetailPage: React.FC<AsesmenDetailPageProps> = ({
     if (stepKey === 'DRAFT') return 'completed'
     if (stepKey === 'DIAJUKAN' && ['DIAJUKAN', 'DIREVIU', 'DISAHKAN'].includes(asesmen.status)) return 'completed'
     if (stepKey === 'REVIEW_KASUB' && ['DIREVIU', 'DISAHKAN'].includes(asesmen.status)) return 'completed'
+    if (stepKey === 'REVIEW_KABID' && asesmen.status === 'DIREVIU' && reviewCycle.hasKabidApproved) return 'completed'
     return 'pending'
   }
 
@@ -548,7 +568,7 @@ export const AsesmenDetailPage: React.FC<AsesmenDetailPageProps> = ({
                 className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs shadow-xs whitespace-nowrap shrink-0"
               >
                 <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />
-                Accept / Setujui Asesmen
+                Setujui &amp; Teruskan ke Kabid
               </Button>
               <Button
                 size="sm"
@@ -560,7 +580,7 @@ export const AsesmenDetailPage: React.FC<AsesmenDetailPageProps> = ({
                 className="border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs shadow-xs whitespace-nowrap shrink-0"
               >
                 <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
-                Reject / Kembalikan ke Staff
+                Kembalikan ke Staff
               </Button>
             </>
           )}
@@ -574,7 +594,7 @@ export const AsesmenDetailPage: React.FC<AsesmenDetailPageProps> = ({
               className="bg-[#88131B] hover:bg-[#701016] text-white text-xs shadow-xs whitespace-nowrap shrink-0"
             >
               <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />
-              Beri Keputusan Review
+              {role === 'KABID' ? 'Review & Teruskan ke Kasatker' : 'Review & Sahkan Asesmen'}
             </Button>
           )}
 
@@ -677,7 +697,7 @@ export const AsesmenDetailPage: React.FC<AsesmenDetailPageProps> = ({
         const latestRiskUsulan = risikoList
           .flatMap((r: any) => r.usulan_keputusan || [])
           .sort((a: any, b: any) => (b.id ?? 0) - (a.id ?? 0))[0]
-        const showBanner = asesmen.status === 'DIKEMBALIKAN' || Boolean(latestRiskUsulan) || Boolean(latestKasubReview)
+        const showBanner = asesmen.status === 'DIKEMBALIKAN' || (asesmen.status === 'DRAFT' && (Boolean(latestRiskUsulan) || Boolean(latestKasubReview)))
         if (!showBanner) return null
 
         const keputusanKasub = latestRiskUsulan?.keputusan || latestKasubReview?.keputusan || 'MODIFIKASI'
@@ -738,7 +758,7 @@ export const AsesmenDetailPage: React.FC<AsesmenDetailPageProps> = ({
           }`}
         >
           <ClipboardList className="w-4 h-4" />
-          Rencana Penanganan &amp; Mitigasi ({rencanaList.length})
+          Rencana Penanganan &amp; Mitigasi ({rencanaList.length > 0 ? rencanaList.length : (asesmen.rencana_penanganan_count ?? 0)})
         </button>
         <button
           type="button"
@@ -779,16 +799,34 @@ export const AsesmenDetailPage: React.FC<AsesmenDetailPageProps> = ({
               </CardDescription>
             </div>
 
-            {isEditable && (
+            {isEditable ? (
               <Button
                 size="sm"
                 onClick={() => setTambahRisikoModalOpen(true)}
-                className="bg-[#88131B] hover:bg-[#701016] text-white text-xs"
+                className="bg-[#88131B] hover:bg-[#701016] text-white text-xs shrink-0"
               >
                 <Plus className="w-3.5 h-3.5 mr-1" />
                 Tambah Risiko
               </Button>
-            )}
+            ) : isApproved && (isStaff || (role === 'KASUB' && isCreator)) ? (
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <span className="text-[11px] text-slate-500 italic">
+                  Versi v{asesmen.nomor_versi} sudah disahkan &amp; terkunci.
+                </span>
+                <Button
+                  size="sm"
+                  onClick={() => setRevisiModalOpen(true)}
+                  className="bg-[#C59B27] hover:bg-[#A37E1C] text-slate-950 font-semibold text-xs shadow-xs"
+                >
+                  <Plus className="w-3.5 h-3.5 mr-1" />
+                  Tambah Risiko (Revisi v{Number(asesmen.nomor_versi || 1) + 1})
+                </Button>
+              </div>
+            ) : (isStaff || (role === 'KASUB' && isCreator)) && ['DIAJUKAN', 'DIREVIU'].includes(asesmen.status) ? (
+              <span className="text-[11px] text-slate-500 italic shrink-0">
+                Daftar risiko terkunci selama proses review berjenjang.
+              </span>
+            ) : null}
           </CardHeader>
 
           <div className="w-full overflow-x-auto">
@@ -843,9 +881,24 @@ export const AsesmenDetailPage: React.FC<AsesmenDetailPageProps> = ({
                     const resData = normalizedPenilaian.residual
                     const inhMatriks = inhData?.raw?.matriks
                     const resMatriks = resData?.raw?.matriks
-                    const keputusanLabel = r.keputusan_risiko?.keputusan
-                      || (r.usulan_keputusan?.[0]?.keputusan ? `Usulan: ${r.usulan_keputusan[0].keputusan}` : 'PENDING')
-                    const isTerima = keputusanLabel === 'TERIMA' || keputusanLabel === 'Usulan: TERIMA'
+                    const latestUsulanRow = [...(r.usulan_keputusan ?? [])].sort(
+                      (a: any, b: any) => Number(b?.id ?? 0) - Number(a?.id ?? 0)
+                    )[0]
+                    const keputusanLabel =
+                      r.keputusan_risiko?.keputusan ||
+                      (latestUsulanRow?.keputusan ? `Usulan: ${latestUsulanRow.keputusan}` : null) ||
+                      (asesmen.status === 'DISAHKAN'
+                        ? 'DISAHKAN'
+                        : reviewCycle.hasKabidApproved
+                          ? 'ACC Kabid → Kasatker'
+                          : reviewCycle.hasKasubApproved
+                            ? 'ACC Kasub → Kabid'
+                            : 'PENDING')
+                    const isTerima =
+                      keputusanLabel === 'TERIMA' ||
+                      keputusanLabel === 'Usulan: TERIMA' ||
+                      keputusanLabel === 'DISAHKAN' ||
+                      keputusanLabel.startsWith('ACC ')
 
                     return (
                       <TableRow key={r.id} className="hover:bg-slate-50/80 text-xs">
@@ -963,17 +1016,22 @@ export const AsesmenDetailPage: React.FC<AsesmenDetailPageProps> = ({
                           <button
                             type="button"
                             onClick={() => {
-                              const detailUrl =
-                                role === 'KASUB' && !isCreator
-                                  ? `/asesmen/${asesmen.id}/risiko/${r.id}/keputusan`
-                                  : isStaffWorkspace
-                                    ? `/staff/asesmen/${asesmen.id}/risiko/${r.id}`
-                                    : `/asesmen/${asesmen.id}/risiko/${r.id}`
+                              const openKeputusanDirectly =
+                                isKasubReviewEligible || isKabidReviewEligible || isKasatkerReviewEligible
+                              const detailUrl = openKeputusanDirectly
+                                ? `/asesmen/${asesmen.id}/risiko/${r.id}/keputusan`
+                                : isStaffWorkspace
+                                  ? `/staff/asesmen/${asesmen.id}/risiko/${r.id}`
+                                  : `/asesmen/${asesmen.id}/risiko/${r.id}`
                               navigate(detailUrl)
                             }}
                             className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[#7A0C12] hover:bg-[#7A0C12]/5 transition-colors"
                           >
-                            <span>{role === 'KASUB' && !isCreator ? 'Usulan Keputusan' : 'Detail / Nilai'}</span>
+                            <span>
+                              {isKasubReviewEligible || isKabidReviewEligible || isKasatkerReviewEligible
+                                ? 'Keputusan Risiko'
+                                : 'Detail / Nilai'}
+                            </span>
                             <ChevronRight className="w-3.5 h-3.5 shrink-0" />
                           </button>
                         </TableCell>
@@ -1000,34 +1058,29 @@ export const AsesmenDetailPage: React.FC<AsesmenDetailPageProps> = ({
               </CardDescription>
             </div>
 
-            {isStaff &&
-              (asesmen.status === 'DIKEMBALIKAN' ||
-                (asesmen.status === 'DRAFT' &&
-                  risikoList.some((r: any) =>
-                    (r.usulan_keputusan ?? []).some(
-                      (u: any) => u.keputusan === 'MODIFIKASI' || u.kembalikan_ke_staff
-                    )
-                  ))) && (
-              <Button
-                size="sm"
-                onClick={() => setTambahRencanaModalOpen(true)}
-                className="bg-[#88131B] hover:bg-[#701016] text-white text-xs"
-              >
-                <Plus className="w-3.5 h-3.5 mr-1" />
-                Buat Rencana Penanganan
-              </Button>
-            )}
-            {isStaff &&
-              asesmen.status === 'DRAFT' &&
-              !risikoList.some((r: any) =>
-                (r.usulan_keputusan ?? []).some(
-                  (u: any) => u.keputusan === 'MODIFIKASI' || u.kembalikan_ke_staff
+            {(() => {
+              const canCreateMitigasi = canStaffCreateMitigationPlan(asesmen, risikoList)
+              if (isStaff && canCreateMitigasi) {
+                return (
+                  <Button
+                    size="sm"
+                    onClick={() => setTambahRencanaModalOpen(true)}
+                    className="bg-[#88131B] hover:bg-[#701016] text-white text-xs"
+                  >
+                    <Plus className="w-3.5 h-3.5 mr-1" />
+                    Buat Rencana Penanganan
+                  </Button>
                 )
-              ) && (
-              <span className="text-[11px] text-slate-500 italic">
-                Rencana penanganan ditambahkan setelah asesmen direview oleh Kasub apabila memerlukan mitigasi.
-              </span>
-            )}
+              }
+              if (isStaff && asesmen.status === 'DRAFT' && !canCreateMitigasi) {
+                return (
+                  <span className="text-[11px] text-slate-500 italic">
+                    Rencana penanganan ditambahkan setelah risiko dinilai memerlukan mitigasi atau direview oleh Kasub.
+                  </span>
+                )
+              }
+              return null
+            })()}
           </CardHeader>
 
           <div className="overflow-x-auto">
@@ -1087,9 +1140,9 @@ export const AsesmenDetailPage: React.FC<AsesmenDetailPageProps> = ({
                           <StatusBadge status={renc.status} />
                         </TableCell>
                         <TableCell className="text-right">
-                          {!isClosed && (
+                          {!isClosed && (isStaff || role === 'KASUB') && (
                             <div className="flex items-center justify-end gap-1">
-                              {/* Alihkan PIC (Staff & Kasub) */}
+                              {/* Alihkan PIC (Staff & Kasub sesuai Probis Hal. 10 & 13) */}
                               <Button
                                 size="sm"
                                 variant="outline"
@@ -1102,18 +1155,20 @@ export const AsesmenDetailPage: React.FC<AsesmenDetailPageProps> = ({
                               >
                                 Alih PIC
                               </Button>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => {
-                                  setSelectedRencana(renc)
-                                  setUbahKategoriForm({ kategori_penanganan: renc.kategori_penanganan })
-                                  setUbahKategoriModalOpen(true)
-                                }}
-                                className="h-6 text-[11px] px-2"
-                              >
-                                Ubah
-                              </Button>
+                              {isStaff && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => {
+                                    setSelectedRencana(renc)
+                                    setUbahKategoriForm({ kategori_penanganan: renc.kategori_penanganan })
+                                    setUbahKategoriModalOpen(true)
+                                  }}
+                                  className="h-6 text-[11px] px-2"
+                                >
+                                  Ubah
+                                </Button>
+                              )}
                             </div>
                           )}
                         </TableCell>

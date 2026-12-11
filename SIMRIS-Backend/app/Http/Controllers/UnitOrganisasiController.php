@@ -33,10 +33,14 @@ class UnitOrganisasiController extends Controller
         $accessibleUnitIds = $this->unitAccessService
             ->getAccessibleUnitIds($request->user());
 
-        $query = UnitOrganisasi::query()
-            ->where('aktif', true);
+        $query = UnitOrganisasi::query();
 
-        // NULL berarti akses global SUPER_ADMIN.
+        // NULL berarti akses global SUPER_ADMIN; boleh menyertakan unit nonaktif jika diminta.
+        $includeInactive = $accessibleUnitIds === null && $request->boolean('include_inactive', false);
+        if (! $includeInactive) {
+            $query->where('aktif', true);
+        }
+
         if ($accessibleUnitIds !== null) {
             $query->whereIn('id', $accessibleUnitIds);
         }

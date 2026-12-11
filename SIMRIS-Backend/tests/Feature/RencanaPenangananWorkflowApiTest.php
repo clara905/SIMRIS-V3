@@ -526,6 +526,125 @@ class RencanaPenangananWorkflowApiTest extends TestCase
         ];
     }
 
+    public function test_staff_can_create_plan_when_kasub_mitigation_guidance_exists_but_not_on_initial_draft(): void
+    {
+        $references = $this->createDomainReferences();
+        $this->grantStaffScope($references, $references['unit_id']);
+        Sanctum::actingAs($this->user($references));
+
+        // 1. DRAFT awal tanpa review/rekomendasi Kasub -> ditolak 409
+        $draftId = $this->createAssessment($references, 'DRAFT-INIT');
+        $draftRiskId = $this->createRisk($references, $draftId);
+
+        $this->postJson(
+            '/api/v1/asesmen/'.$draftId.'/rencana-penanganan',
+            $this->planPayload($references['pegawai_id'], [$draftRiskId])
+        )->assertConflict()
+            ->assertJsonFragment([
+                'message' => 'Rencana penanganan hanya dapat dibuat setelah asesmen direview oleh Kasub atau memiliki rekomendasi mitigasi.',
+            ]);
+
+        // 1b. Diizinkan jika risiko sudah memiliki penilaian dengan rekomendasi matriks MODIFIKASI
+        $matriksId = (int) DB::table('matriks_risiko')->insertGetId([
+            'versi_metode_id' => $references['versi_metode_id'],
+            'kemungkinan_id' => (int) DB::table('skala_kemungkinan')->insertGetId([
+                'versi_metode_id' => $references['versi_metode_id'],
+                'nilai' => 4,
+                'nama' => 'Sering',
+                'deskripsi' => 'Sering terjadi',
+            ]),
+            'dampak_id' => (int) DB::table('skala_dampak')->insertGetId([
+                'versi_metode_id' => $references['versi_metode_id'],
+                'nilai' => 4,
+                'nama' => 'Signifikan',
+                'deskripsi' => 'Dampak signifikan',
+            ]),
+            'tingkat_risiko_id' => (int) DB::table('tingkat_risiko')->insertGetId([
+                'versi_metode_id' => $references['versi_metode_id'],
+                'kode' => 'HIGH',
+                'nama' => 'Tinggi',
+                'urutan' => 3,
+            ]),
+            'skor' => 16,
+            'rekomendasi_keputusan' => 'MODIFIKASI',
+        ]);
+        DB::table('penilaian_risiko')->insert([
+            'risiko_id' => $draftRiskId,
+            'matriks_id' => $matriksId,
+            'dinilai_oleh' => $references['user_id'],
+            'jenis_penilaian' => 'INHEREN',
+            'alasan_kemungkinan' => 'Sering',
+            'alasan_dampak' => 'Signifikan',
+            'kesimpulan' => 'Perlu mitigasi',
+            'dinilai_pada' => now()->toDateTimeString(),
+        ]);
+
+        $this->postJson(
+            '/api/v1/asesmen/'.$draftId.'/rencana-penanganan',
+            $this->planPayload($references['pegawai_id'], [$draftRiskId])
+        )->assertCreated();
+
+        // 2. Diizinkan jika ada usulan_keputusan MODIFIKASI dari Kasub
+        $usulanId = $this->createAssessment($references, 'USULAN');
+        $usulanRiskId = $this->createRisk($references, $usulanId);
+        DB::table('usulan_keputusan')->insert([
+            'risiko_id' => $usulanRiskId,
+            'diusulkan_oleh' => $references['user_id'],
+            'keputusan' => 'MODIFIKASI',
+            'alasan' => 'Perlu mitigasi segera.',
+            'kembalikan_ke_staff' => false,
+            'diusulkan_pada' => now()->toDateTimeString(),
+        ]);
+
+        $this->postJson(
+            '/api/v1/asesmen/'.$usulanId.'/rencana-penanganan',
+            $this->planPayload($references['pegawai_id'], [$usulanRiskId])
+        )->assertCreated();
+
+        // 3. Diizinkan jika ada keputusan_risiko MODIFIKASI
+        $keputusanId = $this->createAssessment($references, 'KEPUTUSAN');
+        $keputusanRiskId = $this->createRisk($references, $keputusanId);
+        DB::table('keputusan_risiko')->insert([
+            'risiko_id' => $keputusanRiskId,
+            'diputuskan_oleh' => $references['user_id'],
+            'keputusan' => 'MODIFIKASI',
+            'alasan' => 'Wajib dibuat rencana penanganan.',
+            'diputuskan_pada' => now()->toDateTimeString(),
+        ]);
+
+        $this->postJson(
+            '/api/v1/asesmen/'.$keputusanId.'/rencana-penanganan',
+            $this->planPayload($references['pegawai_id'], [$keputusanRiskId])
+        )->assertCreated();
+
+        // 4. Diizinkan jika ada review_asesmen tahap KASUB
+        $reviewId = $this->createAssessment($references, 'REVIEW-KASUB');
+        $reviewRiskId = $this->createRisk($references, $reviewId);
+        DB::table('review_asesmen')->insert([
+            'asesmen_id' => $reviewId,
+            'reviewer_id' => $references['user_id'],
+            'tahap' => 'KASUB',
+            'keputusan' => 'DISETUJUI',
+            'catatan' => 'Lengkapi rencana mitigasi.',
+            'waktu' => now()->toDateTimeString(),
+        ]);
+
+        $this->postJson(
+            '/api/v1/asesmen/'.$reviewId.'/rencana-penanganan',
+            $this->planPayload($references['pegawai_id'], [$reviewRiskId])
+        )->assertCreated();
+
+        // 5. Diizinkan jika status asesmen DIKEMBALIKAN
+        $returnedId = $this->createAssessment($references, 'RETURNED');
+        DB::table('asesmen_risiko')->where('id', $returnedId)->update(['status' => 'DIKEMBALIKAN']);
+        $returnedRiskId = $this->createRisk($references, $returnedId);
+
+        $this->postJson(
+            '/api/v1/asesmen/'.$returnedId.'/rencana-penanganan',
+            $this->planPayload($references['pegawai_id'], [$returnedRiskId])
+        )->assertCreated();
+    }
+
     private function createDocument(array $references, int $unitId): int
     {
         return (int) DB::table('dokumen')->insertGetId([

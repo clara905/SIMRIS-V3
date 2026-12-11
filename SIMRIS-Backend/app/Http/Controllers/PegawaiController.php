@@ -402,7 +402,7 @@ class PegawaiController extends Controller
     {
         $current = $unit;
         while ($current && $current->jenis !== 'SATKER') {
-            $current = $current->parent;
+            $current = $current->parentUnit;
         }
         return $current;
     }

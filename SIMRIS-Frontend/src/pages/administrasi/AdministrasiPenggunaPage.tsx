@@ -325,7 +325,7 @@ export const AdministrasiPenggunaPage: React.FC = () => {
   const handleOpenApprove = (p: any) => {
     const { unit } = extractPengajuanFields(p)
     setTargetPengajuan(p)
-    setApproveRoleCode('STAFF')
+    setApproveRoleCode(role === 'SUPER_ADMIN' ? 'ADMIN_SATKER' : 'STAFF')
     setApproveUnitId(unit?.id ? String(unit.id) : p?.unit_id ? String(p.unit_id) : 'NONE')
     setApproveCatatan('')
     setIsApproveOpen(true)
@@ -364,10 +364,13 @@ export const AdministrasiPenggunaPage: React.FC = () => {
   const countMenunggu = pengajuanData?.meta?.total ?? 0
   const approveFields = targetPengajuan ? extractPengajuanFields(targetPengajuan) : null
   const rejectFields = targetPengajuan ? extractPengajuanFields(targetPengajuan) : null
-  const approveRoleOptions =
-    role === 'ADMIN_SATKER'
-      ? roles.filter((r) => ['KASATKER', 'KABID', 'KASUB', 'STAFF'].includes(r.kode))
-      : roles
+  const assignableRoleOptions =
+    role === 'SUPER_ADMIN'
+      ? roles.filter((r) => r.kode === 'ADMIN_SATKER')
+      : role === 'ADMIN_SATKER'
+        ? roles.filter((r) => ['KASATKER', 'KABID', 'KASUB', 'STAFF'].includes(r.kode))
+        : []
+  const approveRoleOptions = assignableRoleOptions
 
   return (
     <div className="space-y-6">
@@ -748,7 +751,7 @@ export const AdministrasiPenggunaPage: React.FC = () => {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {roles.map((r) => (
+                  {assignableRoleOptions.map((r) => (
                     <SelectItem key={r.id} value={r.kode}>
                       {r.nama || r.kode}
                     </SelectItem>

@@ -7,6 +7,7 @@ import { useAuth } from '@/context/AuthContext'
 import { invalidateSimrisDomains } from '@/lib/realtime'
 import { getRiskLevelStyle } from '@/lib/riskColor'
 import { extractPenilaianRisiko, findMatrixCell } from '@/lib/risikoNormalize'
+import { hasMatrixMitigationRecommendation } from '@/lib/reviewCycle'
 import type { ApiResponse } from '@/types/simris'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -23,6 +24,8 @@ import {
   ArrowLeft,
   ShieldAlert,
   Sliders,
+  ClipboardList,
+  AlertTriangle,
 } from 'lucide-react'
 
 interface RisikoPenilaianPageProps {
@@ -122,6 +125,37 @@ export const RisikoPenilaianPage: React.FC<RisikoPenilaianPageProps> = ({
       return res.data.data
     },
   })
+
+  const { data: rencanaRawList = [] } = useQuery({
+    queryKey: ['asesmen-rencana-list', asesmenId],
+    enabled: !!asesmenId,
+    queryFn: async () => {
+      try {
+        const res = await api.get<ApiResponse<any[]>>(`/asesmen/${asesmenId}/rencana-penanganan`)
+        return Array.isArray(res.data?.data) ? res.data.data : []
+      } catch {
+        return []
+      }
+    },
+  })
+
+  const relatedRencana = useMemo(() => {
+    if (!risikoId) return []
+    return rencanaRawList.filter(
+      (rc: any) =>
+        Number(rc.risiko_id) === Number(risikoId) ||
+        (Array.isArray(rc.risiko) && rc.risiko.some((item: any) => Number(item.id) === Number(risikoId)))
+    )
+  }, [rencanaRawList, risikoId])
+
+  useEffect(() => {
+    const queryJenis = searchParams.get('jenis')
+    if (queryJenis === 'RESIDUAL' || queryJenis === 'INHEREN') {
+      setPenilaianForm((prev) =>
+        prev.jenis_penilaian === queryJenis ? prev : { ...prev, jenis_penilaian: queryJenis }
+      )
+    }
+  }, [searchParams])
 
   const normalized = useMemo(
     () => extractPenilaianRisiko(risiko, penilaianListRaw),
@@ -248,15 +282,53 @@ export const RisikoPenilaianPage: React.FC<RisikoPenilaianPageProps> = ({
 
   const statusAsesmen = asesmen?.status || risiko?.asesmen?.status || 'DRAFT'
   const isCreator = (asesmen?.dibuat_oleh ?? risiko?.asesmen?.dibuat_oleh) === session?.user?.id
+  const isInherenLocked =
+    penilaianForm.jenis_penilaian === 'INHEREN' &&
+    skorInheren > 0 &&
+    (skorResidual > 0 || relatedRencana.length > 0 || statusAsesmen === 'DIKEMBALIKAN')
   const canInputPenilaian =
-    (isStaff || (isKasub && isCreator)) && ['DRAFT', 'DIKEMBALIKAN'].includes(statusAsesmen)
+    (isStaff || (isKasub && isCreator)) &&
+    ['DRAFT', 'DIKEMBALIKAN'].includes(statusAsesmen) &&
+    !isInherenLocked
+  const inherenNeedsMitigation = useMemo(
+    () => hasMatrixMitigationRecommendation(risiko, penilaianListRaw),
+    [risiko, penilaianListRaw]
+  )
+  const isResidualBlockedByMissingMitigation =
+    isStaff &&
+    penilaianForm.jenis_penilaian === 'RESIDUAL' &&
+    inherenNeedsMitigation &&
+    relatedRencana.length === 0
 
   const submitPenilaianMutation = useMutation({
     mutationFn: async (payload: any) => {
-      return await api.post(`/risiko/${risikoId}/penilaian`, payload)
+      const res = await api.post(`/risiko/${risikoId}/penilaian`, payload)
+      let autoSubmitted = false
+
+      if (
+        isStaff &&
+        payload?.jenis_penilaian === 'RESIDUAL' &&
+        asesmenId &&
+        ['DRAFT', 'DIKEMBALIKAN'].includes(statusAsesmen)
+      ) {
+        try {
+          await api.post(`/asesmen/${asesmenId}/submit`)
+          autoSubmitted = true
+        } catch {
+          // Biarkan penyimpanan residual tetap berhasil jika asesmen masih memiliki risiko lain yang belum dinilai.
+        }
+      }
+
+      return { res, autoSubmitted }
     },
-    onSuccess: async () => {
-      toast.success('Penilaian risiko berhasil disimpan.')
+    onSuccess: async ({ autoSubmitted }) => {
+      toast.success(
+        penilaianForm.jenis_penilaian === 'RESIDUAL'
+          ? autoSubmitted
+            ? 'Penilaian risiko residual berhasil disimpan dan asesmen otomatis masuk ke Antrean Review Kasub.'
+            : 'Penilaian risiko residual berhasil disimpan.'
+          : 'Penilaian risiko berhasil disimpan.'
+      )
       setFormErrors({})
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['asesmen'] }),
@@ -267,14 +339,14 @@ export const RisikoPenilaianPage: React.FC<RisikoPenilaianPageProps> = ({
         queryClient.invalidateQueries({ queryKey: ['risiko-penilaian', risikoId] }),
         queryClient.invalidateQueries({ queryKey: ['risiko-evaluasi', risikoId] }),
         queryClient.invalidateQueries({ queryKey: ['penilaian'] }),
-        invalidateSimrisDomains(queryClient, ['asesmen', 'dashboard']),
+        queryClient.invalidateQueries({ queryKey: ['antrean-review'] }),
+        queryClient.invalidateQueries({ queryKey: ['notifikasi'] }),
+        invalidateSimrisDomains(queryClient, ['asesmen', 'antrean-review', 'dashboard']),
       ])
       navigate(
         isKasubSelfFlow
           ? `/kasub/pengajuan-risiko/${asesmenId}`
-          : isStaff
-            ? `/staff/asesmen/${asesmenId}`
-            : `/asesmen/${asesmenId}`,
+          : backDetailUrl,
         { replace: true }
       )
     },
@@ -451,7 +523,9 @@ export const RisikoPenilaianPage: React.FC<RisikoPenilaianPageProps> = ({
               <CardDescription className="text-xs text-slate-500">
                 {canInputPenilaian
                   ? 'Pilih tingkat Kemungkinan (L) dan Dampak (C) berdasarkan skala metode aktif.'
-                  : 'Asesmen berstatus non-draft atau dibuat oleh unit lain sehingga input skor bersifat baca-saja.'}
+                  : isInherenLocked
+                    ? 'Penilaian Inheren sudah terkunci (baca-saja) karena asesmen sudah masuk tahap mitigasi / penilaian residual.'
+                    : 'Asesmen berstatus non-draft atau dibuat oleh unit lain sehingga input skor bersifat baca-saja.'}
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -486,10 +560,48 @@ export const RisikoPenilaianPage: React.FC<RisikoPenilaianPageProps> = ({
                     </SelectTrigger>
                     <SelectContent className="rounded-xl">
                       <SelectItem value="INHEREN">Risiko Inheren (Sebelum Kontrol)</SelectItem>
-                      <SelectItem value="RESIDUAL">Risiko Residual (Setelah Kontrol)</SelectItem>
+                      <SelectItem value="RESIDUAL">Risiko Residual (Setelah Kontrol / Mitigasi)</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
+
+                {penilaianForm.jenis_penilaian === 'RESIDUAL' && (
+                  relatedRencana.length > 0 ? (
+                    <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 space-y-1.5 text-xs">
+                      <div className="flex items-center gap-1.5 font-bold text-emerald-950">
+                        <ClipboardList className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                        <span>Acuan Tindakan Mitigasi ({relatedRencana.length} rencana)</span>
+                      </div>
+                      <div className="space-y-1">
+                        {relatedRencana.map((rc: any) => (
+                          <div key={rc.id} className="text-[11px] text-emerald-900 bg-white/80 rounded-lg px-2.5 py-1.5 border border-emerald-200/70">
+                            <span className="font-mono font-bold mr-1.5">{rc.kode || `#${rc.id}`}</span>
+                            <span>{rc.uraian || '-'}</span>
+                            <span className="text-emerald-700 ml-1.5">({rc.kategori_penanganan})</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : isResidualBlockedByMissingMitigation ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
+                      <div className="flex items-start gap-2 flex-1 min-w-[200px]">
+                        <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                        <span>
+                          Risiko ini memerlukan tindakan mitigasi terlebih dahulu sebelum Penilaian Residual dilakukan. Silakan tambahkan <strong>Rencana Penanganan</strong> pada halaman Detail Risiko.
+                        </span>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => navigate(backDetailUrl)}
+                        className="h-8 text-xs rounded-full bg-white border-amber-300 text-amber-900 hover:bg-amber-100 shrink-0"
+                      >
+                        Buat Rencana Penanganan
+                      </Button>
+                    </div>
+                  ) : null
+                )}
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   {/* Kemungkinan */}
@@ -626,11 +738,11 @@ export const RisikoPenilaianPage: React.FC<RisikoPenilaianPageProps> = ({
                     >
                       Kembali
                     </Button>
-                    <Button
-                      type="submit"
-                      disabled={submitPenilaianMutation.isPending}
-                      className="btn-pill-primary text-xs px-5"
-                    >
+                      <Button
+                        type="submit"
+                        disabled={submitPenilaianMutation.isPending || isResidualBlockedByMissingMitigation}
+                        className="btn-pill-primary text-xs px-5"
+                      >
                       {submitPenilaianMutation.isPending
                         ? 'Menyimpan...'
                         : existingForSelectedJenis

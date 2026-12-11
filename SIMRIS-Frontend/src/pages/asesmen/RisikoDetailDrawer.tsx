@@ -639,11 +639,11 @@ export const RisikoDetailDrawer: React.FC<RisikoDetailDrawerProps> = ({
                                 Diunggah pada: {b.created_at?.slice(0, 10) || '-'}
                               </p>
                             </div>
-                            {b.file_path && (
+                            {b.dokumen_id && (
                               <Button
                                 size="sm"
                                 variant="ghost"
-                                onClick={() => downloadAuthenticatedFile(`/bukti-kondisi-aset/${b.id}/download`, `Bukti-${b.id}`)}
+                                onClick={() => downloadAuthenticatedFile(`/dokumen/${b.dokumen_id}/download`, `Bukti-${b.id}`)}
                                 className="h-7 text-xs text-[#88131B]"
                               >
                                 <Download className="w-3.5 h-3.5 mr-1" /> Unduh

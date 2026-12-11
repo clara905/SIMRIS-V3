@@ -35,12 +35,23 @@ class BuktiKondisiAsetService
                 ->lockForUpdate()
                 ->findOrFail($risk->id);
 
-            if (
-                $this->roleScopeService->getActiveRoleCode($user)
-                !== 'STAFF'
-            ) {
+            $role = $this->roleScopeService->getActiveRoleCode($user);
+
+            if (! in_array($role, ['STAFF', 'KASUB'], true)) {
                 throw new LogicException(
-                    'Hanya STAFF yang dapat menambahkan bukti kondisi aset.'
+                    'Hanya STAFF atau KASUB pembuat asesmen yang dapat menambahkan bukti kondisi aset.'
+                );
+            }
+
+            if ($role === 'KASUB' && (int) $lockedRisk->asesmen->dibuat_oleh !== (int) $user->id) {
+                throw new LogicException(
+                    'Kasub hanya dapat melampirkan bukti kondisi aset pada asesmen yang dibuatnya sendiri.'
+                );
+            }
+
+            if (! in_array($lockedRisk->asesmen->status, ['DRAFT', 'DIKEMBALIKAN'], true)) {
+                throw new LogicException(
+                    'Bukti kondisi aset hanya dapat ditambahkan saat asesmen berstatus DRAFT atau DIKEMBALIKAN.'
                 );
             }
 

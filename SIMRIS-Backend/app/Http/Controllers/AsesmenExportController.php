@@ -325,7 +325,7 @@ class AsesmenExportController extends Controller
             $sheet3->setCellValue("C{$row3}", $reviewerNama);
             $sheet3->setCellValue("D{$row3}", $rev->reviewer?->username ?? '-');
             $sheet3->setCellValue("E{$row3}", $rev->keputusan ?? '-');
-            $sheet3->setCellValue("F{$row3}", $rev->ditelaah_pada ? \Carbon\Carbon::parse($rev->ditelaah_pada)->format('d/m/Y H:i') : '-');
+            $sheet3->setCellValue("F{$row3}", $rev->waktu ? \Carbon\Carbon::parse($rev->waktu)->format('d/m/Y H:i') : '-');
             $sheet3->setCellValue("G{$row3}", $rev->catatan ?? '-');
             $sheet3->getStyle("A{$row3}:G{$row3}")->applyFromArray($borderThin);
             $sheet3->getStyle("A{$row3}:B{$row3}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);

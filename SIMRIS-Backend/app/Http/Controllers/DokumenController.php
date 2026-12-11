@@ -110,21 +110,18 @@ class DokumenController extends Controller
 
         $validated = $request->validated();
 
-        $role = $this->roleScopeService->getActiveRoleCode($request->user());
-        $expectedJenis = $role === 'KABID' ? 'BIDANG' : 'SUBBIDANG';
-
         $unit = UnitOrganisasi::query()
             ->whereKey($validated['unit_pemilik_id'])
             ->where('aktif', true)
             ->first();
 
-        if (! $unit || $unit->jenis !== $expectedJenis) {
+        if (! $unit || ! in_array($unit->jenis, ['SUBBIDANG', 'SUBBAGIAN'], true)) {
             if ($unit && (int) $unit->id !== (int) $this->roleScopeService->getEffectiveUnitId($request->user())) {
                 abort(403, 'Anda tidak berwenang mengunggah dokumen untuk unit ini.');
             }
 
             throw ValidationException::withMessages([
-                'unit_pemilik_id' => "Unit pemilik harus merupakan {$expectedJenis} aktif.",
+                'unit_pemilik_id' => 'Unit pemilik harus merupakan SUBBIDANG atau SUBBAGIAN aktif.',
             ]);
         }
 

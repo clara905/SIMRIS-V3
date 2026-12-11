@@ -1,8 +1,16 @@
-import React, { createContext, useContext, useState, useEffect } from 'react'
+import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { signInWithEmailAndPassword, sendPasswordResetEmail, signOut } from 'firebase/auth'
 import { auth, isFirebaseConfigured } from '@/lib/firebase'
 import { api } from '@/lib/api'
+import {
+  clearAuthSession,
+  getAuthSession,
+  getAuthToken,
+  persistAuthSession,
+  updateTabAuthSession,
+} from '@/lib/authStorage'
+import { queryClient } from '@/lib/queryClient'
 import type { AuthSessionData, RoleKode, ApiResponse } from '@/types/simris'
 import { toast } from 'sonner'
 
@@ -21,18 +29,9 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [session, setSession] = useState<AuthSessionData | null>(() => {
-    const saved = localStorage.getItem('simris_session')
-    if (saved) {
-      try {
-        return JSON.parse(saved)
-      } catch {
-        return null
-      }
-    }
-    return null
-  })
+  const [session, setSession] = useState<AuthSessionData | null>(() => getAuthSession())
   const [isLoading, setIsLoading] = useState<boolean>(true)
+  const lastSyncRef = useRef<number>(0)
   const navigate = useNavigate()
 
   // Smart Role Redirect Helper
@@ -44,19 +43,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }
 
-  const fetchAndSyncSession = async (token: string) => {
+  const fetchAndSyncSession = useCallback(async (token: string) => {
     const res = await api.get<ApiResponse<AuthSessionData>>('/auth/me')
+    // Abaikan respons usang jika token tab berubah selama request berlangsung
+    if (getAuthToken() !== token) return
     const fullData: AuthSessionData = {
       ...res.data.data,
       token,
     }
+    lastSyncRef.current = Date.now()
     setSession(fullData)
-    localStorage.setItem('simris_session', JSON.stringify(fullData))
-  }
+    updateTabAuthSession(fullData)
+  }, [])
 
   // Hydrate session on page load
   useEffect(() => {
-    const token = localStorage.getItem('simris_token')
+    const token = getAuthToken()
     if (!token) {
       setIsLoading(false)
       return
@@ -70,17 +72,36 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       .finally(() => {
         setIsLoading(false)
       })
-  }, [])
+  }, [fetchAndSyncSession])
+
+  // Sinkronkan ulang role aktif saat tab kembali fokus agar tidak stale jika role diubah di server
+  useEffect(() => {
+    const syncIfFocused = () => {
+      if (document.visibilityState === 'hidden') return
+      const token = getAuthToken()
+      if (!token) return
+      if (Date.now() - lastSyncRef.current < 10_000) return
+      fetchAndSyncSession(token).catch(() => {})
+    }
+
+    window.addEventListener('focus', syncIfFocused)
+    document.addEventListener('visibilitychange', syncIfFocused)
+    return () => {
+      window.removeEventListener('focus', syncIfFocused)
+      document.removeEventListener('visibilitychange', syncIfFocused)
+    }
+  }, [fetchAndSyncSession])
 
   const refreshMe = async () => {
-    const token = localStorage.getItem('simris_token')
+    const token = getAuthToken()
     if (!token) return
     await fetchAndSyncSession(token)
   }
 
   const saveAuthSession = (data: AuthSessionData) => {
-    localStorage.setItem('simris_token', data.token)
-    localStorage.setItem('simris_session', JSON.stringify(data))
+    queryClient.clear()
+    persistAuthSession(data)
+    lastSyncRef.current = Date.now()
     setSession(data)
   }
 
@@ -143,8 +164,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (auth) {
         await signOut(auth).catch(() => {})
       }
-      localStorage.removeItem('simris_token')
-      localStorage.removeItem('simris_session')
+      clearAuthSession()
+      queryClient.clear()
       setSession(null)
       navigate('/login', { replace: true })
       toast.info('Sesi Anda telah diakhiri.')

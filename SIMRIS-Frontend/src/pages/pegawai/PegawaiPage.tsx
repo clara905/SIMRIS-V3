@@ -687,8 +687,8 @@ export const PegawaiPage: React.FC = () => {
                             <span className="text-[11px] text-slate-400 font-mono">
                               {r.tanggal_mulai} {r.tanggal_selesai ? `s.d. ${r.tanggal_selesai}` : '(Sekarang)'}
                             </span>
-                            {/* Tombol Batalkan Mutasi Terjadwal jika mulai di masa mendatang */}
-                            {canManage && new Date(r.tanggal_mulai) > new Date() && (
+                            {/* Tombol Batalkan Mutasi Terjadwal khusus ADMIN_SATKER */}
+                            {role === 'ADMIN_SATKER' && new Date(r.tanggal_mulai) > new Date() && (
                               <Button
                                 size="sm"
                                 variant="ghost"

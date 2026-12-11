@@ -38,9 +38,9 @@ class SeriAsesmenController extends Controller
     public function store(Request $request): JsonResponse
     {
         $role = $this->roleScopeService->getActiveRoleCode($request->user());
-        if ($role !== 'STAFF') {
+        if (! in_array($role, ['STAFF', 'KASUB'], true)) {
             return response()->json([
-                'message' => 'Hanya role STAFF yang dapat membuat seri asesmen baru.',
+                'message' => 'Hanya role STAFF atau KASUB yang dapat membuat seri asesmen baru.',
             ], 403);
         }
 

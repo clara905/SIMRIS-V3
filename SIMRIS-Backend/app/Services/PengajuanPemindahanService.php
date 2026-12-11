@@ -263,6 +263,7 @@ class PengajuanPemindahanService
         string $roleCode,
         int $unitScopeId,
         ?string $catatan = null,
+        ?string $tanggalEfektif = null,
     ): PengajuanPemindahan {
         return DB::transaction(function () use (
             $pengajuan,
@@ -270,6 +271,7 @@ class PengajuanPemindahanService
             $roleCode,
             $unitScopeId,
             $catatan,
+            $tanggalEfektif,
         ): PengajuanPemindahan {
             $locked = PengajuanPemindahan::query()
                 ->with([
@@ -298,6 +300,15 @@ class PengajuanPemindahanService
             ) {
                 throw new LogicException(
                     'Hanya ADMIN_SATKER yang dapat memproses pengajuan pemindahan.'
+                );
+            }
+
+            if (
+                ($admin->pegawai_id !== null && (int) $locked->pegawai_id === (int) $admin->pegawai_id)
+                || (int) $locked->diajukan_oleh === (int) $admin->id
+            ) {
+                throw new LogicException(
+                    'Admin Satker tidak diperbolehkan menyetujui pengajuan pemindahan milik sendiri.'
                 );
             }
 
@@ -370,7 +381,7 @@ class PengajuanPemindahanService
             }
 
             $effectiveDate = CarbonImmutable::parse(
-                $locked->tanggal_efektif
+                $tanggalEfektif ?: $locked->tanggal_efektif
             )->startOfDay();
 
             if ($effectiveDate->lessThan(today()->startOfDay())) {
@@ -412,6 +423,7 @@ class PengajuanPemindahanService
                 'diproses_oleh' => $admin->id,
                 'role_baru_id' => $role->id,
                 'unit_scope_baru_id' => $scopeUnit->id,
+                'tanggal_efektif' => $effectiveDate->toDateString(),
                 'status' => PengajuanPemindahan::STATUS_DISETUJUI,
                 'catatan' => $catatan !== null
                     ? trim($catatan)
@@ -486,6 +498,15 @@ class PengajuanPemindahanService
             ) {
                 throw new LogicException(
                     'Hanya ADMIN_SATKER yang dapat memproses pengajuan pemindahan.'
+                );
+            }
+
+            if (
+                ($admin->pegawai_id !== null && (int) $locked->pegawai_id === (int) $admin->pegawai_id)
+                || (int) $locked->diajukan_oleh === (int) $admin->id
+            ) {
+                throw new LogicException(
+                    'Admin Satker tidak diperbolehkan menyetujui pengajuan pemindahan milik sendiri.'
                 );
             }
 

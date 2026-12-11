@@ -26,6 +26,12 @@ class ApprovePengajuanPemindahanRequest extends FormRequest
                 'integer',
                 'exists:unit_organisasi,id',
             ],
+            'tanggal_efektif' => [
+                'sometimes',
+                'nullable',
+                'date',
+                'after_or_equal:today',
+            ],
             'catatan' => [
                 'sometimes',
                 'nullable',

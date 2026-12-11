@@ -31,6 +31,9 @@ import {
   ResponsiveContainer,
   BarChart,
   Bar,
+  AreaChart,
+  Area,
+  CartesianGrid,
   XAxis,
   YAxis,
   Tooltip as RechartsTooltip,
@@ -74,6 +77,8 @@ export const ExecutiveDashboardPage: React.FC = () => {
   const { session } = useAuth()
   const role = session?.active_role || 'SUPER_ADMIN'
   const isSuperAdmin = role === 'SUPER_ADMIN'
+  const isKasatker = role === 'KASATKER'
+  const showActivityDiagram = isSuperAdmin || isKasatker
   const isAdminSatker = role === 'ADMIN_SATKER'
   const isKasub = role === 'KASUB'
   const activeUnitName = session?.role_scope?.unit_nama
@@ -85,6 +90,7 @@ export const ExecutiveDashboardPage: React.FC = () => {
   const [jenisPenilaian, setJenisPenilaian] = useState<JenisPenilaianRisiko>('RESIDUAL')
   const [selectedRiskTier, setSelectedRiskTier] = useState<RiskTierCode | null>(null)
   const [selectedHeatmapCell, setSelectedHeatmapCell] = useState<HeatmapMatriksCell | null>(null)
+  const [activityChartMode, setActivityChartMode] = useState<'harian' | 'domain'>('harian')
 
   // Multi-Dashboard Perspective Tabs
   const [activeTab, setActiveTab] = useState<'eksekutif' | 'analitik' | 'aset_mitigasi' | 'tata_kelola'>('eksekutif')
@@ -127,14 +133,14 @@ export const ExecutiveDashboardPage: React.FC = () => {
     },
   })
 
-  // 4. Fetch Heatmap Data (Tab Eksekutif)
+  // 4. Fetch Heatmap Data (Tab Eksekutif, non-SUPER_ADMIN & non-KASATKER)
   const {
     data: heatmapData,
     isLoading: isHeatmapLoading,
     refetch: refetchHeatmap,
   } = useQuery({
     queryKey: ['dashboard-heatmap', selectedUnit, selectedPeriode, jenisPenilaian],
-    enabled: activeTab === 'eksekutif',
+    enabled: activeTab === 'eksekutif' && !showActivityDiagram,
     refetchInterval: LIVE_POLL_FAST,
     placeholderData: keepPreviousData,
     queryFn: async () => {
@@ -161,17 +167,76 @@ export const ExecutiveDashboardPage: React.FC = () => {
     },
   })
 
-  // 6. Fetch Log Audit Terbaru (Khusus SUPER_ADMIN)
-  const { data: logAuditList = [] } = useQuery({
+  // 6. Fetch Log Audit Terbaru & Data Diagram Aktivitas (Khusus SUPER_ADMIN)
+  const {
+    data: logAuditResponse,
+    isLoading: isLogAuditLoading,
+    refetch: refetchLogAudit,
+  } = useQuery({
     queryKey: ['dashboard-log-audit-terbaru'],
     enabled: isSuperAdmin && (activeTab === 'eksekutif' || activeTab === 'tata_kelola'),
     refetchInterval: LIVE_POLL_FAST,
     placeholderData: keepPreviousData,
     queryFn: async () => {
-      const res = await api.get<PaginatedResponse<any>>('/log-audit', { params: { per_page: 5 } })
-      return res.data.data || []
+      const res = await api.get<PaginatedResponse<any>>('/log-audit', { params: { per_page: 100 } })
+      return res.data
     },
   })
+  const allAuditLogs: any[] = logAuditResponse?.data || []
+  const logAuditList: any[] = allAuditLogs.slice(0, 5)
+
+  // 6b. Fetch Aktivitas Satuan Kerja untuk Diagram Aktivitas (Khusus KASATKER)
+  const {
+    data: satkerAsesmenResponse,
+    isLoading: isSatkerAsesmenLoading,
+    refetch: refetchSatkerAsesmen,
+  } = useQuery({
+    queryKey: ['dashboard-kasatker-asesmen', selectedUnit, selectedPeriode],
+    enabled: isKasatker && activeTab === 'eksekutif',
+    refetchInterval: LIVE_POLL_FAST,
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      const params: Record<string, any> = { per_page: 100 }
+      if (selectedUnit !== 'ALL') params.unit_id = selectedUnit
+      if (selectedPeriode !== 'ALL') params.periode_id = selectedPeriode
+      const res = await api.get<PaginatedResponse<any>>('/asesmen', { params })
+      return res.data
+    },
+  })
+
+  const {
+    data: satkerAsetResponse,
+    isLoading: isSatkerAsetLoading,
+    refetch: refetchSatkerAset,
+  } = useQuery({
+    queryKey: ['dashboard-kasatker-aset', selectedUnit],
+    enabled: isKasatker && activeTab === 'eksekutif',
+    refetchInterval: LIVE_POLL_FAST,
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      const res = await api.get<PaginatedResponse<any>>('/aset', { params: { per_page: 100 } })
+      return res.data
+    },
+  })
+
+  const {
+    data: satkerDokumenResponse,
+    isLoading: isSatkerDokumenLoading,
+    refetch: refetchSatkerDokumen,
+  } = useQuery({
+    queryKey: ['dashboard-kasatker-dokumen', selectedUnit],
+    enabled: isKasatker && activeTab === 'eksekutif',
+    refetchInterval: LIVE_POLL_FAST,
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      const params: Record<string, any> = {}
+      if (selectedUnit !== 'ALL') params.unit_id = selectedUnit
+      const res = await api.get<PaginatedResponse<any>>('/dokumen', { params })
+      return res.data
+    },
+  })
+
+  const isSatkerActivityLoading = isSatkerAsesmenLoading || isSatkerAsetLoading || isSatkerDokumenLoading
 
   // 7. Fetch Aset Terbaru (Tab Aset & Mitigasi)
   const { data: asetSummaryData = [] } = useQuery({
@@ -201,8 +266,223 @@ export const ExecutiveDashboardPage: React.FC = () => {
 
   const handleRefresh = () => {
     refetchSummary()
-    if (activeTab === 'eksekutif') refetchHeatmap()
+    if (activeTab === 'eksekutif') {
+      if (isSuperAdmin) refetchLogAudit()
+      else if (isKasatker) {
+        refetchSatkerAsesmen()
+        refetchSatkerAset()
+        refetchSatkerDokumen()
+      } else refetchHeatmap()
+    }
   }
+
+  // Olah data Diagram Aktivitas (SUPER_ADMIN dari Log Audit; KASATKER dari aktivitas Satker)
+  const buildSevenDaySlots = () => {
+    const days: { key: string; label: string; total: number; asesmen: number; administrasi: number }[] = []
+    for (let offset = 6; offset >= 0; offset--) {
+      const d = new Date()
+      d.setDate(d.getDate() - offset)
+      const yyyy = d.getFullYear()
+      const mm = String(d.getMonth() + 1).padStart(2, '0')
+      const dd = String(d.getDate()).padStart(2, '0')
+      const key = `${yyyy}-${mm}-${dd}`
+      const label = d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short' })
+      days.push({ key, label, total: 0, asesmen: 0, administrasi: 0 })
+    }
+    return days
+  }
+
+  const formatLocalDateKey = (rawDate: string | null | undefined): string | null => {
+    if (!rawDate) return null
+    const parsed = new Date(rawDate)
+    if (Number.isNaN(parsed.getTime())) return null
+    const yyyy = parsed.getFullYear()
+    const mm = String(parsed.getMonth() + 1).padStart(2, '0')
+    const dd = String(parsed.getDate()).padStart(2, '0')
+    return `${yyyy}-${mm}-${dd}`
+  }
+
+  const { dailyActivityData, domainActivityData } = React.useMemo(() => {
+    const days = buildSevenDaySlots()
+    const dayMap = new Map(days.map((item) => [item.key, item]))
+
+    const domainBuckets: Record<string, number> = {
+      'Asesmen & Risiko': 0,
+      'Mitigasi & Kontrol': 0,
+      'Organisasi & Akun': 0,
+      'Aset & Dokumen': 0,
+      'Metode & Lainnya': 0,
+    }
+
+    for (const log of allAuditLogs) {
+      const ent = String(log?.entitas ?? '').toLowerCase()
+      let bucket = 'Metode & Lainnya'
+      let isAsesmenGroup = false
+
+      if (
+        ent.includes('asesmen') ||
+        ent.includes('risiko') ||
+        ent.includes('penilaian') ||
+        ent.includes('keputusan') ||
+        ent.includes('review') ||
+        ent.includes('periode')
+      ) {
+        bucket = 'Asesmen & Risiko'
+        isAsesmenGroup = true
+      } else if (
+        ent.includes('rencana') ||
+        ent.includes('progres') ||
+        ent.includes('kontrol') ||
+        ent.includes('sop')
+      ) {
+        bucket = 'Mitigasi & Kontrol'
+        isAsesmenGroup = true
+      } else if (
+        ent.includes('user') ||
+        ent.includes('pegawai') ||
+        ent.includes('unit') ||
+        ent.includes('pengajuan') ||
+        ent.includes('role') ||
+        ent.includes('penempatan')
+      ) {
+        bucket = 'Organisasi & Akun'
+      } else if (ent.includes('aset') || ent.includes('dokumen')) {
+        bucket = 'Aset & Dokumen'
+      }
+
+      domainBuckets[bucket] = (domainBuckets[bucket] ?? 0) + 1
+
+      const key = formatLocalDateKey(log?.waktu)
+      if (key) {
+        const slot = dayMap.get(key)
+        if (slot) {
+          slot.total += 1
+          if (isAsesmenGroup) slot.asesmen += 1
+          else slot.administrasi += 1
+        }
+      }
+    }
+
+    return {
+      dailyActivityData: days,
+      domainActivityData: Object.entries(domainBuckets).map(([domain, jumlah]) => ({
+        domain,
+        jumlah,
+      })),
+    }
+  }, [allAuditLogs])
+
+  const {
+    satkerDailyActivityData,
+    satkerDomainActivityData,
+    satkerAsesmenMitigasiCount,
+    satkerAsetDokumenCount,
+    satkerTotalAktivitas,
+  } = React.useMemo(() => {
+    const days = buildSevenDaySlots()
+    const dayMap = new Map(days.map((item) => [item.key, item]))
+
+    const asesmenItems: any[] = satkerAsesmenResponse?.data || []
+    const rawAsetItems: any[] = satkerAsetResponse?.data || []
+    const asetItems =
+      selectedUnit === 'ALL'
+        ? rawAsetItems
+        : rawAsetItems.filter((item) => String(item?.unit_pemilik_id ?? '') === selectedUnit)
+    const dokumenItems: any[] = satkerDokumenResponse?.data || []
+    const filteredPeriodeItems =
+      selectedUnit === 'ALL'
+        ? periodeData
+        : periodeData.filter((p) => String(p?.unit_id ?? '') === selectedUnit)
+
+    const bumpDay = (rawDate: string | null | undefined, isAsesmenGroup: boolean) => {
+      const key = formatLocalDateKey(rawDate)
+      if (!key) return
+      const slot = dayMap.get(key)
+      if (!slot) return
+      slot.total += 1
+      if (isAsesmenGroup) slot.asesmen += 1
+      else slot.administrasi += 1
+    }
+
+    for (const item of asesmenItems) {
+      bumpDay(item?.dibuat_pada, true)
+      if (item?.dibekukan_pada) bumpDay(item.dibekukan_pada, true)
+    }
+    for (const p of filteredPeriodeItems) {
+      bumpDay((p as any)?.dibuat_pada, true)
+    }
+    for (const aset of asetItems) {
+      bumpDay(aset?.diperbarui_pada || aset?.dibuat_pada, false)
+    }
+    for (const dok of dokumenItems) {
+      bumpDay(dok?.dibuat_pada, false)
+    }
+
+    const totalAsesmen = summaryData?.ringkasan_asesmen?.total ?? asesmenItems.length
+    const totalRisiko = summaryData?.ringkasan_risiko?.total ?? 0
+    const totalMitigasi =
+      (summaryData?.ringkasan_mitigasi?.sedang_dilaksanakan ?? 0) +
+      (summaryData?.ringkasan_mitigasi?.selesai ?? 0)
+    const totalAset =
+      selectedUnit === 'ALL'
+        ? (summaryData?.ringkasan_aset?.total ?? satkerAsetResponse?.meta?.total ?? asetItems.length)
+        : asetItems.length
+    const totalDokumen = satkerDokumenResponse?.meta?.total ?? dokumenItems.length
+
+    const domainData = [
+      { domain: 'Asesmen Risiko', jumlah: totalAsesmen },
+      { domain: 'Temuan Risiko', jumlah: totalRisiko },
+      { domain: 'Rencana Mitigasi', jumlah: totalMitigasi },
+      { domain: 'Aset Informasi', jumlah: totalAset },
+      { domain: 'Dokumen Bukti', jumlah: totalDokumen },
+    ]
+
+    return {
+      satkerDailyActivityData: days,
+      satkerDomainActivityData: domainData,
+      satkerAsesmenMitigasiCount: totalAsesmen + totalMitigasi,
+      satkerAsetDokumenCount: totalAset + totalDokumen,
+      satkerTotalAktivitas: totalAsesmen + totalRisiko + totalMitigasi + totalAset + totalDokumen,
+    }
+  }, [satkerAsesmenResponse, satkerAsetResponse, satkerDokumenResponse, periodeData, summaryData, selectedUnit])
+
+  const activityPanel = isSuperAdmin
+    ? {
+        title: 'Diagram Aktivitas Sistem',
+        subtitle: 'Visualisasi frekuensi aktivitas operasional & tata kelola dari log audit sistem',
+        isLoading: isLogAuditLoading,
+        dailyData: dailyActivityData,
+        domainData: domainActivityData,
+        series1Label: 'Risiko & Mitigasi',
+        series2Label: 'Organisasi, Aset & Sistem',
+        metric1Label: 'Total Log Tercatat',
+        metric1Value: logAuditResponse?.meta?.total ?? allAuditLogs.length,
+        metric2Label: 'Asesmen & Mitigasi',
+        metric2Value: (domainActivityData[0]?.jumlah ?? 0) + (domainActivityData[1]?.jumlah ?? 0),
+        metric3Label: 'Tata Kelola & Aset',
+        metric3Value: (domainActivityData[2]?.jumlah ?? 0) + (domainActivityData[3]?.jumlah ?? 0),
+        footerText: `Menampilkan ringkasan ${allAuditLogs.length} log aktivitas terbaru.`,
+        footerLink: '/log-audit',
+        footerLinkLabel: 'Buka Log Audit',
+      }
+    : {
+        title: 'Diagram Aktivitas Satuan Kerja',
+        subtitle: 'Visualisasi frekuensi aktivitas asesmen, mitigasi, aset, dan dokumen pada satuan kerja',
+        isLoading: isSatkerActivityLoading,
+        dailyData: satkerDailyActivityData,
+        domainData: satkerDomainActivityData,
+        series1Label: 'Asesmen & Periode',
+        series2Label: 'Aset & Dokumen',
+        metric1Label: 'Total Aktivitas Satker',
+        metric1Value: satkerTotalAktivitas,
+        metric2Label: 'Asesmen & Mitigasi',
+        metric2Value: satkerAsesmenMitigasiCount,
+        metric3Label: 'Aset & Dokumen',
+        metric3Value: satkerAsetDokumenCount,
+        footerText: 'Menampilkan tren aktivitas 7 hari terakhir dan distribusi modul satuan kerja.',
+        footerLink: '/asesmen-risiko',
+        footerLinkLabel: 'Buka Asesmen Risiko',
+      }
 
   const inherenTierCounts = summarizeThreeTierCounts(summaryData?.ringkasan_risiko?.inheren)
   const residualTierCounts = summarizeThreeTierCounts(summaryData?.ringkasan_risiko?.residual)
@@ -508,13 +788,144 @@ export const ExecutiveDashboardPage: React.FC = () => {
       {/* ------------------------------------------------------------- */}
       {activeTab === 'eksekutif' && (
         <div className="space-y-6">
-          {/* Baris Utama 2 Kolom: Heatmap (7/12) vs Antrean & Chart Bar (5/12) */}
+          {/* Baris Utama 2 Kolom: SUPER_ADMIN & KASATKER = Diagram Aktivitas, Role Lain = Heatmap 5x5 */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            {/* Kolom Kiri: Heatmap 5x5 */}
+            {/* Kolom Kiri */}
             <div className="lg:col-span-7">
               <Card className="rounded-xl border border-slate-200/80 shadow-xs bg-white h-full">
                 <CardContent className="p-6 space-y-4">
-                  {isHeatmapLoading ? (
+                  {showActivityDiagram ? (
+                    <div className="space-y-4">
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <Activity className="w-4 h-4 text-[#7A0C12]" />
+                            <h3 className="text-sm font-extrabold text-slate-900 tracking-tight">
+                              {activityPanel.title}
+                            </h3>
+                          </div>
+                          <p className="text-xs text-slate-500 mt-0.5">
+                            {activityPanel.subtitle}
+                          </p>
+                        </div>
+
+                        <div className="flex items-center gap-1 p-1 rounded-full bg-slate-100 border border-slate-200/70">
+                          <button
+                            type="button"
+                            onClick={() => setActivityChartMode('harian')}
+                            className={`px-3 py-1 rounded-full text-[11px] font-bold transition cursor-pointer ${
+                              activityChartMode === 'harian'
+                                ? 'bg-[#7A0C12] text-white shadow-xs'
+                                : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                          >
+                            Tren 7 Hari
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setActivityChartMode('domain')}
+                            className={`px-3 py-1 rounded-full text-[11px] font-bold transition cursor-pointer ${
+                              activityChartMode === 'domain'
+                                ? 'bg-[#7A0C12] text-white shadow-xs'
+                                : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                          >
+                            Per Modul
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-2.5 text-xs">
+                        <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2">
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                            {activityPanel.metric1Label}
+                          </div>
+                          <div className="text-lg font-extrabold text-slate-900 tabular-nums mt-0.5">
+                            {activityPanel.metric1Value}
+                          </div>
+                        </div>
+                        <div className="rounded-xl border border-rose-200/70 bg-[#FDF2F3]/70 px-3 py-2">
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-[#7A0C12]">
+                            {activityPanel.metric2Label}
+                          </div>
+                          <div className="text-lg font-extrabold text-[#7A0C12] tabular-nums mt-0.5">
+                            {activityPanel.metric2Value}
+                          </div>
+                        </div>
+                        <div className="rounded-xl border border-amber-200/70 bg-[#FCF8E8]/80 px-3 py-2">
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-[#855B09]">
+                            {activityPanel.metric3Label}
+                          </div>
+                          <div className="text-lg font-extrabold text-[#855B09] tabular-nums mt-0.5">
+                            {activityPanel.metric3Value}
+                          </div>
+                        </div>
+                      </div>
+
+                      {activityPanel.isLoading ? (
+                        <Skeleton className="h-64 w-full rounded-2xl" />
+                      ) : activityChartMode === 'harian' ? (
+                        <div className="h-64 w-full pt-1">
+                          <ResponsiveContainer width="100%" height="100%">
+                            <AreaChart data={activityPanel.dailyData} margin={{ top: 10, right: 12, left: -20, bottom: 0 }}>
+                              <defs>
+                                <linearGradient id="aktivitasAsesmenFill" x1="0" y1="0" x2="0" y2="1">
+                                  <stop offset="5%" stopColor="#7A0C12" stopOpacity={0.28} />
+                                  <stop offset="95%" stopColor="#7A0C12" stopOpacity={0.02} />
+                                </linearGradient>
+                                <linearGradient id="aktivitasAdminFill" x1="0" y1="0" x2="0" y2="1">
+                                  <stop offset="5%" stopColor="#C59B27" stopOpacity={0.3} />
+                                  <stop offset="95%" stopColor="#C59B27" stopOpacity={0.02} />
+                                </linearGradient>
+                              </defs>
+                              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
+                              <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#64748B' }} />
+                              <YAxis tick={{ fontSize: 11, fill: '#64748B' }} allowDecimals={false} />
+                              <RechartsTooltip contentStyle={{ fontSize: 12, borderRadius: 12, borderColor: '#E2E8F0' }} />
+                              <RechartsLegend wrapperStyle={{ fontSize: 11 }} />
+                              <Area
+                                type="monotone"
+                                dataKey="asesmen"
+                                name={activityPanel.series1Label}
+                                stroke="#7A0C12"
+                                strokeWidth={2.5}
+                                fillOpacity={1}
+                                fill="url(#aktivitasAsesmenFill)"
+                              />
+                              <Area
+                                type="monotone"
+                                dataKey="administrasi"
+                                name={activityPanel.series2Label}
+                                stroke="#C59B27"
+                                strokeWidth={2.5}
+                                fillOpacity={1}
+                                fill="url(#aktivitasAdminFill)"
+                              />
+                            </AreaChart>
+                          </ResponsiveContainer>
+                        </div>
+                      ) : (
+                        <div className="h-64 w-full pt-1">
+                          <ResponsiveContainer width="100%" height="100%">
+                            <BarChart data={activityPanel.domainData} margin={{ top: 10, right: 12, left: -20, bottom: 0 }}>
+                              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
+                              <XAxis dataKey="domain" tick={{ fontSize: 10, fill: '#64748B' }} />
+                              <YAxis tick={{ fontSize: 11, fill: '#64748B' }} allowDecimals={false} />
+                              <RechartsTooltip contentStyle={{ fontSize: 12, borderRadius: 12, borderColor: '#E2E8F0' }} />
+                              <Bar dataKey="jumlah" name="Jumlah Aktivitas" fill="#7A0C12" radius={[6, 6, 0, 0]} />
+                            </BarChart>
+                          </ResponsiveContainer>
+                        </div>
+                      )}
+
+                      <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1 border-t border-slate-100">
+                        <span>{activityPanel.footerText}</span>
+                        <Link to={activityPanel.footerLink} className="font-semibold text-[#7A0C12] hover:underline inline-flex items-center gap-1">
+                          {activityPanel.footerLinkLabel} <ArrowRight className="w-3 h-3" />
+                        </Link>
+                      </div>
+                    </div>
+                  ) : isHeatmapLoading ? (
                     <div className="space-y-3">
                       <Skeleton className="h-6 w-48 rounded-full" />
                       <Skeleton className="h-64 w-full rounded-2xl" />

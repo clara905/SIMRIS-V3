@@ -89,6 +89,10 @@ class PegawaiPolicy
     public function transfer(User $user, Pegawai $pegawai): bool
     {
         try {
+            if ($user->pegawai_id !== null && (int) $user->pegawai_id === (int) $pegawai->id) {
+                return false;
+            }
+
             return $this->roleScopeService->getActiveRoleCode($user) === 'ADMIN_SATKER'
                 && $this->view($user, $pegawai);
         } catch (LogicException) {
@@ -99,6 +103,10 @@ class PegawaiPolicy
     public function deactivate(User $user, Pegawai $pegawai): bool
     {
         try {
+            if ($user->pegawai_id !== null && (int) $user->pegawai_id === (int) $pegawai->id) {
+                return false;
+            }
+
             return $this->roleScopeService->getActiveRoleCode($user) === 'ADMIN_SATKER'
                 && $this->view($user, $pegawai);
         } catch (LogicException) {

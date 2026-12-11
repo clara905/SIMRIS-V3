@@ -451,7 +451,6 @@ Route::prefix('v1')
         Route::get('/periode-penilaian/{periode}', [PeriodePenilaianController::class, 'show']);
         Route::put('/periode-penilaian/{periode}', [PeriodePenilaianController::class, 'update']);
         Route::patch('/periode-penilaian/{periode}/status', [PeriodePenilaianController::class, 'updateStatus']);
-        Route::delete('/periode-penilaian/{periode}', [PeriodePenilaianController::class, 'destroy']);
 
         Route::get('/seri-asesmen', [SeriAsesmenController::class, 'index']);
         Route::post('/seri-asesmen', [SeriAsesmenController::class, 'store']);
@@ -473,41 +472,35 @@ Route::prefix('v1')
         Route::get('/asesmen/{asesmen}/rencana-penanganan', [RencanaPenangananController::class, 'index']);
         Route::get('/rencana-penanganan/{rencana}', [RencanaPenangananController::class, 'show']);
 
-        // --- FASE 3B: Master Risiko (Sumber Ancaman, Jenis Ancaman, Ancaman, Jenis Kerentanan, Kerentanan, Standar Kontrol) ---
+        // --- FASE 3B: Master Risiko (Sumber Ancaman read-only, Jenis Ancaman, Ancaman, Jenis Kerentanan, Kerentanan, Standar Kontrol tanpa hard-delete) ---
         Route::get('/sumber-ancaman', [MasterRiskController::class, 'sumberAncaman']);
-        Route::put('/sumber-ancaman/{sumberAncaman}', [MasterRiskController::class, 'sumberAncamanUpdate']);
 
         Route::get('/jenis-ancaman', [MasterRiskController::class, 'jenisAncamanIndex']);
         Route::post('/jenis-ancaman', [MasterRiskController::class, 'jenisAncamanStore']);
         Route::get('/jenis-ancaman/{jenisAncaman}', [MasterRiskController::class, 'showJenisAncaman']);
         Route::put('/jenis-ancaman/{jenisAncaman}', [MasterRiskController::class, 'jenisAncamanUpdate']);
-        Route::delete('/jenis-ancaman/{jenisAncaman}', [MasterRiskController::class, 'destroyJenisAncaman']);
 
         Route::get('/ancaman', [MasterRiskController::class, 'ancamanIndex']);
         Route::post('/ancaman', [MasterRiskController::class, 'ancamanStore']);
         Route::post('/ancaman/batch', [MasterRiskController::class, 'ancamanBatch']);
         Route::get('/ancaman/{ancaman}', [MasterRiskController::class, 'showAncaman']);
         Route::put('/ancaman/{ancaman}', [MasterRiskController::class, 'ancamanUpdate']);
-        Route::delete('/ancaman/{ancaman}', [MasterRiskController::class, 'destroyAncaman']);
 
         Route::get('/jenis-kerentanan', [MasterRiskController::class, 'jenisKerentananIndex']);
         Route::post('/jenis-kerentanan', [MasterRiskController::class, 'jenisKerentananStore']);
         Route::get('/jenis-kerentanan/{jenisKerentanan}', [MasterRiskController::class, 'showJenisKerentanan']);
         Route::put('/jenis-kerentanan/{jenisKerentanan}', [MasterRiskController::class, 'jenisKerentananUpdate']);
-        Route::delete('/jenis-kerentanan/{jenisKerentanan}', [MasterRiskController::class, 'destroyJenisKerentanan']);
 
         Route::get('/kerentanan', [MasterRiskController::class, 'kerentananIndex']);
         Route::post('/kerentanan', [MasterRiskController::class, 'kerentananStore']);
         Route::post('/kerentanan/batch', [MasterRiskController::class, 'kerentananBatch']);
         Route::get('/kerentanan/{kerentanan}', [MasterRiskController::class, 'showKerentanan']);
         Route::put('/kerentanan/{kerentanan}', [MasterRiskController::class, 'kerentananUpdate']);
-        Route::delete('/kerentanan/{kerentanan}', [MasterRiskController::class, 'destroyKerentanan']);
 
         Route::get('/standar-kontrol', [MasterRiskController::class, 'standarKontrolIndex']);
         Route::post('/standar-kontrol', [MasterRiskController::class, 'standarKontrolStore']);
         Route::get('/standar-kontrol/{standarKontrol}', [MasterRiskController::class, 'showStandarKontrol']);
         Route::put('/standar-kontrol/{standarKontrol}', [MasterRiskController::class, 'standarKontrolUpdate']);
-        Route::delete('/standar-kontrol/{standarKontrol}', [MasterRiskController::class, 'standarKontrolDestroy']);
         Route::get('/standar-kontrol/{standarKontrol}/preview', [MasterRiskController::class, 'standarKontrolPreview']);
         Route::get('/standar-kontrol/{standarKontrol}/download', [MasterRiskController::class, 'standarKontrolDownload']);
 

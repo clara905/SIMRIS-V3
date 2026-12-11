@@ -54,7 +54,9 @@ import { canManageUnitOrganisasi, canManageSatker } from '@/lib/permissions'
 const UNIT_JENIS_LIST: UnitOrganisasiJenis[] = [
   'SATKER',
   'BIDANG',
+  'BAGIAN',
   'SUBBIDANG',
+  'SUBBAGIAN',
 ]
 
 export const UnitOrganisasiPage: React.FC = () => {
@@ -84,13 +86,15 @@ export const UnitOrganisasiPage: React.FC = () => {
   const [formParentId, setFormParentId] = useState<string>('NONE')
   const [formErrors, setFormErrors] = useState<Record<string, string>>({})
 
-  // 1. Fetch Units
+  // 1. Fetch Units (sertakan unit nonaktif khusus SUPER_ADMIN agar dapat diaktifkan kembali)
   const { data: units = [], isLoading } = useQuery({
-    queryKey: ['unit-organisasi-list'],
+    queryKey: ['unit-organisasi-list', isSuperAdmin],
     placeholderData: keepPreviousData,
     refetchInterval: LIVE_POLL_NORMAL,
     queryFn: async () => {
-      const res = await api.get<ApiResponse<UnitOrganisasi[]>>('/unit-organisasi')
+      const res = await api.get<ApiResponse<UnitOrganisasi[]>>('/unit-organisasi', {
+        params: isSuperAdmin ? { include_inactive: 1 } : undefined,
+      })
       return res.data.data
     },
   })
@@ -108,11 +112,11 @@ export const UnitOrganisasiPage: React.FC = () => {
       const isInSatker = u.id === satkerScopeId || u.parent_id === satkerScopeId
       if (!isInSatker) return false
     }
-    if (formJenis === 'BIDANG') {
+    if (formJenis === 'BIDANG' || formJenis === 'BAGIAN') {
       return u.jenis === 'SATKER'
     }
-    if (formJenis === 'SUBBIDANG') {
-      return u.jenis === 'BIDANG'
+    if (formJenis === 'SUBBIDANG' || formJenis === 'SUBBAGIAN') {
+      return u.jenis === 'BIDANG' || u.jenis === 'BAGIAN'
     }
     return false
   })

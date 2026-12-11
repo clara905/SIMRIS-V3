@@ -65,6 +65,9 @@ export const MitigasiPusatPage: React.FC<MitigasiPusatPageProps> = ({
   const queryClient = useQueryClient()
   const role = session?.active_role || 'STAFF'
   const isStaff = role === 'STAFF'
+  const isKasub = role === 'KASUB'
+  const canAlihPic = isStaff || isKasub
+  const canLaporProgres = isStaff
 
   const [searchParams] = useSearchParams()
   const initialStatus = (searchParams.get('status') || 'ALL').toUpperCase()
@@ -357,37 +360,41 @@ export const MitigasiPusatPage: React.FC<MitigasiPusatPageProps> = ({
 
                           {!isClosed && (
                             <>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => {
-                                  setSelectedRencana(renc)
-                                  setAlihPicForm({ pic_id: String(renc.pic_id) })
-                                  setAlihPicModalOpen(true)
-                                }}
-                                className="h-7 text-xs px-2"
-                              >
-                                Alih PIC
-                              </Button>
+                              {canAlihPic && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => {
+                                    setSelectedRencana(renc)
+                                    setAlihPicForm({ pic_id: String(renc.pic_id) })
+                                    setAlihPicModalOpen(true)
+                                  }}
+                                  className="h-7 text-xs px-2"
+                                >
+                                  Alih PIC
+                                </Button>
+                              )}
 
-                              <Button
-                                size="sm"
-                                onClick={() => {
-                                  setSelectedRencana(renc)
-                                  setProgresForm({
-                                    uraian: '',
-                                    hasil: '',
-                                    kendala: '',
-                                    status: 'SEDANG_DILAKSANAKAN',
-                                    dokumen_id: '',
-                                    keterangan_bukti: '',
-                                  })
-                                  setLaporModalOpen(true)
-                                }}
-                                className="h-7 text-xs px-2.5 bg-[#88131B] hover:bg-[#701016] text-white"
-                              >
-                                Lapor
-                              </Button>
+                              {canLaporProgres && (
+                                <Button
+                                  size="sm"
+                                  onClick={() => {
+                                    setSelectedRencana(renc)
+                                    setProgresForm({
+                                      uraian: '',
+                                      hasil: '',
+                                      kendala: '',
+                                      status: 'SEDANG_DILAKSANAKAN',
+                                      dokumen_id: '',
+                                      keterangan_bukti: '',
+                                    })
+                                    setLaporModalOpen(true)
+                                  }}
+                                  className="h-7 text-xs px-2.5 bg-[#88131B] hover:bg-[#701016] text-white"
+                                >
+                                  Lapor
+                                </Button>
+                              )}
                             </>
                           )}
                         </div>
@@ -590,6 +597,11 @@ export const MitigasiPusatPage: React.FC<MitigasiPusatPageProps> = ({
                   <SelectItem value="SELESAI">SELESAI (Mitigasi Tuntas)</SelectItem>
                 </SelectContent>
               </Select>
+              {progresForm.status === 'SELESAI' && (
+                <p className="mt-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900">
+                  <strong>Perhatian:</strong> Menyimpan progres dengan status <strong>SELESAI</strong> akan mengunci rencana penanganan secara permanen (kategori dan PIC tidak dapat diubah kembali).
+                </p>
+              )}
             </div>
 
             {/* Lampiran Dokumen Bukti (Opsional) */}
@@ -606,7 +618,7 @@ export const MitigasiPusatPage: React.FC<MitigasiPusatPageProps> = ({
                   <SelectContent className="max-h-44">
                     {dokumenUnitList.map((d: any) => (
                       <SelectItem key={d.id} value={String(d.id)}>
-                        {d.nomor_dokumen || `#${d.id}`} — {d.judul}
+                        {d.kode || d.nomor_dokumen || `#${d.id}`} — {d.judul}
                       </SelectItem>
                     ))}
                   </SelectContent>

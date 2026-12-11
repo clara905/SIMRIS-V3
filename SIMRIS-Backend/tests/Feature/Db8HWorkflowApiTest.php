@@ -13,6 +13,7 @@ use App\Models\Pegawai;
 use App\Models\PenempatanPegawai;
 use App\Models\PenilaianRisiko;
 use App\Models\PeriodePenilaian;
+use App\Models\RencanaPenanganan;
 use App\Models\Risiko;
 use App\Models\Role;
 use App\Models\SeriAsesmen;
@@ -500,11 +501,20 @@ class Db8HWorkflowApiTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.inheren.rekomendasi', 'TERIMA');
 
+        // Sesuai Probis Opsi 1 (Hal. 10 & 13): STAFF dapat mengajukan usulan_keputusan (usulkan: true),
+        // tetapi ditolak jika mencoba menetapkan keputusan final (usulkan: false).
+        $this->postJson('/api/v1/risiko/'.$risk->id.'/keputusan', [
+            'usulkan' => false,
+            'keputusan' => 'TERIMA',
+            'alasan' => 'Staff tidak boleh menetapkan keputusan final.',
+        ])->assertConflict();
+
         $this->postJson('/api/v1/risiko/'.$risk->id.'/keputusan', [
             'usulkan' => true,
             'keputusan' => 'MODIFIKASI',
-            'alasan' => 'Staff tidak boleh mengusulkan keputusan.',
-        ])->assertConflict();
+            'alasan' => 'Usulan perlakuan risiko dari Staff.',
+        ])->assertCreated()
+            ->assertJsonPath('data.keputusan', 'MODIFIKASI');
 
         Sanctum::actingAs($fixture['kasub']);
 
@@ -515,14 +525,14 @@ class Db8HWorkflowApiTest extends TestCase
         ])->assertCreated()
             ->assertJsonPath('data.keputusan', 'MODIFIKASI');
 
-        $this->assertDatabaseCount('usulan_keputusan', 1);
+        $this->assertDatabaseCount('usulan_keputusan', 2);
         $this->assertDatabaseCount('keputusan_risiko', 0);
 
         Sanctum::actingAs($fixture['kabid']);
 
         $this->postJson('/api/v1/risiko/'.$risk->id.'/keputusan', [
-            'keputusan' => 'MITIGASI',
-            'alasan' => 'Nilai di luar keputusan yang didukung.',
+            'keputusan' => 'ACCEPT',
+            'alasan' => 'Nilai non-ERD di luar TERIMA/MODIFIKASI.',
         ])->assertUnprocessable()
             ->assertJsonValidationErrors('keputusan');
 
@@ -541,7 +551,7 @@ class Db8HWorkflowApiTest extends TestCase
             ]);
 
         $this->assertDatabaseCount('keputusan_risiko', 1);
-        $this->assertDatabaseCount('log_audit', 2);
+        $this->assertDatabaseCount('log_audit', 3);
         $this->assertModelExists(UsulanKeputusan::firstOrFail());
         $this->assertModelExists(KeputusanRisiko::firstOrFail());
     }
@@ -680,6 +690,76 @@ class Db8HWorkflowApiTest extends TestCase
             'method' => $method,
             'assessment' => $assessment,
         ];
+    }
+
+    public function test_kasub_queue_and_review_accepts_post_mitigation_residual_assessment(): void
+    {
+        $fixture = $this->createAssessmentFixture();
+        $risk = $this->createRisk($fixture, ['INHEREN']);
+
+        // 1. DRAFT awal tanpa mitigasi & residual belum boleh muncul di antrean Kasub
+        Sanctum::actingAs($fixture['kasub']);
+        $this->getJson('/api/v1/asesmen/antrean-review')
+            ->assertOk()
+            ->assertJsonCount(0, 'data');
+
+        $this->postJson('/api/v1/asesmen/'.$fixture['assessment']->id.'/review', [
+            'keputusan' => 'DISETUJUI',
+            'catatan' => 'Belum siap.',
+        ])->assertConflict();
+
+        // 2. Setelah Staff menambahkan rencana penanganan + penilaian RESIDUAL,
+        //    asesmen langsung masuk kembali ke antrean review Kasub dengan risiko_count = 1
+        RencanaPenanganan::create([
+            'asesmen_id' => $fixture['assessment']->id,
+            'pic_id' => $fixture['staff']->pegawai_id,
+            'kode' => 'RP-TEST-01',
+            'uraian' => 'Tindakan mitigasi fisik.',
+            'target_selesai' => now()->addDays(7)->toDateString(),
+            'kategori_penanganan' => 'MITIGASI',
+            'status' => 'SEDANG_DILAKSANAKAN',
+            'dibuat_pada' => now(),
+        ]);
+
+        $matrix = MatriksRisiko::query()
+            ->where('versi_metode_id', $fixture['method']->id)
+            ->firstOrFail();
+
+        PenilaianRisiko::create([
+            'risiko_id' => $risk->id,
+            'matriks_id' => $matrix->id,
+            'dinilai_oleh' => $fixture['staff']->id,
+            'jenis_penilaian' => 'RESIDUAL',
+            'alasan_kemungkinan' => 'Menurun pasca mitigasi.',
+            'alasan_dampak' => 'Terkendali.',
+            'kesimpulan' => 'Risiko residual terukur.',
+            'dinilai_pada' => now()->addSeconds(5),
+        ]);
+
+        $this->getJson('/api/v1/asesmen/antrean-review')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $fixture['assessment']->id)
+            ->assertJsonPath('data.0.risiko_count', 1);
+
+        // 3. Kasub dapat langsung memproses review (DISETUJUI -> DIREVIU, keluar dari antrean Kasub)
+        $this->postJson('/api/v1/asesmen/'.$fixture['assessment']->id.'/review', [
+            'keputusan' => 'DISETUJUI',
+            'catatan' => 'Disetujui Kasub pasca mitigasi & residual.',
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'DIREVIU');
+
+        $this->getJson('/api/v1/asesmen/antrean-review')
+            ->assertOk()
+            ->assertJsonCount(0, 'data');
+
+        // 4. Lanjut masuk ke antrean Kabid
+        Sanctum::actingAs($fixture['kabid']);
+        $this->getJson('/api/v1/asesmen/antrean-review')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $fixture['assessment']->id);
     }
 
     private function createUnit(string $type, ?UnitOrganisasi $parent): UnitOrganisasi

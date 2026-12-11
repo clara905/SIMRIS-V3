@@ -134,6 +134,7 @@ class PengajuanPemindahanController extends Controller
                 $request->validated('role_code'),
                 (int) $request->validated('unit_scope_id'),
                 $request->validated('catatan'),
+                $request->validated('tanggal_efektif'),
             );
 
             return response()->json([

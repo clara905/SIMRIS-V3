@@ -87,8 +87,26 @@ export const AppRoutes: React.FC = () => {
           <Route path="/dashboard" element={<ExecutiveDashboardPage />} />
 
           {/* Antrean Review Khusus Pimpinan (Kasub/Kabid/Kasatker) */}
-          <Route path="/asesmen/antrean-review" element={<AntreanReviewPage />} />
-          <Route path="/antrean-review" element={<AntreanReviewPage />} />
+          <Route
+            path="/asesmen/antrean-review"
+            element={
+              role === 'KASUB' || role === 'KABID' || role === 'KASATKER' ? (
+                <AntreanReviewPage />
+              ) : (
+                <Navigate to="/dashboard" replace />
+              )
+            }
+          />
+          <Route
+            path="/antrean-review"
+            element={
+              role === 'KASUB' || role === 'KABID' || role === 'KASATKER' ? (
+                <AntreanReviewPage />
+              ) : (
+                <Navigate to="/dashboard" replace />
+              )
+            }
+          />
 
           {/* Manajemen Risiko */}
           <Route path="/periode-penilaian" element={<PeriodePenilaianPage />} />
@@ -98,9 +116,36 @@ export const AppRoutes: React.FC = () => {
           <Route path="/asesmen/:id/risiko/:risikoId" element={<RisikoDetailPage isStaffWorkspace={false} />} />
           <Route path="/asesmen/:id/risiko/:risikoId/penilaian" element={<RisikoPenilaianPage isStaffWorkspace={false} />} />
           <Route path="/asesmen/:id/risiko/:risikoId/keputusan" element={<RisikoKeputusanPage isStaffWorkspace={false} />} />
-          <Route path="/kasub/pengajuan-risiko" element={<KasubPengajuanListPage />} />
-          <Route path="/kasub/pengajuan-risiko/:id" element={<KasubPengajuanDetailPage />} />
-          <Route path="/kasub/pengajuan-risiko/:id/risiko/:risikoId/penilaian" element={<RisikoPenilaianPage isStaffWorkspace={false} />} />
+          <Route
+            path="/kasub/pengajuan-risiko"
+            element={
+              role === 'KASUB' ? (
+                <KasubPengajuanListPage />
+              ) : (
+                <Navigate to="/dashboard" replace />
+              )
+            }
+          />
+          <Route
+            path="/kasub/pengajuan-risiko/:id"
+            element={
+              role === 'KASUB' ? (
+                <KasubPengajuanDetailPage />
+              ) : (
+                <Navigate to="/dashboard" replace />
+              )
+            }
+          />
+          <Route
+            path="/kasub/pengajuan-risiko/:id/risiko/:risikoId/penilaian"
+            element={
+              role === 'KASUB' ? (
+                <RisikoPenilaianPage isStaffWorkspace={false} />
+              ) : (
+                <Navigate to="/dashboard" replace />
+              )
+            }
+          />
           <Route path="/rencana-penanganan" element={<MitigasiPusatPage isStaffWorkspace={false} />} />
 
           {/* Metode & Master Risiko (SUPER_ADMIN) */}
@@ -136,18 +181,99 @@ export const AppRoutes: React.FC = () => {
               )
             }
           />
-          <Route path="/kontrol-keamanan" element={<KontrolSopPage />} />
-          <Route path="/kontrol-sop" element={<KontrolSopPage />} />
-          <Route path="/master-aset" element={<MasterAsetPage />} />
-          <Route path="/master/aset" element={<MasterAsetPage />} />
+          <Route
+            path="/kontrol-keamanan"
+            element={
+              role === 'ADMIN_SATKER' ? (
+                <Navigate to="/dashboard" replace />
+              ) : (
+                <KontrolSopPage />
+              )
+            }
+          />
+          <Route
+            path="/kontrol-sop"
+            element={
+              role === 'ADMIN_SATKER' ? (
+                <Navigate to="/dashboard" replace />
+              ) : (
+                <KontrolSopPage />
+              )
+            }
+          />
+          <Route
+            path="/master-aset"
+            element={
+              role === 'ADMIN_SATKER' ? (
+                <Navigate to="/dashboard" replace />
+              ) : (
+                <MasterAsetPage />
+              )
+            }
+          />
+          <Route
+            path="/master/aset"
+            element={
+              role === 'ADMIN_SATKER' ? (
+                <Navigate to="/dashboard" replace />
+              ) : (
+                <MasterAsetPage />
+              )
+            }
+          />
 
           {/* Tata Kelola & Administrasi Organisasi */}
           <Route path="/unit-organisasi" element={<UnitOrganisasiPage />} />
-          <Route path="/pegawai" element={<PegawaiPage />} />
-          <Route path="/administrasi/pegawai" element={<PegawaiPage />} />
-          <Route path="/mutasi" element={<MutasiPage />} />
-          <Route path="/pengajuan-pemindahan" element={<MutasiPage />} />
-          <Route path="/administrasi/pengguna" element={<AdministrasiPenggunaPage />} />
+          <Route
+            path="/pegawai"
+            element={
+              role === 'SUPER_ADMIN' || role === 'ADMIN_SATKER' ? (
+                <PegawaiPage />
+              ) : (
+                <Navigate to="/dashboard" replace />
+              )
+            }
+          />
+          <Route
+            path="/administrasi/pegawai"
+            element={
+              role === 'SUPER_ADMIN' || role === 'ADMIN_SATKER' ? (
+                <PegawaiPage />
+              ) : (
+                <Navigate to="/dashboard" replace />
+              )
+            }
+          />
+          <Route
+            path="/mutasi"
+            element={
+              role === 'ADMIN_SATKER' ? (
+                <MutasiPage />
+              ) : (
+                <Navigate to="/dashboard" replace />
+              )
+            }
+          />
+          <Route
+            path="/pengajuan-pemindahan"
+            element={
+              role === 'ADMIN_SATKER' ? (
+                <MutasiPage />
+              ) : (
+                <Navigate to="/dashboard" replace />
+              )
+            }
+          />
+          <Route
+            path="/administrasi/pengguna"
+            element={
+              role === 'SUPER_ADMIN' || role === 'ADMIN_SATKER' ? (
+                <AdministrasiPenggunaPage />
+              ) : (
+                <Navigate to="/dashboard" replace />
+              )
+            }
+          />
 
           {/* Log Audit Immutable (Khusus SUPER_ADMIN) */}
           <Route

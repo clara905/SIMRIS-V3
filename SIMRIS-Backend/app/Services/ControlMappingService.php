@@ -19,10 +19,22 @@ class ControlMappingService
         private readonly AuditService $auditService,
     ) {}
 
-    private function assertStaffScope(User $actor, int $assessmentUnitId): void
+    private function assertRiskAuthorScope(User $actor, Risiko $risk): void
     {
-        if ($this->roleScopeService->getActiveRoleCode($actor) !== 'STAFF') {
-            throw new LogicException('Hanya STAFF yang dapat mengelola pemetaan.');
+        $role = $this->roleScopeService->getActiveRoleCode($actor);
+        $asesmen = $risk->asesmen;
+        $assessmentUnitId = (int) $asesmen->unit_id;
+
+        if (! in_array($role, ['STAFF', 'KASUB'], true)) {
+            throw new LogicException('Hanya STAFF atau KASUB pembuat asesmen yang dapat mengelola pemetaan kontrol risiko.');
+        }
+
+        if ($role === 'KASUB' && (int) $asesmen->dibuat_oleh !== (int) $actor->id) {
+            throw new LogicException('Kasub hanya dapat memetakan kontrol pada asesmen yang dibuatnya sendiri.');
+        }
+
+        if (! in_array($asesmen->status, ['DRAFT', 'DIKEMBALIKAN'], true)) {
+            throw new LogicException('Pemetaan kontrol hanya dapat diubah saat asesmen berstatus DRAFT atau DIKEMBALIKAN.');
         }
 
         $accessible = $this->unitAccessService->getAccessibleUnitIds($actor);
@@ -35,10 +47,10 @@ class ControlMappingService
         }
     }
 
-    private function assertKabidScope(User $actor, int $unitId): void
+    private function assertKasubScope(User $actor, int $unitId): void
     {
-        if ($this->roleScopeService->getActiveRoleCode($actor) !== 'KABID') {
-            throw new AuthorizationException('Hanya role KABID yang memiliki wewenang memetakan SOP ke kontrol.');
+        if ($this->roleScopeService->getActiveRoleCode($actor) !== 'KASUB') {
+            throw new AuthorizationException('Hanya role KASUB yang memiliki wewenang memetakan SOP ke kontrol.');
         }
 
         $accessible = $this->unitAccessService->getAccessibleUnitIds($actor);
@@ -47,7 +59,7 @@ class ControlMappingService
             $accessible === null
             || ! in_array($unitId, $accessible, true)
         ) {
-            throw new AuthorizationException('Unit SOP berada di luar cakupan wewenang KABID.');
+            throw new AuthorizationException('Unit SOP berada di luar cakupan wewenang KASUB.');
         }
     }
 
@@ -88,7 +100,7 @@ class ControlMappingService
         ): void {
             $lockedRisk = Risiko::query()->with('asesmen')->lockForUpdate()->findOrFail($risiko->id);
             $assessmentUnitId = (int) $lockedRisk->asesmen->unit_id;
-            $this->assertStaffScope($actor, $assessmentUnitId);
+            $this->assertRiskAuthorScope($actor, $lockedRisk);
 
             $control = KontrolKeamanan::query()
                 ->lockForUpdate()
@@ -144,7 +156,7 @@ class ControlMappingService
         DB::transaction(function () use ($sopVersion, $actor, $controlId): void {
             $lockedVersion = SopVersi::query()->with('sop')->lockForUpdate()->findOrFail($sopVersion->id);
             $unitId = (int) $lockedVersion->sop->unit_pemilik_id;
-            $this->assertKabidScope($actor, $unitId);
+            $this->assertKasubScope($actor, $unitId);
 
             if (
                 ! $lockedVersion->sop->aktif

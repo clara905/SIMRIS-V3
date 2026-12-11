@@ -1,6 +1,7 @@
 import axios, { AxiosError } from 'axios'
 import { toast } from 'sonner'
 import type { ApiErrorResponse } from '@/types/simris'
+import { clearAuthSession, getAuthToken } from '@/lib/authStorage'
 
 const baseURL = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000/api/v1'
 
@@ -14,7 +15,7 @@ export const api = axios.create({
 
 // Request interceptor: Attach Sanctum Bearer token & handle FormData multipart boundary
 api.interceptors.request.use((config) => {
-  const token = localStorage.getItem('simris_token')
+  const token = getAuthToken()
   if (token) {
     config.headers.Authorization = `Bearer ${token}`
   }
@@ -126,8 +127,7 @@ api.interceptors.response.use(
       Boolean(error.config?.url?.includes('/auth/register'))
 
     if (status === 401) {
-      localStorage.removeItem('simris_token')
-      localStorage.removeItem('simris_session')
+      clearAuthSession()
       if (!isAuthPublicRoute) {
         window.location.href = '/login'
       }

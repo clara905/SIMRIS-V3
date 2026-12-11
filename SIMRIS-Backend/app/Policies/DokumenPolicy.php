@@ -32,13 +32,17 @@ class DokumenPolicy
 
     public function view(User $user, Dokumen $dokumen): bool
     {
+        if (! $this->viewAny($user)) {
+            return false;
+        }
+
         try {
             $unit = $dokumen->unitPemilik;
 
             if (
                 ! $unit
                 || ! $unit->aktif
-                || ! in_array($unit->jenis, ['BIDANG', 'SUBBIDANG'], true)
+                || ! in_array($unit->jenis, ['BIDANG', 'BAGIAN', 'SUBBIDANG', 'SUBBAGIAN'], true)
             ) {
                 return false;
             }
@@ -60,11 +64,8 @@ class DokumenPolicy
     public function create(User $user): bool
     {
         try {
-            return in_array(
-                $this->roleScopeService->getActiveRoleCode($user),
-                ['KASUB', 'KABID'],
-                true
-            );
+            // Sesuai Probis Opsi 1 (Hal. 10-12): unggah dokumen privat merupakan kewenangan KASUB.
+            return $this->roleScopeService->getActiveRoleCode($user) === 'KASUB';
         } catch (LogicException) {
             return false;
         }
@@ -89,11 +90,6 @@ class DokumenPolicy
 
             if (! $unit || ! $unit->aktif || $effectiveUnitId === null) {
                 return false;
-            }
-
-            if ($role === 'KABID') {
-                return $unit->jenis === 'BIDANG'
-                    && (int) $dokumen->unit_pemilik_id === $effectiveUnitId;
             }
 
             if ($role === 'KASUB') {

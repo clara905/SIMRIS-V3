@@ -117,33 +117,35 @@ export const KontrolSopPage: React.FC = () => {
   })
 
   const unitsList = React.useMemo(() => sortUnitsHierarchically(rawUnitsList), [rawUnitsList])
-  const bidangUnits = React.useMemo(() => {
-    const activeBidang = unitsList.filter((u) => u.aktif && u.jenis === 'BIDANG')
+  const ownedUnits = React.useMemo(() => {
     const roleUnitId = session?.role_scope?.unit_id
     if (canManage && roleUnitId) {
-      const ownBidang = activeBidang.filter((u) => u.id === roleUnitId)
-      if (ownBidang.length > 0) return ownBidang
+      const ownUnit = unitsList.filter((u) => u.aktif && u.id === roleUnitId)
+      if (ownUnit.length > 0) return ownUnit
     }
-    return activeBidang
+    const activeSubUnits = unitsList.filter(
+      (u) => u.aktif && (u.jenis === 'SUBBIDANG' || u.jenis === 'SUBBAGIAN')
+    )
+    return activeSubUnits
   }, [unitsList, canManage, session?.role_scope?.unit_id])
 
   useEffect(() => {
-    if (!isKontrolModalOpen || editingKontrol || bidangUnits.length === 0) return
+    if (!isKontrolModalOpen || editingKontrol || ownedUnits.length === 0) return
     const roleUnitId = session?.role_scope?.unit_id
-    const matched = roleUnitId ? bidangUnits.find((u) => u.id === roleUnitId) : undefined
-    if (!formUnitPemilikId || !bidangUnits.some((u) => String(u.id) === formUnitPemilikId)) {
-      setFormUnitPemilikId(matched ? String(matched.id) : String(bidangUnits[0].id))
+    const matched = roleUnitId ? ownedUnits.find((u) => u.id === roleUnitId) : undefined
+    if (!formUnitPemilikId || !ownedUnits.some((u) => String(u.id) === formUnitPemilikId)) {
+      setFormUnitPemilikId(matched ? String(matched.id) : String(ownedUnits[0].id))
     }
-  }, [isKontrolModalOpen, editingKontrol, bidangUnits, session?.role_scope?.unit_id, formUnitPemilikId])
+  }, [isKontrolModalOpen, editingKontrol, ownedUnits, session?.role_scope?.unit_id, formUnitPemilikId])
 
   useEffect(() => {
-    if (!isSopModalOpen || editingSop || bidangUnits.length === 0) return
+    if (!isSopModalOpen || editingSop || ownedUnits.length === 0) return
     const roleUnitId = session?.role_scope?.unit_id
-    const matched = roleUnitId ? bidangUnits.find((u) => u.id === roleUnitId) : undefined
-    if (!formUnitSopId || !bidangUnits.some((u) => String(u.id) === formUnitSopId)) {
-      setFormUnitSopId(matched ? String(matched.id) : String(bidangUnits[0].id))
+    const matched = roleUnitId ? ownedUnits.find((u) => u.id === roleUnitId) : undefined
+    if (!formUnitSopId || !ownedUnits.some((u) => String(u.id) === formUnitSopId)) {
+      setFormUnitSopId(matched ? String(matched.id) : String(ownedUnits[0].id))
     }
-  }, [isSopModalOpen, editingSop, bidangUnits, session?.role_scope?.unit_id, formUnitSopId])
+  }, [isSopModalOpen, editingSop, ownedUnits, session?.role_scope?.unit_id, formUnitSopId])
 
   // 2. Fetch Kontrol Keamanan List
   const { data: kontrolData, isLoading: isKontrolLoading } = useQuery({
@@ -279,11 +281,11 @@ export const KontrolSopPage: React.FC = () => {
     resetKontrolForm()
     if (standarKontrolList.length > 0) setFormStandarId(String(standarKontrolList[0].id))
     const roleUnitId = session?.role_scope?.unit_id
-    const matched = roleUnitId ? bidangUnits.find((u) => u.id === roleUnitId) : undefined
+    const matched = roleUnitId ? ownedUnits.find((u) => u.id === roleUnitId) : undefined
     if (matched) {
       setFormUnitPemilikId(String(matched.id))
-    } else if (bidangUnits.length > 0) {
-      setFormUnitPemilikId(String(bidangUnits[0].id))
+    } else if (ownedUnits.length > 0) {
+      setFormUnitPemilikId(String(ownedUnits[0].id))
     }
     setIsKontrolModalOpen(true)
   }
@@ -326,11 +328,11 @@ export const KontrolSopPage: React.FC = () => {
   const handleOpenAddSop = () => {
     resetSopForm()
     const roleUnitId = session?.role_scope?.unit_id
-    const matched = roleUnitId ? bidangUnits.find((u) => u.id === roleUnitId) : undefined
+    const matched = roleUnitId ? ownedUnits.find((u) => u.id === roleUnitId) : undefined
     if (matched) {
       setFormUnitSopId(String(matched.id))
-    } else if (bidangUnits.length > 0) {
-      setFormUnitSopId(String(bidangUnits[0].id))
+    } else if (ownedUnits.length > 0) {
+      setFormUnitSopId(String(ownedUnits[0].id))
     }
     setIsSopModalOpen(true)
   }
@@ -349,7 +351,7 @@ export const KontrolSopPage: React.FC = () => {
     e.preventDefault()
     const unitId = formUnitSopId
       ? Number(formUnitSopId)
-      : session?.role_scope?.unit_id || bidangUnits[0]?.id
+      : session?.role_scope?.unit_id || ownedUnits[0]?.id
 
     saveSopMutation.mutate({
       unit_pemilik_id: unitId,
@@ -407,16 +409,16 @@ export const KontrolSopPage: React.FC = () => {
           <div className="flex flex-wrap items-center gap-2.5">
             <FileCheck2 className="w-5 h-5 text-[#88131B]" />
             <h2 className="text-xl font-bold tracking-tight text-slate-900">
-              Kontrol Keamanan &amp; SOP Bidang
+              Kontrol Keamanan &amp; SOP Unit
             </h2>
             {!canManage && (
               <Badge className="bg-slate-100 text-slate-700 border border-slate-200 text-[11px] font-semibold rounded-full px-2.5 py-0.5">
-                Mode Baca (Read-Only Bidang Induk)
+                Mode Baca (Read-Only)
               </Badge>
             )}
           </div>
           <p className="text-xs text-slate-500">
-            Daftar klausul kontrol pengamanan informasi dan dokumen versi SOP tingkat Bidang (kelola khusus KABID, baca oleh Subbidang/Staff)
+            Daftar klausul kontrol pengamanan informasi dan dokumen versi SOP unit kerja (kelola khusus KASUB pada Subbidang miliknya, baca oleh Kabid/Kasatker/Staff)
           </p>
         </div>
       </div>
@@ -565,44 +567,59 @@ export const KontrolSopPage: React.FC = () => {
                     {sop.versi && sop.versi.length > 0 ? (
                       <div className="space-y-1.5">
                         {sop.versi.map((v: any) => (
-                          <div key={v.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 rounded-lg bg-slate-50 border text-xs">
-                            <div className="flex items-center gap-2">
-                              <Badge variant="accent" className="font-mono text-[10px]">{v.nomor_versi}</Badge>
-                              <span className="text-slate-600">Berlaku: {v.tanggal_berlaku}</span>
-                              <Badge variant={v.status === 'AKTIF' ? 'success' : 'outline'} className="text-[10px]">{v.status}</Badge>
-                            </div>
+                          <div key={v.id} className="space-y-1.5 p-2.5 rounded-lg bg-slate-50 border text-xs">
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                              <div className="flex items-center gap-2">
+                                <Badge variant="accent" className="font-mono text-[10px]">{v.nomor_versi}</Badge>
+                                <span className="text-slate-600">Berlaku: {v.tanggal_berlaku}</span>
+                                <Badge variant={v.status === 'AKTIF' ? 'success' : 'outline'} className="text-[10px]">{v.status}</Badge>
+                              </div>
 
-                            <div className="flex items-center gap-1.5">
-                              {v.dokumen_id && (
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  onClick={() => downloadAuthenticatedFile(`/dokumen/${v.dokumen_id}/download`, `SOP_${sop.judul}_${v.nomor_versi}.pdf`)}
-                                  className="h-6 px-2 text-[10px] gap-1"
-                                >
-                                  <Download className="w-2.5 h-2.5" /> SK/Lampiran
-                                </Button>
-                              )}
-
-                              {canManage && (
-                                <>
-                                  <Button size="sm" variant="ghost" onClick={() => handleOpenMap(v)} className="h-6 px-2 text-[10px] gap-1 text-[#88131B]">
-                                    <LinkIcon className="w-2.5 h-2.5" /> Taut Kontrol
+                              <div className="flex items-center gap-1.5">
+                                {v.dokumen_id && (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => downloadAuthenticatedFile(`/dokumen/${v.dokumen_id}/download`, `SOP_${sop.judul}_${v.nomor_versi}.pdf`)}
+                                    className="h-6 px-2 text-[10px] gap-1"
+                                  >
+                                    <Download className="w-2.5 h-2.5" /> SK/Lampiran
                                   </Button>
+                                )}
 
-                                  {v.status === 'DRAFT' && (
-                                    <Button size="sm" variant="ghost" onClick={() => changeStatusVersiMutation.mutate({ versiId: v.id, status: 'AKTIF' })} className="h-6 px-1.5 text-[10px] text-green-700">
-                                      Aktifkan
-                                    </Button>
-                                  )}
-                                  {v.status === 'AKTIF' && (
-                                    <Button size="sm" variant="ghost" onClick={() => changeStatusVersiMutation.mutate({ versiId: v.id, status: 'DIARSIPKAN' })} className="h-6 px-1.5 text-[10px] text-slate-500">
-                                      Arsipkan
-                                    </Button>
-                                  )}
-                                </>
-                              )}
+                                {canManage && (
+                                  <>
+                                    {v.status !== 'DIARSIPKAN' && (
+                                      <Button size="sm" variant="ghost" onClick={() => handleOpenMap(v)} className="h-6 px-2 text-[10px] gap-1 text-[#88131B]">
+                                        <LinkIcon className="w-2.5 h-2.5" /> Taut Kontrol
+                                      </Button>
+                                    )}
+
+                                    {v.status === 'DRAFT' && (
+                                      <Button size="sm" variant="ghost" onClick={() => changeStatusVersiMutation.mutate({ versiId: v.id, status: 'AKTIF' })} className="h-6 px-1.5 text-[10px] text-green-700">
+                                        Aktifkan
+                                      </Button>
+                                    )}
+                                    {v.status === 'AKTIF' && (
+                                      <Button size="sm" variant="ghost" onClick={() => changeStatusVersiMutation.mutate({ versiId: v.id, status: 'DIARSIPKAN' })} className="h-6 px-1.5 text-[10px] text-slate-500">
+                                        Arsipkan
+                                      </Button>
+                                    )}
+                                  </>
+                                )}
+                              </div>
                             </div>
+
+                            {Array.isArray(v.controls) && v.controls.length > 0 && (
+                              <div className="flex flex-wrap items-center gap-1 pt-1 border-t border-slate-200/70">
+                                <span className="text-[10px] font-semibold text-slate-500 mr-1">Kontrol Tertaut:</span>
+                                {v.controls.map((ctrl: any) => (
+                                  <Badge key={ctrl.id} variant="outline" className="text-[10px] font-mono bg-white text-slate-700">
+                                    {ctrl.kode} — {ctrl.nama}
+                                  </Badge>
+                                ))}
+                              </div>
+                            )}
                           </div>
                         ))}
                       </div>
@@ -632,15 +649,15 @@ export const KontrolSopPage: React.FC = () => {
 
           <form onSubmit={handleSubmitKontrol} className="space-y-3 pt-2 text-xs">
             <div className="space-y-1">
-              <label className="font-semibold text-slate-700">Unit Pemilik (Bidang)</label>
+              <label className="font-semibold text-slate-700">Unit Pemilik (Subbidang)</label>
               <Select
                 value={formUnitPemilikId}
                 onValueChange={setFormUnitPemilikId}
                 disabled={Boolean(editingKontrol)}
               >
-                <SelectTrigger className="h-9 text-xs"><SelectValue placeholder="Pilih unit Bidang" /></SelectTrigger>
+                <SelectTrigger className="h-9 text-xs"><SelectValue placeholder="Pilih unit Subbidang" /></SelectTrigger>
                 <SelectContent>
-                  {bidangUnits.map((u) => (
+                  {ownedUnits.map((u) => (
                     <SelectItem key={u.id} value={String(u.id)}>{formatUnitOptionLabel(u, true)}</SelectItem>
                   ))}
                 </SelectContent>
@@ -704,15 +721,15 @@ export const KontrolSopPage: React.FC = () => {
 
           <form onSubmit={handleSubmitSop} className="space-y-3 pt-2 text-xs">
             <div className="space-y-1">
-              <label className="font-semibold text-slate-700">Unit Pemilik (Bidang)</label>
+              <label className="font-semibold text-slate-700">Unit Pemilik (Subbidang)</label>
               <Select
                 value={formUnitSopId}
                 onValueChange={setFormUnitSopId}
                 disabled={Boolean(editingSop)}
               >
-                <SelectTrigger className="h-9 text-xs"><SelectValue placeholder="Pilih unit Bidang" /></SelectTrigger>
+                <SelectTrigger className="h-9 text-xs"><SelectValue placeholder="Pilih unit Subbidang" /></SelectTrigger>
                 <SelectContent>
-                  {bidangUnits.map((u) => (
+                  {ownedUnits.map((u) => (
                     <SelectItem key={u.id} value={String(u.id)}>{formatUnitOptionLabel(u, true)}</SelectItem>
                   ))}
                 </SelectContent>
@@ -723,7 +740,7 @@ export const KontrolSopPage: React.FC = () => {
               <label className="font-semibold text-slate-700">Kode SOP</label>
               <Input
                 required
-                placeholder="Contoh: SOP-BID-01"
+                placeholder="Contoh: SOP-SUB-01"
                 value={formKodeSop}
                 onChange={(e) => setFormKodeSop(e.target.value.toUpperCase())}
                 className="h-9 text-xs font-mono"

@@ -136,6 +136,12 @@ class PeriodePenilaianController extends Controller
     {
         Gate::authorize('update', $periode);
 
+        if (in_array($periode->status, ['SELESAI', 'DITUTUP'], true)) {
+            return response()->json([
+                'message' => 'Periode penilaian yang sudah berstatus SELESAI atau DITUTUP tidak dapat diubah.',
+            ], 409);
+        }
+
         $validated = $request->validate([
             'nama_periode' => ['sometimes', 'required', 'string', 'max:255'],
             'deskripsi' => ['sometimes', 'nullable', 'string', 'max:2000'],

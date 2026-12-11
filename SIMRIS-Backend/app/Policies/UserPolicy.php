@@ -41,9 +41,6 @@ class UserPolicy
             if (! in_array($roleCode, [
                 'SUPER_ADMIN',
                 'ADMIN_SATKER',
-                'KASATKER',
-                'KABID',
-                'KASUB',
             ], true)) {
                 return false;
             }

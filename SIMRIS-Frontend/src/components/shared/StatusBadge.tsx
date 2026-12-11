@@ -35,6 +35,9 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({
   if (s === 'TERIMA') {
     return <span className={`inline-flex items-center rounded-full px-3 py-0.5 text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 ${className}`}>Terima</span>
   }
+  if (s === 'MODIFIKASI') {
+    return <span className={`inline-flex items-center rounded-full px-3 py-0.5 text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200 ${className}`}>Modifikasi</span>
+  }
   if (s === 'ACCEPT' || s === 'ACCEPTED') {
     return <span className={`inline-flex items-center rounded-full px-3 py-0.5 text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 ${className}`}>ACCEPTED</span>
   }
@@ -48,9 +51,11 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({
       case 'SATKER':
         return <Badge variant="default" className={`bg-[#88131B] text-white font-semibold text-[10px] ${className}`}>SATKER</Badge>
       case 'BIDANG':
-        return <Badge variant="accent" className={`bg-[#FCF8E8] text-[#855B09] border-[#E5C96B] font-semibold text-[10px] ${className}`}>BIDANG</Badge>
+      case 'BAGIAN':
+        return <Badge variant="accent" className={`bg-[#FCF8E8] text-[#855B09] border-[#E5C96B] font-semibold text-[10px] ${className}`}>{s}</Badge>
       case 'SUBBIDANG':
-        return <Badge variant="secondary" className={`bg-slate-100 text-slate-600 font-medium text-[10px] ${className}`}>SUBBIDANG</Badge>
+      case 'SUBBAGIAN':
+        return <Badge variant="secondary" className={`bg-slate-100 text-slate-600 font-medium text-[10px] ${className}`}>{s}</Badge>
       default:
         return <Badge variant="outline" className={`text-[10px] ${className}`}>{s}</Badge>
     }

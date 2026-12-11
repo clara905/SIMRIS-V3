@@ -26,9 +26,11 @@ class DecisionWorkflowService
             $unitId = $risiko->asesmen?->unit_id;
 
             if (
-                $accessibleUnitIds === null
-                || $unitId === null
-                || ! in_array((int) $unitId, $accessibleUnitIds, true)
+                $accessibleUnitIds !== null
+                && (
+                    $unitId === null
+                    || ! in_array((int) $unitId, $accessibleUnitIds, true)
+                )
             ) {
                 throw new LogicException('Anda tidak memiliki akses ke risiko ini.');
             }
@@ -96,80 +98,52 @@ class DecisionWorkflowService
     ): UsulanKeputusan|KeputusanRisiko {
         return DB::transaction(function () use ($risiko, $actor, $data) {
             $locked = Risiko::query()->lockForUpdate()->findOrFail($risiko->id);
-            $locked->asesmen()->lockForUpdate()->firstOrFail();
+            $asesmenLocked = $locked->asesmen()->lockForUpdate()->firstOrFail();
             $role = $this->roleScopeService->getActiveRoleCode($actor);
             $accessibleUnitIds = $this->unitAccessService->getAccessibleUnitIds($actor);
-            $unitId = $locked->asesmen?->unit_id;
+            $unitId = $asesmenLocked->unit_id;
 
             if (
-                $accessibleUnitIds === null
-                || $unitId === null
-                || ! in_array((int) $unitId, $accessibleUnitIds, true)
+                $accessibleUnitIds !== null
+                && (
+                    $unitId === null
+                    || ! in_array((int) $unitId, $accessibleUnitIds, true)
+                )
             ) {
                 throw new LogicException('Anda tidak memiliki akses ke risiko ini.');
             }
 
-            if (! in_array($role, ['KASUB', 'KABID', 'KASATKER'], true)) {
+            if (! in_array($role, ['STAFF', 'KASUB', 'KABID', 'KASATKER'], true)) {
                 throw new LogicException('Role Anda tidak memiliki wewenang untuk mengusulkan atau menetapkan keputusan risiko.');
             }
 
-            $keputusanValue = strtoupper(trim((string) ($data['status_keputusan'] ?? $data['keputusan'] ?? '')));
-            $alasanValue = trim((string) ($data['deskripsi_keputusan'] ?? $data['alasan'] ?? ''));
-            $tindakLanjutValue = isset($data['tindak_lanjut']) ? trim((string) $data['tindak_lanjut']) : null;
-            $isKasatkerAcceptReject = in_array($keputusanValue, ['ACCEPT', 'REJECT'], true);
+            $keputusanValue = strtoupper(trim((string) ($data['keputusan'] ?? '')));
+            $alasanValue = trim((string) ($data['alasan'] ?? ''));
+
+            if (! in_array($keputusanValue, ['TERIMA', 'MODIFIKASI'], true)) {
+                throw new LogicException('Nilai keputusan risiko harus TERIMA atau MODIFIKASI sesuai ERD.');
+            }
 
             $proposal = (bool) ($data['usulkan'] ?? false);
 
-            if (! $isKasatkerAcceptReject && ! $proposal) {
-                $this->evaluate($locked);
-            } elseif ($proposal) {
-                $hasInheren = $locked->penilaianRisiko()->where('jenis_penilaian', 'INHEREN')->exists();
-                if (! $hasInheren) {
-                    throw new LogicException('Risiko harus memiliki penilaian INHEREN sebelum usulan keputusan diajukan.');
-                }
-            }
-
-            if ($proposal && $role !== 'KASUB') {
-                throw new LogicException('Hanya role KASUB yang dapat mengajukan usulan keputusan risiko.');
+            if ($asesmenLocked->status === 'DISAHKAN') {
+                throw new LogicException('Asesmen sudah disahkan sehingga keputusan risiko tidak dapat diubah.');
             }
 
             if (! $proposal) {
                 if (! in_array($role, ['KASUB', 'KABID', 'KASATKER'], true)) {
-                    throw new LogicException('Hanya role reviewer yang dapat membuat keputusan final.');
+                    throw new LogicException('Hanya role reviewer (KASUB, KABID, atau KASATKER) yang dapat menetapkan keputusan final.');
                 }
 
-                if ($isKasatkerAcceptReject && $role !== 'KASATKER') {
-                    throw new LogicException('Hanya role KASATKER yang dapat menetapkan keputusan Accept/Reject.');
+                if ((int) $asesmenLocked->dibuat_oleh === (int) $actor->id) {
+                    throw new LogicException('Pembuat asesmen tidak boleh menetapkan keputusan risiko final atas asesmennya sendiri.');
                 }
+
+                $this->evaluate($locked);
 
                 $existingDecision = KeputusanRisiko::query()->where('risiko_id', $locked->id)->first();
 
                 if ($existingDecision) {
-                    if ($role === 'KASATKER' && $isKasatkerAcceptReject) {
-                        $existingDecision->update([
-                            'diputuskan_oleh' => $actor->id,
-                            'keputusan' => $keputusanValue,
-                            'alasan' => $alasanValue,
-                            'tindak_lanjut' => $tindakLanjutValue !== '' ? $tindakLanjutValue : null,
-                            'diputuskan_pada' => now(),
-                        ]);
-
-                        $this->auditService->record(
-                            'KEPUTUSAN_KASATKER_DIPERBARUI',
-                            'keputusan_risiko',
-                            (int) $existingDecision->id,
-                            null,
-                            [
-                                'risiko_id' => $locked->id,
-                                'keputusan' => $existingDecision->keputusan,
-                                'alasan' => $existingDecision->alasan,
-                                'tindak_lanjut' => $existingDecision->tindak_lanjut,
-                            ]
-                        );
-
-                        return $existingDecision->fresh();
-                    }
-
                     throw new LogicException(
                         'Keputusan final untuk risiko ini sudah tercatat.'
                     );
@@ -180,7 +154,6 @@ class DecisionWorkflowService
                     'diputuskan_oleh' => $actor->id,
                     'keputusan' => $keputusanValue,
                     'alasan' => $alasanValue,
-                    'tindak_lanjut' => $tindakLanjutValue !== '' ? $tindakLanjutValue : null,
                     'diputuskan_pada' => now(),
                 ]);
 
@@ -193,16 +166,33 @@ class DecisionWorkflowService
                         'risiko_id' => $locked->id,
                         'keputusan' => $decision->keputusan,
                         'alasan' => $decision->alasan,
-                        'tindak_lanjut' => $decision->tindak_lanjut,
                     ]
                 );
 
                 return $decision;
             }
 
+            // Mode usulan_keputusan (historis 1:N): boleh oleh STAFF maupun Reviewer
+            $hasInheren = $locked->penilaianRisiko()->where('jenis_penilaian', 'INHEREN')->exists();
+            if (! $hasInheren) {
+                throw new LogicException('Risiko harus memiliki penilaian INHEREN sebelum usulan keputusan diajukan.');
+            }
+
+            if ($role === 'STAFF' && ! in_array($asesmenLocked->status, ['DRAFT', 'DIKEMBALIKAN'], true)) {
+                throw new LogicException('Staff hanya dapat mengajukan usulan keputusan saat asesmen berstatus DRAFT atau DIKEMBALIKAN.');
+            }
+
             $hasResidual = $locked->penilaianRisiko()->where('jenis_penilaian', 'RESIDUAL')->exists();
-            $requiresMitigationReturn = in_array($keputusanValue, ['MODIFIKASI', 'TRANSFER', 'HINDARI'], true) && ! $hasResidual;
-            $kembalikanKeStaff = (bool) ($data['kembalikan_ke_staff'] ?? false) || $requiresMitigationReturn;
+            $isKasubReviewer = $role === 'KASUB' && (int) $asesmenLocked->dibuat_oleh !== (int) $actor->id;
+            $requiresMitigationReturn = $isKasubReviewer
+                && $keputusanValue === 'MODIFIKASI'
+                && ! $hasResidual
+                && in_array($asesmenLocked->status, ['DRAFT', 'DIAJUKAN'], true);
+            $kembalikanKeStaff = $isKasubReviewer
+                && (
+                    ((bool) ($data['kembalikan_ke_staff'] ?? false) && in_array($asesmenLocked->status, ['DRAFT', 'DIAJUKAN'], true))
+                    || $requiresMitigationReturn
+                );
 
             $proposalRecord = UsulanKeputusan::create([
                 'risiko_id' => $locked->id,
@@ -213,13 +203,7 @@ class DecisionWorkflowService
                 'diusulkan_pada' => now(),
             ]);
 
-            if (
-                $kembalikanKeStaff
-                && $locked->asesmen
-                && in_array($locked->asesmen->status, ['DRAFT', 'DIAJUKAN', 'DIREVIU'], true)
-                && (int) $locked->asesmen->dibuat_oleh !== (int) $actor->id
-            ) {
-                $asesmenLocked = $locked->asesmen;
+            if ($kembalikanKeStaff) {
                 $oldAsesmenStatus = $asesmenLocked->status;
                 $asesmenLocked->status = 'DIKEMBALIKAN';
                 $asesmenLocked->save();

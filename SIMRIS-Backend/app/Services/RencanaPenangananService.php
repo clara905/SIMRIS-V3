@@ -39,17 +39,41 @@ class RencanaPenangananService
                 throw new LogicException('User tidak berwenang membuat rencana untuk asesmen ini.');
             }
 
+            $mitigationDecisions = ['MODIFIKASI', 'TRANSFER', 'HINDARI'];
+
             $hasMitigasiUsulan = $lockedAssessment->risiko()
-                ->whereHas('usulanKeputusan', function ($q): void {
-                    $q->where('keputusan', 'MODIFIKASI')
+                ->whereHas('usulanKeputusan', function ($q) use ($mitigationDecisions): void {
+                    $q->whereIn('keputusan', $mitigationDecisions)
                         ->orWhere('kembalikan_ke_staff', true);
                 })
                 ->exists();
 
-            $isReturnedAfterReview = $lockedAssessment->status === 'DIKEMBALIKAN' && $lockedAssessment->review()->exists();
+            $hasMitigasiKeputusan = $lockedAssessment->risiko()
+                ->whereHas('keputusanRisiko', function ($q) use ($mitigationDecisions): void {
+                    $q->whereIn('keputusan', $mitigationDecisions);
+                })
+                ->exists();
 
-            if (! $isReturnedAfterReview && ! ($lockedAssessment->status === 'DIKEMBALIKAN') && ! $hasMitigasiUsulan) {
-                throw new LogicException('Rencana penanganan hanya dapat dibuat setelah asesmen direview oleh Kasub dan memerlukan mitigasi.');
+            $hasKasubReview = $lockedAssessment->review()
+                ->where('tahap', 'KASUB')
+                ->exists();
+
+            $hasMatrixMitigasiRecommendation = $lockedAssessment->risiko()
+                ->whereHas('penilaianRisiko.matriks', function ($q) use ($mitigationDecisions): void {
+                    $q->whereIn('rekomendasi_keputusan', $mitigationDecisions);
+                })
+                ->exists();
+
+            $isReturned = $lockedAssessment->status === 'DIKEMBALIKAN';
+
+            if (
+                ! $isReturned
+                && ! $hasMitigasiUsulan
+                && ! $hasMitigasiKeputusan
+                && ! $hasKasubReview
+                && ! $hasMatrixMitigasiRecommendation
+            ) {
+                throw new LogicException('Rencana penanganan hanya dapat dibuat setelah asesmen direview oleh Kasub atau memiliki rekomendasi mitigasi.');
             }
 
             $pic = Pegawai::query()->lockForUpdate()->findOrFail((int) $data['pic_id']);

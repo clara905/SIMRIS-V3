@@ -1635,18 +1635,6 @@ const MasterRiskGlobalSection: React.FC<{ isSuperAdmin: boolean }> = ({ isSuperA
                         >
                           <FolderEdit className="w-3.5 h-3.5 mr-1" /> Edit Jenis
                         </Button>
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          title="Hapus Jenis Ancaman"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setDeleteTarget({ type: 'jenis-ancaman', id: ja.id, kode: ja.kode, nama: ja.nama });
-                          }}
-                          className="h-8 w-8 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-full"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </Button>
                       </>
                     )}
                   </div>
@@ -1732,15 +1720,6 @@ const MasterRiskGlobalSection: React.FC<{ isSuperAdmin: boolean }> = ({ isSuperA
                                           className="h-8 w-8 text-slate-500 hover:text-[#7A0C12] rounded-full"
                                         >
                                           <Pencil className="w-3.5 h-3.5" />
-                                        </Button>
-                                        <Button
-                                          size="icon"
-                                          variant="ghost"
-                                          title="Hapus Ancaman"
-                                          onClick={() => setDeleteTarget({ type: 'ancaman', id: a.id, kode: a.kode, nama: a.nama })}
-                                          className="h-8 w-8 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-full"
-                                        >
-                                          <Trash2 className="w-3.5 h-3.5" />
                                         </Button>
                                       </>
                                     )}
@@ -1882,18 +1861,6 @@ const MasterRiskGlobalSection: React.FC<{ isSuperAdmin: boolean }> = ({ isSuperA
                         >
                           <FolderEdit className="w-3.5 h-3.5 mr-1" /> Edit Jenis
                         </Button>
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          title="Hapus Jenis Kerentanan"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setDeleteTarget({ type: 'jenis-kerentanan', id: jk.id, kode: jk.kode, nama: jk.nama });
-                          }}
-                          className="h-8 w-8 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-full"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </Button>
                       </>
                     )}
                   </div>
@@ -1949,15 +1916,6 @@ const MasterRiskGlobalSection: React.FC<{ isSuperAdmin: boolean }> = ({ isSuperA
                                         className="h-8 w-8 text-slate-500 hover:text-[#7A0C12] rounded-full"
                                       >
                                         <Pencil className="w-3.5 h-3.5" />
-                                      </Button>
-                                      <Button
-                                        size="icon"
-                                        variant="ghost"
-                                        title="Hapus Kerentanan"
-                                        onClick={() => setDeleteTarget({ type: 'kerentanan', id: k.id, kode: k.kode, nama: k.nama })}
-                                        className="h-8 w-8 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-full"
-                                      >
-                                        <Trash2 className="w-3.5 h-3.5" />
                                       </Button>
                                     </>
                                   )}
@@ -2091,15 +2049,6 @@ const MasterRiskGlobalSection: React.FC<{ isSuperAdmin: boolean }> = ({ isSuperA
                               >
                                 <Pencil className="w-3.5 h-3.5" />
                               </Button>
-                              <Button
-                                size="icon"
-                                variant="ghost"
-                                title="Hapus Standar Kontrol"
-                                onClick={() => setDeleteTarget({ type: 'standar-kontrol', id: s.id, kode: s.kode, nama: s.nama })}
-                                className="h-8 w-8 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-full"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </Button>
                             </>
                           )}
                         </div>
@@ -2136,7 +2085,6 @@ const MasterRiskGlobalSection: React.FC<{ isSuperAdmin: boolean }> = ({ isSuperA
                   <TableHead className="w-24 text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Kode</TableHead>
                   <TableHead className="w-56 text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Nama Sumber Ancaman</TableHead>
                   <TableHead className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Deskripsi</TableHead>
-                  {isSuperAdmin && <TableHead className="w-28 text-[11px] uppercase tracking-wider text-slate-400 font-semibold text-right">Aksi</TableHead>}
                 </TableRow>
               </TableHeader>
               <TableBody className="divide-y divide-slate-100">
@@ -2149,22 +2097,6 @@ const MasterRiskGlobalSection: React.FC<{ isSuperAdmin: boolean }> = ({ isSuperA
                     </TableCell>
                     <TableCell className="text-xs font-bold text-slate-900">{s.nama}</TableCell>
                     <TableCell className="text-xs text-slate-600">{s.deskripsi || '-'}</TableCell>
-                    {isSuperAdmin && (
-                      <TableCell className="text-right">
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => {
-                            setEditingSumber(s);
-                            setSumberForm({ nama: s.nama, deskripsi: s.deskripsi || '' });
-                            setIsSumberModalOpen(true);
-                          }}
-                          className="h-8 px-3 text-xs text-slate-600 hover:text-[#7A0C12] rounded-full"
-                        >
-                          <Edit3 className="w-3.5 h-3.5 mr-1" /> Edit
-                        </Button>
-                      </TableCell>
-                    )}
                   </TableRow>
                 ))}
               </TableBody>

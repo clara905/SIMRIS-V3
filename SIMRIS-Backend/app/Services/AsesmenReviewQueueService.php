@@ -48,6 +48,7 @@ class AsesmenReviewQueueService
                 'periode',
                 'versiMetode',
             ])
+            ->withCount('risiko')
             ->where('dibuat_oleh', '!=', $actor->id);
 
         if ($accessibleUnitIds !== null) {
@@ -55,7 +56,44 @@ class AsesmenReviewQueueService
         }
 
         if ($role === 'KASUB') {
-            $query->where('status', 'DIAJUKAN');
+            $query->where(function ($q) {
+                $q->where('status', 'DIAJUKAN')
+                    ->orWhere(function ($postMitigation) {
+                        // Asesmen milik Staff yang sudah dilengkapi tindakan mitigasi dan
+                        // penilaian INHEREN + RESIDUAL pada seluruh risikonya langsung masuk
+                        // kembali ke antrean review KASUB pasca-mitigasi.
+                        $postMitigation
+                            ->whereIn('status', ['DRAFT', 'DIKEMBALIKAN'])
+                            ->whereNotExists(function ($scope) {
+                                $scope->select('urs.id')
+                                    ->from('user_role_scope as urs')
+                                    ->join('roles', 'roles.id', '=', 'urs.role_id')
+                                    ->whereColumn('urs.user_id', 'asesmen_risiko.dibuat_oleh')
+                                    ->where('roles.kode', 'KASUB');
+                            })
+                            ->whereHas('risiko')
+                            ->whereHas('rencanaPenanganan')
+                            ->whereDoesntHave('risiko', function ($r) {
+                                $r->whereDoesntHave('penilaianRisiko', fn ($p) => $p->where('jenis_penilaian', 'INHEREN'))
+                                    ->orWhereDoesntHave('penilaianRisiko', fn ($p) => $p->where('jenis_penilaian', 'RESIDUAL'));
+                            })
+                            ->where(function ($freshAfterKasubReview) {
+                                $freshAfterKasubReview
+                                    ->whereDoesntHave('review', fn ($rev) => $rev->where('tahap', 'KASUB'))
+                                    ->orWhereExists(function ($sub) {
+                                        $sub->select('pr.id')
+                                            ->from('penilaian_risiko as pr')
+                                            ->join('risiko as r_sub', 'r_sub.id', '=', 'pr.risiko_id')
+                                            ->whereColumn('r_sub.asesmen_id', 'asesmen_risiko.id')
+                                            ->where('pr.jenis_penilaian', 'RESIDUAL')
+                                            ->whereRaw(
+                                                'pr.dinilai_pada > (SELECT MAX(rv.waktu) FROM review_asesmen rv WHERE rv.asesmen_id = asesmen_risiko.id AND rv.tahap = ?)',
+                                                ['KASUB']
+                                            );
+                                    });
+                            });
+                    });
+            });
         } elseif ($role === 'KABID') {
             $query->where('status', 'DIREVIU')
                 ->where(function ($q) {

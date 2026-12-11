@@ -39,17 +39,17 @@ class UnitOrganisasiPolicy
         User $user,
         UnitOrganisasi $unit
     ): bool {
-        if (! $unit->aktif) {
-            return false;
-        }
-
         try {
             $accessibleUnitIds = $this->unitAccessService
                 ->getAccessibleUnitIds($user);
 
-            // SUPER_ADMIN memiliki akses global.
+            // SUPER_ADMIN memiliki akses global termasuk melihat unit nonaktif untuk aktivasi kembali.
             if ($accessibleUnitIds === null) {
                 return true;
+            }
+
+            if (! $unit->aktif) {
+                return false;
             }
 
             return in_array(
@@ -64,65 +64,22 @@ class UnitOrganisasiPolicy
 
     public function create(User $user): bool
     {
-        if ($this->isSuperAdmin($user)) {
-            return true;
-        }
-
-        return $this->isAdminSatker($user);
+        return $this->isSuperAdmin($user);
     }
 
     public function update(User $user, UnitOrganisasi $unit): bool
     {
-        if ($this->isSuperAdmin($user)) {
-            return true;
-        }
-
-        if ($this->isAdminSatker($user)) {
-            // ADMIN_SATKER tidak boleh mengedit unit berjenis SATKER
-            if ($unit->jenis === 'SATKER') {
-                return false;
-            }
-
-            return $this->isInAdminSatkerScope($user, $unit);
-        }
-
-        return false;
+        return $this->isSuperAdmin($user);
     }
 
     public function deactivate(User $user, UnitOrganisasi $unit): bool
     {
-        if ($this->isSuperAdmin($user)) {
-            return true;
-        }
-
-        if ($this->isAdminSatker($user)) {
-            // ADMIN_SATKER tidak boleh menonaktifkan unit berjenis SATKER
-            if ($unit->jenis === 'SATKER') {
-                return false;
-            }
-
-            return $this->isInAdminSatkerScope($user, $unit);
-        }
-
-        return false;
+        return $this->isSuperAdmin($user);
     }
 
     public function reactivate(User $user, UnitOrganisasi $unit): bool
     {
-        if ($this->isSuperAdmin($user)) {
-            return true;
-        }
-
-        if ($this->isAdminSatker($user)) {
-            // ADMIN_SATKER tidak boleh mengaktifkan kembali unit berjenis SATKER
-            if ($unit->jenis === 'SATKER') {
-                return false;
-            }
-
-            return $this->isInAdminSatkerScope($user, $unit);
-        }
-
-        return false;
+        return $this->isSuperAdmin($user);
     }
 
     private function isSuperAdmin(User $user): bool

@@ -168,8 +168,9 @@ export const ExecutiveLayout: React.FC = () => {
   const renderNavItems = (collapsed = false) => {
     const navItemClass = getNavItemClass(collapsed)
     const subNavItemClass = getSubNavItemClass(collapsed)
+    const canAccessKontrolSop = role !== 'ADMIN_SATKER'
     const hasAsetKepatuhanItems =
-      canAccessAset || permissions.canManageMasterAset || canAccessDokumen || true
+      canAccessAset || permissions.canManageMasterAset || canAccessDokumen || canAccessKontrolSop
 
     return (
       <div className="space-y-4 text-xs">
@@ -299,14 +300,16 @@ export const ExecutiveLayout: React.FC = () => {
                 )}
               </NavLink>
             )}
-            <NavLink to="/kontrol-keamanan" className={subNavItemClass} title="Kontrol & SOP">
-              {({ isActive }) => (
-                <>
-                  <FileCheck2 className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-[#E8C96A]' : 'text-slate-400'}`} />
-                  {!collapsed && <span>Kontrol & SOP</span>}
-                </>
-              )}
-            </NavLink>
+            {canAccessKontrolSop && (
+              <NavLink to="/kontrol-keamanan" className={subNavItemClass} title="Kontrol & SOP">
+                {({ isActive }) => (
+                  <>
+                    <FileCheck2 className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-[#E8C96A]' : 'text-slate-400'}`} />
+                    {!collapsed && <span>Kontrol & SOP</span>}
+                  </>
+                )}
+              </NavLink>
+            )}
           </div>
         )}
 
@@ -335,14 +338,16 @@ export const ExecutiveLayout: React.FC = () => {
                   </>
                 )}
               </NavLink>
-              <NavLink to="/mutasi" className={subNavItemClass} title="Pengajuan Mutasi">
-                {({ isActive }) => (
-                  <>
-                    <UserCheck className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-[#E8C96A]' : 'text-slate-400'}`} />
-                    {!collapsed && <span>Pengajuan Mutasi</span>}
-                  </>
-                )}
-              </NavLink>
+              {role === 'ADMIN_SATKER' && (
+                <NavLink to="/mutasi" className={subNavItemClass} title="Pengajuan Mutasi">
+                  {({ isActive }) => (
+                    <>
+                      <UserCheck className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-[#E8C96A]' : 'text-slate-400'}`} />
+                      {!collapsed && <span>Pengajuan Mutasi</span>}
+                    </>
+                  )}
+                </NavLink>
+              )}
             </>
           )}
           {permissions.canManageAkun && (

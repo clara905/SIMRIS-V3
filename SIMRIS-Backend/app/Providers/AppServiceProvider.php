@@ -26,6 +26,7 @@ use App\Policies\RisikoPolicy;
 use App\Policies\SumberAsetPolicy;
 use App\Services\Contracts\FirebaseTokenVerifier;
 use App\Services\DefaultFirebaseTokenVerifier;
+use Illuminate\Foundation\Console\ServeCommand;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
 
@@ -77,5 +78,20 @@ class AppServiceProvider extends ServiceProvider
             AsesmenRisiko::class,
             AsesmenRisikoPolicy::class
         );
+
+        // Pastikan php artisan serve meneruskan variabel direktori temp Windows agar unggahan berkas tidak gagal.
+        if ($this->app->runningInConsole() && class_exists(ServeCommand::class)) {
+            $fallbackTemp = sys_get_temp_dir();
+            if ($fallbackTemp !== '') {
+                $_ENV['TMP'] = $_ENV['TMP'] ?? getenv('TMP') ?: $fallbackTemp;
+                $_ENV['TEMP'] = $_ENV['TEMP'] ?? getenv('TEMP') ?: $fallbackTemp;
+            }
+
+            foreach (['TMP', 'TEMP', 'TMPDIR', 'USERPROFILE', 'LOCALAPPDATA'] as $envVar) {
+                if (! in_array($envVar, ServeCommand::$passthroughVariables, true)) {
+                    ServeCommand::$passthroughVariables[] = $envVar;
+                }
+            }
+        }
     }
 }

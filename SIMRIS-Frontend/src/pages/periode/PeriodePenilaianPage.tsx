@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query'
-import { api, parseConflictError, parseValidationErrors } from '@/lib/api'
+import { api, parseValidationErrors } from '@/lib/api'
 import { useAuth } from '@/context/AuthContext'
 import { LIVE_POLL_NORMAL, invalidateSimrisDomains } from '@/lib/realtime'
 import { StatusBadge } from '@/components/shared/StatusBadge'
@@ -47,7 +47,6 @@ import {
   CheckCircle2,
   Archive,
   AlertCircle,
-  Trash2,
 } from 'lucide-react'
 import type { ApiResponse, PaginatedResponse, PeriodePenilaian, UnitOrganisasi } from '@/types/simris'
 
@@ -67,7 +66,6 @@ export const PeriodePenilaianPage: React.FC = () => {
   const [createModalOpen, setCreateModalOpen] = useState(false)
   const [editModalOpen, setEditModalOpen] = useState(false)
   const [statusConfirmOpen, setStatusConfirmOpen] = useState(false)
-  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)
   const [selectedPeriode, setSelectedPeriode] = useState<PeriodePenilaian | null>(null)
   const [targetStatus, setTargetStatus] = useState<string>('')
 
@@ -118,13 +116,13 @@ export const PeriodePenilaianPage: React.FC = () => {
     const selected = units.find((u) => String(u.id) === unitIdStr)
     if (!selected) return null
     if (selected.jenis === 'SATKER') {
-      return 'Berlaku untuk seluruh Bidang dan Subbidang di bawah Satker ini.'
+      return 'Berlaku untuk seluruh Bidang/Bagian dan Subbidang/Subbagian di bawah Satker ini.'
     }
-    if (selected.jenis === 'BIDANG') {
-      return 'Berlaku untuk Bidang ini dan seluruh Subbidang di bawahnya.'
+    if (selected.jenis === 'BIDANG' || selected.jenis === 'BAGIAN') {
+      return `Berlaku untuk ${selected.jenis === 'BAGIAN' ? 'Bagian' : 'Bidang'} ini dan seluruh sub-unit di bawahnya.`
     }
-    if (selected.jenis === 'SUBBIDANG') {
-      return 'Berlaku khusus untuk Subbidang ini.'
+    if (selected.jenis === 'SUBBIDANG' || selected.jenis === 'SUBBAGIAN') {
+      return `Berlaku khusus untuk ${selected.jenis === 'SUBBAGIAN' ? 'Subbagian' : 'Subbidang'} ini.`
     }
     return null
   }
@@ -174,6 +172,7 @@ export const PeriodePenilaianPage: React.FC = () => {
     mutationFn: async ({ id, payload }: { id: number; payload: Partial<typeof formData> }) => {
       const res = await api.put(`/periode-penilaian/${id}`, {
         nama_periode: payload.nama_periode,
+        deskripsi: payload.deskripsi ?? null,
         tanggal_mulai: payload.tanggal_mulai,
         tanggal_selesai: payload.tanggal_selesai,
       })
@@ -209,30 +208,6 @@ export const PeriodePenilaianPage: React.FC = () => {
     },
   })
 
-  // Mutation: Hapus Periode DRAFT
-  const deleteMutation = useMutation({
-    mutationFn: async (id: number) => {
-      const res = await api.delete(`/periode-penilaian/${id}`)
-      return res.data
-    },
-    onSuccess: () => {
-      toast.success('Periode penilaian berhasil dihapus.')
-      setDeleteConfirmOpen(false)
-      setSelectedPeriode(null)
-      invalidateSimrisDomains(queryClient, ['periode-penilaian', 'asesmen', 'dashboard'])
-    },
-    onError: (err: any) => {
-      if (err?.response?.status === 409) {
-        const conflict = parseConflictError(err)
-        toast.error(conflict.message)
-      } else {
-        toast.error(err?.response?.data?.message || 'Gagal menghapus periode penilaian.')
-      }
-      setDeleteConfirmOpen(false)
-      invalidateSimrisDomains(queryClient, ['periode-penilaian'])
-    },
-  })
-
   const resetForm = () => {
     const defaultUnitId = kasatkerSatkerUnit?.id ? String(kasatkerSatkerUnit.id) : (satkerScopeId ? String(satkerScopeId) : '')
     setFormData({
@@ -265,11 +240,6 @@ export const PeriodePenilaianPage: React.FC = () => {
     setSelectedPeriode(item)
     setTargetStatus(next)
     setStatusConfirmOpen(true)
-  }
-
-  const handleOpenDelete = (item: PeriodePenilaian) => {
-    setSelectedPeriode(item)
-    setDeleteConfirmOpen(true)
   }
 
   // Alur Maju Ketat: DRAFT -> AKTIF -> SELESAI -> DITUTUP
@@ -450,29 +420,17 @@ export const PeriodePenilaianPage: React.FC = () => {
                       {isKasatker && (
                         <TableCell className="text-right">
                           <div className="flex items-center justify-end gap-1.5">
-                            {/* Tombol Edit & Hapus: hanya bisa saat DRAFT */}
-                            {item.status === 'DRAFT' && (
-                              <>
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  onClick={() => handleOpenEdit(item)}
-                                  className="h-7 text-xs px-2 text-slate-600 hover:text-slate-900"
-                                >
-                                  <Edit2 className="w-3 h-3 mr-1" />
-                                  Edit
-                                </Button>
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  title="Hapus Draf Periode"
-                                  aria-label="Hapus Periode"
-                                  onClick={() => handleOpenDelete(item)}
-                                  className="h-7 w-7 p-0 text-rose-600 border-rose-200 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-300"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </Button>
-                              </>
+                            {/* Tombol Edit: hanya saat DRAFT/AKTIF (tanpa hard-delete sesuai Probis) */}
+                            {(item.status === 'DRAFT' || item.status === 'AKTIF') && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => handleOpenEdit(item)}
+                                className="h-7 text-xs px-2 text-slate-600 hover:text-slate-900"
+                              >
+                                <Edit2 className="w-3 h-3 mr-1" />
+                                Edit
+                              </Button>
                             )}
 
                             {/* Tombol Transisi Status Alur Maju */}
@@ -596,20 +554,8 @@ export const PeriodePenilaianPage: React.FC = () => {
               </div>
             </div>
 
-            <div>
-              <label className="text-xs font-semibold text-slate-700">Status Awal</label>
-              <Select
-                value={formData.status}
-                onValueChange={(val) => setFormData((prev) => ({ ...prev, status: val }))}
-              >
-                <SelectTrigger className="mt-1 h-9 text-xs">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="DRAFT">DRAFT (Penyusunan)</SelectItem>
-                  <SelectItem value="AKTIF">AKTIF (Langsung Buka Asesmen)</SelectItem>
-                </SelectContent>
-              </Select>
+            <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
+              Periode baru dimulai dengan status <strong>DRAFT</strong> sesuai siklus <strong>DRAFT &rarr; AKTIF &rarr; SELESAI &rarr; DITUTUP</strong> (tanpa penghapusan fisik).
             </div>
           </div>
 
@@ -770,52 +716,6 @@ export const PeriodePenilaianPage: React.FC = () => {
               className="bg-[#88131B] hover:bg-[#701016] text-white"
             >
               {statusMutation.isPending ? 'Memproses...' : 'Ya, Ubah Status'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* DIALOG KONFIRMASI: HAPUS PERIODE DRAFT */}
-      <Dialog open={deleteConfirmOpen} onOpenChange={setDeleteConfirmOpen}>
-        <DialogContent className="sm:max-w-md bg-white">
-          <DialogHeader>
-            <DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <Trash2 className="w-5 h-5 text-rose-600" />
-              Hapus Draf Periode Penilaian
-            </DialogTitle>
-            <DialogDescription className="text-xs text-slate-600 mt-1">
-              Apakah Anda yakin ingin menghapus periode{' '}
-              <strong className="text-slate-900">{selectedPeriode?.nama_periode}</strong>?
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="bg-rose-50/70 p-3 rounded-lg border border-rose-200 text-xs text-rose-900 space-y-1">
-            <p className="font-semibold">Ketentuan Penghapusan:</p>
-            <p>
-              Penghapusan hanya berlaku untuk periode yang masih berstatus <strong>DRAFT</strong> dan belum memiliki berkas asesmen risiko tertaut. Tindakan ini bersifat permanen.
-            </p>
-          </div>
-
-          <DialogFooter className="gap-2 sm:gap-0">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setDeleteConfirmOpen(false)}
-              disabled={deleteMutation.isPending}
-            >
-              Batal
-            </Button>
-            <Button
-              size="sm"
-              onClick={() => {
-                if (selectedPeriode) {
-                  deleteMutation.mutate(selectedPeriode.id)
-                }
-              }}
-              disabled={deleteMutation.isPending}
-              className="bg-rose-600 hover:bg-rose-700 text-white"
-            >
-              {deleteMutation.isPending ? 'Menghapus...' : 'Ya, Hapus Periode'}
             </Button>
           </DialogFooter>
         </DialogContent>

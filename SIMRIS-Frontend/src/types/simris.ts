@@ -45,7 +45,9 @@ export type PengajuanPemindahanStatus =
 export type UnitOrganisasiJenis =
   | 'SATKER'
   | 'BIDANG'
+  | 'BAGIAN'
   | 'SUBBIDANG'
+  | 'SUBBAGIAN'
 
 export type PegawaiJenisKepegawaian = 'PNS' | 'PPPK' | 'NON_PNS' | 'TNI'
 

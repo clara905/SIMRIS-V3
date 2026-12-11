@@ -65,13 +65,20 @@ class KontrolKeamananController extends Controller
 
     public function store(Request $request): JsonResponse
     {
-        $this->ensureKabid($request);
+        $this->ensureKasub($request);
 
         $validated = $request->validate([
             'standar_kontrol_id' => ['required', 'integer', 'exists:standar_kontrol,id'],
             'unit_pemilik_id' => ['required', 'integer', 'exists:unit_organisasi,id'],
             'parent_id' => ['nullable', 'integer', 'exists:kontrol_keamanan,id'],
-            'kode' => ['required', 'string', 'max:50', Rule::unique('kontrol_keamanan', 'kode')],
+            'kode' => [
+                'required',
+                'string',
+                'max:50',
+                Rule::unique('kontrol_keamanan', 'kode')->where(
+                    fn ($q) => $q->where('standar_kontrol_id', (int) $request->input('standar_kontrol_id'))
+                ),
+            ],
             'nama' => ['required', 'string', 'max:255'],
             'jenis' => ['required', 'string', 'max:100'],
             'deskripsi' => ['nullable', 'string'],
@@ -88,7 +95,7 @@ class KontrolKeamananController extends Controller
                 'kode' => $validated['kode'],
                 'nama' => $validated['nama'],
                 'jenis' => $validated['jenis'],
-                'deskripsi' => $validated['deskripsi'] ?? null,
+                'deskripsi' => filled($validated['deskripsi'] ?? null) ? $validated['deskripsi'] : '-',
                 'aktif' => $validated['aktif'] ?? true,
                 'dibuat_oleh' => $request->user()->id,
                 'dibuat_pada' => now(),
@@ -105,18 +112,31 @@ class KontrolKeamananController extends Controller
 
     public function update(Request $request, KontrolKeamanan $kontrolKeamanan): JsonResponse
     {
-        $this->ensureKabid($request);
+        $this->ensureKasub($request);
         $this->ensureUnitInScope($request, (int) $kontrolKeamanan->unit_pemilik_id);
 
+        $standarId = (int) ($request->input('standar_kontrol_id') ?? $kontrolKeamanan->standar_kontrol_id);
         $validated = $request->validate([
             'standar_kontrol_id' => ['sometimes', 'required', 'integer', 'exists:standar_kontrol,id'],
             'parent_id' => ['sometimes', 'nullable', 'integer', 'exists:kontrol_keamanan,id'],
-            'kode' => ['sometimes', 'required', 'string', 'max:50', Rule::unique('kontrol_keamanan', 'kode')->ignore($kontrolKeamanan->id)],
+            'kode' => [
+                'sometimes',
+                'required',
+                'string',
+                'max:50',
+                Rule::unique('kontrol_keamanan', 'kode')
+                    ->where(fn ($q) => $q->where('standar_kontrol_id', $standarId))
+                    ->ignore($kontrolKeamanan->id),
+            ],
             'nama' => ['sometimes', 'required', 'string', 'max:255'],
             'jenis' => ['sometimes', 'required', 'string', 'max:100'],
             'deskripsi' => ['nullable', 'string'],
             'aktif' => ['nullable', 'boolean'],
         ]);
+
+        if (array_key_exists('deskripsi', $validated) && ! filled($validated['deskripsi'])) {
+            $validated['deskripsi'] = '-';
+        }
 
         if (array_key_exists('parent_id', $validated) && $validated['parent_id'] !== null) {
             if ($validated['parent_id'] === $kontrolKeamanan->id) {
@@ -143,11 +163,11 @@ class KontrolKeamananController extends Controller
         return response()->json(['message' => 'Kontrol keamanan berhasil diperbarui.', 'data' => $kontrolKeamanan->fresh(['standar', 'unit'])]);
     }
 
-    private function ensureKabid(Request $request): void
+    private function ensureKasub(Request $request): void
     {
         $role = $this->roleScopeService->getActiveRoleCode($request->user());
-        if ($role !== 'KABID') {
-            abort(response()->json(['message' => 'Hanya role KABID yang memiliki wewenang mengelola kontrol keamanan bidang.'], 403));
+        if ($role !== 'KASUB') {
+            abort(response()->json(['message' => 'Hanya role KASUB yang memiliki wewenang mengelola kontrol keamanan unit.'], 403));
         }
     }
 

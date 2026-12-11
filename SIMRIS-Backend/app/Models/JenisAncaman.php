@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 #[Fillable([
     'kode',
     'nama',
+    'deskripsi',
 ])]
 class JenisAncaman extends Model
 {

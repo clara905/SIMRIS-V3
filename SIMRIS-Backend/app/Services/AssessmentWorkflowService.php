@@ -184,10 +184,6 @@ class AssessmentWorkflowService
                 throw new LogicException('Pembuat asesmen tidak boleh menjadi reviewer.');
             }
 
-            if (! in_array($locked->status, $expectedStages[$role], true)) {
-                throw new LogicException('Status asesmen tidak sesuai tahap review.');
-            }
-
             $creatorIsKasub = false;
             if ($locked->pembuat) {
                 try {
@@ -197,8 +193,16 @@ class AssessmentWorkflowService
                 }
             }
 
+            $isKasubPostMitigationReady = $role === 'KASUB'
+                && ! $creatorIsKasub
+                && $this->isReadyForKasubPostMitigationReview($locked);
+
+            if (! in_array($locked->status, $expectedStages[$role], true) && ! $isKasubPostMitigationReady) {
+                throw new LogicException('Status asesmen tidak sesuai tahap review.');
+            }
+
             if ($role === 'KASUB') {
-                if ($locked->status !== 'DIAJUKAN') {
+                if ($locked->status !== 'DIAJUKAN' && ! $isKasubPostMitigationReady) {
                     throw new LogicException('Review KASUB harus dilakukan sebelum tahapan berikutnya.');
                 }
             } elseif ($role === 'KABID') {
@@ -260,6 +264,9 @@ class AssessmentWorkflowService
             };
 
             $locked->status = $newStatus;
+            if ($newStatus === 'DISAHKAN' && $locked->dibekukan_pada === null) {
+                $locked->dibekukan_pada = now();
+            }
             $locked->save();
 
             $this->auditService->record(
@@ -287,5 +294,45 @@ class AssessmentWorkflowService
             ->where('tahap', $stage)
             ->orderByDesc('id')
             ->first();
+    }
+
+    private function isReadyForKasubPostMitigationReview(AsesmenRisiko $asesmen): bool
+    {
+        if (! in_array($asesmen->status, ['DRAFT', 'DIKEMBALIKAN'], true)) {
+            return false;
+        }
+
+        if (! $asesmen->risiko()->exists() || ! $asesmen->rencanaPenanganan()->exists()) {
+            return false;
+        }
+
+        $hasIncompleteRisk = $asesmen->risiko()
+            ->where(function ($q): void {
+                $q->whereDoesntHave('penilaianRisiko', fn ($p) => $p->where('jenis_penilaian', 'INHEREN'))
+                    ->orWhereDoesntHave('penilaianRisiko', fn ($p) => $p->where('jenis_penilaian', 'RESIDUAL'));
+            })
+            ->exists();
+
+        if ($hasIncompleteRisk) {
+            return false;
+        }
+
+        $latestKasubReview = $this->latestReview($asesmen, 'KASUB');
+
+        if (! $latestKasubReview) {
+            return true;
+        }
+
+        $latestResidualAt = DB::table('penilaian_risiko as pr')
+            ->join('risiko as r', 'r.id', '=', 'pr.risiko_id')
+            ->where('r.asesmen_id', $asesmen->id)
+            ->where('pr.jenis_penilaian', 'RESIDUAL')
+            ->max('pr.dinilai_pada');
+
+        if (! $latestResidualAt || ! $latestKasubReview->waktu) {
+            return false;
+        }
+
+        return strtotime((string) $latestResidualAt) > $latestKasubReview->waktu->getTimestamp();
     }
 }

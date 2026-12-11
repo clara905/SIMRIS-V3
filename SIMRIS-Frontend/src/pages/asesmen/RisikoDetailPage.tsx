@@ -6,6 +6,12 @@ import { useAuth } from '@/context/AuthContext'
 import { LIVE_POLL_FAST, invalidateSimrisDomains } from '@/lib/realtime'
 import { getRiskLevelStyle } from '@/lib/riskColor'
 import { extractPenilaianRisiko } from '@/lib/risikoNormalize'
+import {
+  getAsesmenReviewCycleState,
+  hasKasubMitigationGuidance,
+  canStaffCreateMitigationPlan,
+  isKasubReviewReady,
+} from '@/lib/reviewCycle'
 import { StatusBadge } from '@/components/shared/StatusBadge'
 import { RiskHeatmap } from '@/components/risk/RiskHeatmap'
 import { Button } from '@/components/ui/button'
@@ -62,6 +68,7 @@ import {
   Sliders,
   TrendingDown,
   Info,
+  Send,
 } from 'lucide-react'
 import type { ApiResponse } from '@/types/simris'
 import { downloadAuthenticatedFile } from '@/lib/download'
@@ -111,6 +118,7 @@ export const RisikoDetailPage: React.FC<RisikoDetailPageProps> = ({
   const role = session?.active_role || 'STAFF'
   const isStaff = role === 'STAFF'
   const isKasub = role === 'KASUB'
+  const isKabid = role === 'KABID'
   const isKasatker = role === 'KASATKER'
   const penilaianPageUrl = isStaffWorkspace
     ? `/staff/asesmen/${asesmenId}/risiko/${risikoId}/penilaian`
@@ -338,23 +346,13 @@ export const RisikoDetailPage: React.FC<RisikoDetailPageProps> = ({
     alasan: '',
     usulkan: isKasub,
   })
-  const [kasatkerDecisionModalOpen, setKasatkerDecisionModalOpen] = useState(false)
-  const [kasatkerDecisionForm, setKasatkerDecisionForm] = useState<{
-    keputusan: 'ACCEPT' | 'REJECT'
-    alasan: string
-    tindak_lanjut: string
-  }>({
-    keputusan: 'ACCEPT',
-    alasan: '',
-    tindak_lanjut: '',
-  })
 
   // Form Kontrol & Bukti
   const [selectedKontrolId, setSelectedKontrolId] = useState<string>('')
   const [keteranganKontrol, setKeteranganKontrol] = useState<string>('')
   const [buktiForm, setBuktiForm] = useState({
     aset_id: '',
-    kondisi: 'BERFUNGSI_BAIK',
+    kondisi: 'BAIK',
     keterangan: '',
     dokumen_id: '',
   })
@@ -372,13 +370,39 @@ export const RisikoDetailPage: React.FC<RisikoDetailPageProps> = ({
 
   const [formErrors, setFormErrors] = useState<Record<string, string>>({})
 
-  // Status kelayakan edit
-  const statusAsesmen = asesmen?.status
+  // Status kelayakan edit & tahap review Kabid
+  const effectiveAsesmen = asesmen ?? risiko?.asesmen
+  const statusAsesmen = effectiveAsesmen?.status
   const isEditable = statusAsesmen === 'DRAFT' || statusAsesmen === 'DIKEMBALIKAN'
-  const hasKasubMitigasiArahan =
-    statusAsesmen === 'DIKEMBALIKAN' ||
-    (Array.isArray(risiko?.usulan_keputusan) &&
-      risiko.usulan_keputusan.some((u: any) => u.keputusan === 'MODIFIKASI' || u.kembalikan_ke_staff))
+  const reviewCycle = React.useMemo(() => getAsesmenReviewCycleState(effectiveAsesmen), [effectiveAsesmen])
+  const isCreatorAsesmen =
+    (asesmen?.dibuat_oleh ?? risiko?.asesmen?.dibuat_oleh) === session?.user?.id
+  const isKasubReviewStage = React.useMemo(
+    () =>
+      isKasub &&
+      !isCreatorAsesmen &&
+      isKasubReviewReady(effectiveAsesmen, {
+        rencanaList: rencanaList.length > 0 ? rencanaList : undefined,
+        penilaianList: penilaianList.length > 0 ? penilaianList : undefined,
+      }),
+    [isKasub, isCreatorAsesmen, effectiveAsesmen, rencanaList, penilaianList]
+  )
+  const isKabidReviewStage =
+    isKabid &&
+    reviewCycle.isKabidTurn &&
+    !isCreatorAsesmen
+  const isKasatkerReviewStage =
+    isKasatker &&
+    reviewCycle.isKasatkerTurn &&
+    !isCreatorAsesmen
+  const hasKasubMitigasiArahan = React.useMemo(
+    () => hasKasubMitigationGuidance(effectiveAsesmen, risiko),
+    [effectiveAsesmen, risiko]
+  )
+  const canCreateRencanaPenanganan = React.useMemo(
+    () => canStaffCreateMitigationPlan(effectiveAsesmen, risiko, penilaianList),
+    [effectiveAsesmen, risiko, penilaianList]
+  )
 
   // Filter Rencana Penanganan khusus untuk risiko ini
   const relatedRencana = React.useMemo(() => {
@@ -429,11 +453,35 @@ export const RisikoDetailPage: React.FC<RisikoDetailPageProps> = ({
   // -------------------------------------------------------------
   const submitPenilaianMutation = useMutation({
     mutationFn: async (payload: any) => {
-      return await api.post(`/risiko/${risikoId}/penilaian`, payload)
+      const res = await api.post(`/risiko/${risikoId}/penilaian`, payload)
+      let autoSubmitted = false
+
+      if (
+        isStaff &&
+        payload?.jenis_penilaian === 'RESIDUAL' &&
+        asesmenId &&
+        ['DRAFT', 'DIKEMBALIKAN'].includes(statusAsesmen || '')
+      ) {
+        try {
+          await api.post(`/asesmen/${asesmenId}/submit`)
+          autoSubmitted = true
+        } catch {
+          // Abaikan jika masih ada risiko lain yang belum lengkap
+        }
+      }
+
+      return { res, autoSubmitted }
     },
-    onSuccess: () => {
-      toast.success('Penilaian risiko berhasil disimpan.')
-      invalidateSimrisDomains(queryClient, ['asesmen', 'dashboard'])
+    onSuccess: ({ autoSubmitted }) => {
+      toast.success(
+        autoSubmitted
+          ? 'Penilaian risiko residual berhasil disimpan dan asesmen otomatis masuk ke Antrean Review Kasub.'
+          : 'Penilaian risiko berhasil disimpan.'
+      )
+      invalidateSimrisDomains(queryClient, ['asesmen', 'antrean-review', 'dashboard'])
+      queryClient.invalidateQueries({ queryKey: ['asesmen-detail', asesmenId] })
+      queryClient.invalidateQueries({ queryKey: ['antrean-review'] })
+      queryClient.invalidateQueries({ queryKey: ['notifikasi'] })
       queryClient.invalidateQueries({ queryKey: ['risiko-penilaian', risikoId] })
       queryClient.invalidateQueries({ queryKey: ['risiko-detail', risikoId] })
       queryClient.invalidateQueries({ queryKey: ['risiko-evaluasi', risikoId] })
@@ -482,37 +530,20 @@ export const RisikoDetailPage: React.FC<RisikoDetailPageProps> = ({
     },
   })
 
-  const openKasatkerDecisionModal = (preset: 'ACCEPT' | 'REJECT') => {
-    const existing = risiko?.keputusan_risiko
-    setKasatkerDecisionForm({
-      keputusan: preset,
-      alasan: existing?.alasan || '',
-      tindak_lanjut: existing?.tindak_lanjut || '',
-    })
-    setKasatkerDecisionModalOpen(true)
-  }
-
-  const submitKasatkerDecisionMutation = useMutation({
-    mutationFn: async (payload: typeof kasatkerDecisionForm) => {
-      return await api.post(`/risiko/${risikoId}/keputusan`, {
-        keputusan: payload.keputusan,
-        alasan: payload.alasan,
-        tindak_lanjut: payload.tindak_lanjut,
-      })
+  const submitAsesmenMutation = useMutation({
+    mutationFn: async () => {
+      return await api.post(`/asesmen/${asesmenId}/submit`)
     },
-    onSuccess: (_, vars) => {
-      toast.success(
-        vars.keputusan === 'ACCEPT'
-          ? 'Keputusan ACCEPT berhasil disimpan.'
-          : 'Keputusan REJECT berhasil disimpan.'
-      )
-      invalidateSimrisDomains(queryClient, ['asesmen', 'dashboard'])
+    onSuccess: () => {
+      toast.success('Asesmen berhasil diajukan untuk review Kasub.')
+      invalidateSimrisDomains(queryClient, ['asesmen', 'antrean-review', 'dashboard', 'log-audit'])
+      queryClient.invalidateQueries({ queryKey: ['asesmen-detail', asesmenId] })
       queryClient.invalidateQueries({ queryKey: ['risiko-detail', risikoId] })
-      queryClient.invalidateQueries({ queryKey: ['risiko-evaluasi', risikoId] })
-      setKasatkerDecisionModalOpen(false)
+      queryClient.invalidateQueries({ queryKey: ['antrean-review'] })
+      queryClient.invalidateQueries({ queryKey: ['notifikasi'] })
     },
     onError: (err) => {
-      toast.error(getApiErrorMessage(err, 'Gagal menyimpan keputusan Kasatker.'))
+      toast.error(getApiErrorMessage(err, 'Gagal mengajukan review asesmen ke Kasub.'))
     },
   })
 
@@ -572,7 +603,11 @@ export const RisikoDetailPage: React.FC<RisikoDetailPageProps> = ({
       })
     },
     onSuccess: () => {
-      toast.success('Rencana penanganan baru berhasil dibuat.')
+      toast.success(
+        skorResidual === 0
+          ? 'Rencana penanganan berhasil dibuat. Silakan lanjutkan ke Input Penilaian Residual.'
+          : 'Rencana penanganan baru berhasil dibuat.'
+      )
       queryClient.invalidateQueries({ queryKey: ['asesmen-rencana-list', asesmenId] })
       queryClient.invalidateQueries({ queryKey: ['asesmen-rencana-penanganan', asesmenId] })
       invalidateSimrisDomains(queryClient, ['asesmen', 'rencana-penanganan'])
@@ -644,6 +679,34 @@ export const RisikoDetailPage: React.FC<RisikoDetailPageProps> = ({
     risiko?.aset_nama ||
     'Aset Terkait'
   const skenarioText = (risiko.skenario || risiko.deskripsi_risiko || risiko.pernyataan_risiko || '').trim()
+  // Sinkronisasi keputusan & review berjenjang (Kasub -> Kabid -> Kasatker)
+  const usulanSorted = [...(risiko.usulan_keputusan ?? [])].sort(
+    (a: any, b: any) => Number(b?.id ?? 0) - Number(a?.id ?? 0)
+  )
+  const latestUsulan = usulanSorted[0] ?? null
+  const allReviews: any[] = Array.isArray(effectiveAsesmen?.review)
+    ? effectiveAsesmen.review
+    : Array.isArray(effectiveAsesmen?.review_asesmen)
+      ? effectiveAsesmen.review_asesmen
+      : []
+  const getLatestReviewByStage = (tahap: string) => {
+    const filtered = allReviews
+      .filter((rev: any) => String(rev?.tahap ?? '').toUpperCase() === tahap)
+      .sort((a: any, b: any) => Number(b?.id ?? 0) - Number(a?.id ?? 0))
+    return filtered[0] ?? null
+  }
+  const latestKasubReview = getLatestReviewByStage('KASUB')
+  const latestKabidReview = getLatestReviewByStage('KABID')
+  const latestKasatkerReview = getLatestReviewByStage('KASATKER')
+  const effectiveKeputusanStatus =
+    risiko.keputusan_risiko?.keputusan ||
+    latestUsulan?.keputusan ||
+    (reviewCycle.hasKasatkerApproved || statusAsesmen === 'DISAHKAN'
+      ? 'DISAHKAN'
+      : reviewCycle.hasKabidApproved || reviewCycle.hasKasubApproved
+        ? 'DISETUJUI'
+        : latestKasubReview?.keputusan || 'PENDING')
+
   const headerTitle =
     totalAset > 1
       ? `${risiko.kode}: ${asetTitle} (+${totalAset - 1} Aset)`
@@ -665,7 +728,13 @@ export const RisikoDetailPage: React.FC<RisikoDetailPageProps> = ({
             </Button>
             <span className="text-xs text-slate-400">/</span>
             <span className="font-mono text-xs font-bold text-[#7A0C12]">{risiko.kode}</span>
-            <StatusBadge status={risiko.keputusan_risiko?.keputusan || 'PENDING'} />
+            <StatusBadge status={effectiveKeputusanStatus} />
+            {statusAsesmen && (
+              <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-500">
+                <span className="hidden sm:inline">&bull; Asesmen:</span>
+                <StatusBadge status={statusAsesmen} />
+              </span>
+            )}
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900">
             {headerTitle}
@@ -677,52 +746,69 @@ export const RisikoDetailPage: React.FC<RisikoDetailPageProps> = ({
 
         {/* Quick Action Tombol Kapsul */}
         <div className="flex flex-wrap items-center gap-2">
-          {isKasatker ? (
+          {(isStaff || (isKasub && isCreatorAsesmen)) && isEditable && (
             <>
-              <Button
-                size="sm"
-                onClick={() => openKasatkerDecisionModal('ACCEPT')}
-                className="rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs h-9 px-4 font-semibold shadow-xs cursor-pointer"
-              >
-                <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />
-                Accept
-              </Button>
+              {skorInheren > 0 && relatedRencana.length > 0 && skorResidual === 0 && (
+                <Button
+                  size="sm"
+                  onClick={() => navigate(`${penilaianPageUrl}?jenis=RESIDUAL`)}
+                  className="btn-pill-primary text-xs h-9 px-4"
+                >
+                  <Sliders className="w-3.5 h-3.5 mr-1.5" />
+                  Input Penilaian Residual
+                </Button>
+              )}
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => openKasatkerDecisionModal('REJECT')}
-                className="rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200 hover:border-rose-300 text-xs h-9 px-4 font-semibold shadow-xs cursor-pointer"
+                onClick={() =>
+                  navigate(
+                    skorInheren > 0 && (skorResidual > 0 || relatedRencana.length > 0 || statusAsesmen === 'DIKEMBALIKAN')
+                      ? `${penilaianPageUrl}?jenis=INHEREN`
+                      : penilaianPageUrl
+                  )
+                }
+                className="btn-pill-secondary text-xs h-9 px-4"
               >
-                <AlertTriangle className="w-3.5 h-3.5 mr-1.5" />
-                Reject
+                <Sliders className="w-3.5 h-3.5 mr-1.5 text-[#C59B27]" />
+                {skorInheren > 0
+                  ? skorResidual > 0 || relatedRencana.length > 0 || statusAsesmen === 'DIKEMBALIKAN'
+                    ? 'Lihat Penilaian Inheren'
+                    : 'Edit Penilaian'
+                  : 'Input Penilaian'}
               </Button>
-            </>
-          ) : (
-            <>
-              {(isStaff || (isKasub && (asesmen?.dibuat_oleh ?? risiko?.asesmen?.dibuat_oleh) === session?.user?.id)) && isEditable && (
+              {isStaff && skorInheren > 0 && (
                 <Button
                   size="sm"
-                  variant="outline"
-                  onClick={() => navigate(penilaianPageUrl)}
-                  className="btn-pill-secondary text-xs h-9 px-4"
-                >
-                  <Sliders className="w-3.5 h-3.5 mr-1.5 text-[#C59B27]" />
-                  Input Penilaian
-                </Button>
-              )}
-              {isKasub &&
-                (asesmen?.dibuat_oleh ?? risiko?.asesmen?.dibuat_oleh) !== session?.user?.id &&
-                ['DIAJUKAN', 'DIREVIU'].includes(statusAsesmen) && (
-                <Button
-                  size="sm"
-                  onClick={() => navigate(keputusanPageUrl)}
+                  disabled={submitAsesmenMutation.isPending}
+                  onClick={() => submitAsesmenMutation.mutate()}
                   className="btn-pill-primary text-xs h-9 px-4"
                 >
-                  <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />
-                  Usulan Keputusan Perlakuan Risiko
+                  <Send className="w-3.5 h-3.5 mr-1.5" />
+                  {submitAsesmenMutation.isPending ? 'Mengajukan...' : 'Ajukan Review ke Kasub'}
                 </Button>
               )}
             </>
+          )}
+          {isKasubReviewStage && (
+            <Button
+              size="sm"
+              onClick={() => navigate(keputusanPageUrl)}
+              className="btn-pill-primary text-xs h-9 px-4"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />
+              Keputusan Perlakuan Risiko
+            </Button>
+          )}
+          {(isKabidReviewStage || isKasatkerReviewStage) && (
+            <Button
+              size="sm"
+              onClick={() => navigate(keputusanPageUrl)}
+              className="btn-pill-primary text-xs h-9 px-4"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />
+              Tetapkan Keputusan Risiko
+            </Button>
           )}
         </div>
       </div>
@@ -730,13 +816,25 @@ export const RisikoDetailPage: React.FC<RisikoDetailPageProps> = ({
       {/* 1B. CARD CATATAN & PERTIMBANGAN REVIEW KASUB (KHUSUS STAFF SAAT DIKEMBALIKAN / USULAN KASUB) */}
       {isStaff && hasKasubMitigasiArahan && (() => {
         const latestUsulan = [...(risiko?.usulan_keputusan ?? [])].sort((a: any, b: any) => (b.id ?? 0) - (a.id ?? 0))[0]
-        const kasubReviews = (asesmen?.review ?? []).filter((rev: any) => rev.tahap === 'KASUB')
+        const kasubReviews = (effectiveAsesmen?.review ?? []).filter((rev: any) => rev.tahap === 'KASUB')
         const lastKasubReview = kasubReviews[kasubReviews.length - 1]
-        const keputusanKasub = latestUsulan?.keputusan || lastKasubReview?.keputusan || 'MODIFIKASI'
+        const keputusanKasub =
+          latestUsulan?.keputusan ||
+          risiko?.keputusan_risiko?.keputusan ||
+          lastKasubReview?.keputusan ||
+          'MODIFIKASI'
         const alasanKasub =
           latestUsulan?.alasan ||
+          risiko?.keputusan_risiko?.alasan ||
           lastKasubReview?.catatan ||
           'Silakan tambahkan Rencana Penanganan pada tab di bawah, lalu perbarui Penilaian Residual sebelum mengajukan ulang.'
+
+        const isAllApproved =
+          statusAsesmen === 'DISAHKAN' ||
+          (reviewCycle.hasKasubApproved && reviewCycle.hasKabidApproved && reviewCycle.hasKasatkerApproved)
+        const hasResidualAndMitigasi = skorResidual > 0 && relatedRencana.length > 0
+        const ctaJenis = isAllApproved && !hasResidualAndMitigasi ? 'INHEREN' : 'RESIDUAL'
+        const ctaLabel = isAllApproved ? 'Lihat Penilaian' : 'Input / Perbarui Penilaian Residual'
 
         return (
           <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 sm:p-5 space-y-3">
@@ -763,11 +861,11 @@ export const RisikoDetailPage: React.FC<RisikoDetailPageProps> = ({
               </div>
               <Button
                 size="sm"
-                onClick={() => navigate(`${penilaianPageUrl}?jenis=RESIDUAL`)}
+                onClick={() => navigate(`${penilaianPageUrl}?jenis=${ctaJenis}`)}
                 className="bg-[#7A0C12] hover:bg-[#5E080D] text-white text-xs rounded-full px-4 h-9 shrink-0 cursor-pointer"
               >
                 <Sliders className="w-3.5 h-3.5 mr-1.5 text-[#E8C96A]" />
-                Input / Perbarui Penilaian Residual
+                {ctaLabel}
               </Button>
             </div>
           </div>
@@ -806,165 +904,59 @@ export const RisikoDetailPage: React.FC<RisikoDetailPageProps> = ({
 
       {/* 2. BENTO GRID ATAS (8 Kolom Kiri vs 4 Kolom Kanan) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* KOLOM KIRI (lg:col-span-8): KARTU BENTO UTAMA (KASATKER: EVALUASI ONLY) */}
+        {/* KOLOM KIRI (lg:col-span-8): KARTU BENTO UTAMA */}
         <div className="lg:col-span-8 bento-card p-6 space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
             <div>
               <h2 className="text-base font-extrabold text-slate-900 tracking-tight flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-[#C59B27]" />
-                {isKasatker ? 'Evaluasi Risiko' : 'Profil & Analisis Risiko'}
+                Profil &amp; Analisis Risiko
               </h2>
               <p className="text-xs text-slate-500">
-                {isKasatker
-                  ? 'Ringkasan hasil penilaian, evaluasi perlakuan, dan dasar penetapan keputusan Satker.'
-                  : 'Visualisasi dinamika tingkat kemungkinan, dampak, dan evaluasi perlakuan.'}
+                Visualisasi dinamika tingkat kemungkinan, dampak, dan evaluasi perlakuan.
               </p>
             </div>
 
-            {/* Segmented Pill Toggle 3 Mode (Disembunyikan untuk KASATKER) */}
-            {!isKasatker && (
-              <div className="flex items-center p-1 bg-slate-100 rounded-full border border-slate-200/70 shadow-inner">
-                <button
-                  type="button"
-                  onClick={() => setBentoMode('kurva')}
-                  className={`px-3.5 py-1 text-xs font-semibold rounded-full transition-all cursor-pointer ${
-                    bentoMode === 'kurva'
-                      ? 'bg-[#7A0C12] text-white shadow-xs'
-                      : 'text-slate-600 hover:text-slate-950'
-                  }`}
-                >
-                  Kurva Skor
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setBentoMode('matriks')}
-                  className={`px-3.5 py-1 text-xs font-semibold rounded-full transition-all cursor-pointer ${
-                    bentoMode === 'matriks'
-                      ? 'bg-[#7A0C12] text-white shadow-xs'
-                      : 'text-slate-600 hover:text-slate-950'
-                  }`}
-                >
-                  Matriks 5&times;5
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setBentoMode('evaluasi')}
-                  className={`px-3.5 py-1 text-xs font-semibold rounded-full transition-all cursor-pointer ${
-                    bentoMode === 'evaluasi'
-                      ? 'bg-[#7A0C12] text-white shadow-xs'
-                      : 'text-slate-600 hover:text-slate-950'
-                  }`}
-                >
-                  Evaluasi
-                </button>
-              </div>
-            )}
+            {/* Segmented Pill Toggle 3 Mode */}
+            <div className="flex items-center p-1 bg-slate-100 rounded-full border border-slate-200/70 shadow-inner">
+              <button
+                type="button"
+                onClick={() => setBentoMode('kurva')}
+                className={`px-3.5 py-1 text-xs font-semibold rounded-full transition-all cursor-pointer ${
+                  bentoMode === 'kurva'
+                    ? 'bg-[#7A0C12] text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-950'
+                }`}
+              >
+                Kurva Skor
+              </button>
+              <button
+                type="button"
+                onClick={() => setBentoMode('matriks')}
+                className={`px-3.5 py-1 text-xs font-semibold rounded-full transition-all cursor-pointer ${
+                  bentoMode === 'matriks'
+                    ? 'bg-[#7A0C12] text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-950'
+                }`}
+              >
+                Matriks 5&times;5
+              </button>
+              <button
+                type="button"
+                onClick={() => setBentoMode('evaluasi')}
+                className={`px-3.5 py-1 text-xs font-semibold rounded-full transition-all cursor-pointer ${
+                  bentoMode === 'evaluasi'
+                    ? 'bg-[#7A0C12] text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-950'
+                }`}
+              >
+                Evaluasi
+              </button>
+            </div>
           </div>
 
-          {/* KONTEN KHUSUS KASATKER: PANEL EVALUASI READ-ONLY */}
-          {isKasatker && (
-            <div className="space-y-4">
-              {/* Bar Ringkasan Skor & Level Inheren vs Residual (Read-Only) */}
-              <div className="flex flex-wrap items-center justify-between gap-2 p-3.5 bg-slate-50/80 rounded-2xl border border-slate-200/70 text-xs">
-                <div className="flex flex-wrap items-center gap-4">
-                  <div className="flex items-center gap-2">
-                    <span className="w-3 h-1 bg-[#DC2626] border-b border-dashed border-[#DC2626]" />
-                    <span className="text-slate-600">
-                      Inheren: <strong>{skorInheren || '-'}</strong>
-                      {inherenPenilaian?.matriks?.tingkat_risiko && (
-                        <span className={`ml-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${getRiskLevelStyle(inherenPenilaian.matriks.tingkat_risiko, skorInheren).badgeClass}`}>
-                          {getRiskLevelStyle(inherenPenilaian.matriks.tingkat_risiko, skorInheren).label}
-                        </span>
-                      )}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="w-3 h-1.5 rounded-full bg-[#7A0C12]" />
-                    <span className="text-slate-600">
-                      Residual: <strong>{skorResidual || '-'}</strong>
-                      {residualPenilaian?.matriks?.tingkat_risiko && (
-                        <span className={`ml-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${getRiskLevelStyle(residualPenilaian.matriks.tingkat_risiko, skorResidual).badgeClass}`}>
-                          {getRiskLevelStyle(residualPenilaian.matriks.tingkat_risiko, skorResidual).label}
-                        </span>
-                      )}
-                    </span>
-                  </div>
-                </div>
-                {penurunanSkor > 0 && (
-                  <div className="flex items-center gap-1.5 text-emerald-700 bg-emerald-50 px-3 py-1 rounded-full font-semibold border border-emerald-200">
-                    <TrendingDown className="w-3.5 h-3.5" />
-                    Penurunan Skor: -{penurunanSkor} poin
-                  </div>
-                )}
-              </div>
-
-              {!inherenPenilaian && !residualPenilaian && !evaluasiData ? (
-                <div className="py-12 px-6 text-center space-y-2 bg-slate-50/60 rounded-2xl border border-dashed border-slate-200">
-                  <Sliders className="w-8 h-8 text-slate-300 mx-auto" />
-                  <p className="text-xs font-semibold text-slate-700">
-                    Data penilaian dan evaluasi risiko dari unit kerja belum tersedia.
-                  </p>
-                  <p className="text-[11px] text-slate-500">
-                    Menunggu staf/unit terkait melengkapi penilaian Inheren dan Residual sebagai dasar evaluasi.
-                  </p>
-                </div>
-              ) : (
-                <div className="space-y-4">
-                  <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-slate-700">Rekomendasi Perlakuan Sistem:</span>
-                      <Badge variant="outline" className="text-xs bg-white font-semibold">
-                        {evaluasiData?.residual?.rekomendasi ||
-                          evaluasiData?.inheren?.rekomendasi ||
-                          evaluasiData?.rekomendasi_kebijakan ||
-                          'PERLU_MITIGASI'}
-                      </Badge>
-                    </div>
-                    <p className="text-xs text-slate-600 leading-relaxed">
-                      {evaluasiData?.keterangan ||
-                        (residualPenilaian?.kesimpulan && residualPenilaian.kesimpulan !== '-'
-                          ? residualPenilaian.kesimpulan
-                          : inherenPenilaian?.kesimpulan && inherenPenilaian.kesimpulan !== '-'
-                          ? inherenPenilaian.kesimpulan
-                          : 'Hasil evaluasi risiko berdasarkan perbandingan skor Inheren dan Residual unit kerja.')}
-                    </p>
-                  </div>
-
-                  {(inherenPenilaian || residualPenilaian) && (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div className="p-3.5 rounded-xl bg-white border border-slate-200/80 space-y-1">
-                        <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                          Catatan Penilaian Inheren
-                        </div>
-                        <p className="text-xs text-slate-700 leading-relaxed">
-                          {inherenPenilaian?.kesimpulan && inherenPenilaian.kesimpulan !== '-'
-                            ? inherenPenilaian.kesimpulan
-                            : inherenPenilaian?.alasan_kemungkinan && inherenPenilaian.alasan_kemungkinan !== '-'
-                            ? inherenPenilaian.alasan_kemungkinan
-                            : 'Penilaian awal sebelum kontrol.'}
-                        </p>
-                      </div>
-                      <div className="p-3.5 rounded-xl bg-white border border-slate-200/80 space-y-1">
-                        <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                          Catatan Penilaian Residual
-                        </div>
-                        <p className="text-xs text-slate-700 leading-relaxed">
-                          {residualPenilaian?.kesimpulan && residualPenilaian.kesimpulan !== '-'
-                            ? residualPenilaian.kesimpulan
-                            : residualPenilaian?.alasan_dampak && residualPenilaian.alasan_dampak !== '-'
-                            ? residualPenilaian.alasan_dampak
-                            : 'Penilaian setelah kontrol berjalan.'}
-                        </p>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-
           {/* KONTEN BENTO: MODE 1 - KURVA SKOR (RECHARTS SMOOTH) */}
-          {!isKasatker && bentoMode === 'kurva' && (
+          {bentoMode === 'kurva' && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 p-3 bg-slate-50/70 rounded-2xl border border-slate-100 text-xs">
                 <div className="flex items-center gap-4">
@@ -1014,44 +1006,78 @@ export const RisikoDetailPage: React.FC<RisikoDetailPageProps> = ({
                   )}
                 </div>
               ) : (
-                <div className="h-64 w-full pt-2">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <LineChart data={chartData} margin={{ top: 10, right: 20, left: -20, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
-                      <XAxis dataKey="metric" tick={{ fontSize: 11, fill: '#64748B' }} axisLine={false} tickLine={false} />
-                      <YAxis tick={{ fontSize: 11, fill: '#64748B' }} axisLine={false} tickLine={false} />
-                      <Tooltip
-                        contentStyle={{
-                          backgroundColor: '#FFFFFF',
-                          borderRadius: '16px',
-                          border: '1px solid #E2E8F0',
-                          boxShadow: '0 4px 12px rgba(0,0,0,0.06)',
-                          fontSize: '12px',
-                        }}
-                      />
-                      <Line
-                        type="monotone"
-                        dataKey="Inheren"
-                        stroke="#DC2626"
-                        strokeWidth={2}
-                        strokeDasharray="5 5"
-                        dot={{ r: 4, stroke: '#DC2626', strokeWidth: 2, fill: '#FFFFFF' }}
-                        activeDot={{ r: 6 }}
-                      />
-                      <Line
-                        type="monotone"
-                        dataKey="Residual"
-                        stroke="#7A0C12"
-                        strokeWidth={2.5}
-                        dot={{ r: 4, stroke: '#C59B27', strokeWidth: 2, fill: '#FFFFFF' }}
-                        activeDot={{ r: 6 }}
-                      />
-                    </LineChart>
-                  </ResponsiveContainer>
+                <div className="space-y-3 pt-2">
+                  <div className="h-64 w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <LineChart data={chartData} margin={{ top: 10, right: 20, left: -20, bottom: 0 }}>
+                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
+                        <XAxis dataKey="metric" tick={{ fontSize: 11, fill: '#64748B' }} axisLine={false} tickLine={false} />
+                        <YAxis tick={{ fontSize: 11, fill: '#64748B' }} axisLine={false} tickLine={false} />
+                        <Tooltip
+                          contentStyle={{
+                            backgroundColor: '#FFFFFF',
+                            borderRadius: '16px',
+                            border: '1px solid #E2E8F0',
+                            boxShadow: '0 4px 12px rgba(0,0,0,0.06)',
+                            fontSize: '12px',
+                          }}
+                        />
+                        <Line
+                          type="monotone"
+                          dataKey="Inheren"
+                          stroke="#DC2626"
+                          strokeWidth={2}
+                          strokeDasharray="5 5"
+                          dot={{ r: 4, stroke: '#DC2626', strokeWidth: 2, fill: '#FFFFFF' }}
+                          activeDot={{ r: 6 }}
+                        />
+                        <Line
+                          type="monotone"
+                          dataKey="Residual"
+                          stroke="#7A0C12"
+                          strokeWidth={2.5}
+                          dot={{ r: 4, stroke: '#C59B27', strokeWidth: 2, fill: '#FFFFFF' }}
+                          activeDot={{ r: 6 }}
+                        />
+                      </LineChart>
+                    </ResponsiveContainer>
+                  </div>
                   {skorInheren > 0 && skorResidual === 0 && (
-                    <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-1.5 mt-2">
-                      Residual akan dinilai setelah rencana penanganan.
-                    </p>
+                    relatedRencana.length > 0 ? (
+                      <div className="flex flex-wrap items-center justify-between gap-2.5 text-xs text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-xl px-3.5 py-2.5">
+                        <span className="leading-relaxed">
+                          <strong>{relatedRencana.length} tindakan mitigasi</strong> sudah tercatat. Silakan lakukan <strong>Penilaian Residual</strong> untuk menghitung skor risiko pasca-mitigasi.
+                        </span>
+                        {(isStaff || (isKasub && (asesmen?.dibuat_oleh ?? risiko?.asesmen?.dibuat_oleh) === session?.user?.id)) && isEditable && (
+                          <Button
+                            size="sm"
+                            onClick={() => navigate(`${penilaianPageUrl}?jenis=RESIDUAL`)}
+                            className="btn-pill-primary text-xs h-8 px-3.5 shrink-0"
+                          >
+                            <Sliders className="w-3.5 h-3.5 mr-1.5" />
+                            Input Penilaian Residual
+                          </Button>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-1.5">
+                        Residual akan dinilai setelah rencana penanganan.
+                      </p>
+                    )
+                  )}
+                  {isStaff && isEditable && skorInheren > 0 && skorResidual > 0 && (
+                    <div className="flex flex-wrap items-center justify-between gap-2.5 text-xs text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-xl px-3.5 py-2.5">
+                      <span className="leading-relaxed">
+                        <strong>Penilaian Inheren &amp; Residual sudah lengkap.</strong> Lanjutkan ke Detail Asesmen lalu klik <strong>Ajukan Review (Submit)</strong> agar Kasub dapat meninjau dan menetapkan keputusan risiko.
+                      </span>
+                      <Button
+                        size="sm"
+                        onClick={() => navigate(backUrl)}
+                        className="btn-pill-primary text-xs h-8 px-3.5 shrink-0"
+                      >
+                        Ke Detail Asesmen (Ajukan Review)
+                      </Button>
+                    </div>
                   )}
                 </div>
               )}
@@ -1059,7 +1085,7 @@ export const RisikoDetailPage: React.FC<RisikoDetailPageProps> = ({
           )}
 
           {/* KONTEN BENTO: MODE 2 - MATRIKS 5X5 */}
-          {!isKasatker && bentoMode === 'matriks' && (() => {
+          {bentoMode === 'matriks' && (() => {
             const activePenilaian = heatmapJenis === 'RESIDUAL' ? residualPenilaian : inherenPenilaian
             const activeK = Number(activePenilaian?.matriks?.kemungkinan?.nilai ?? activePenilaian?.matriks?.skala_kemungkinan?.nilai ?? 0)
             const activeD = Number(activePenilaian?.matriks?.dampak?.nilai ?? activePenilaian?.matriks?.skala_dampak?.nilai ?? 0)
@@ -1082,36 +1108,259 @@ export const RisikoDetailPage: React.FC<RisikoDetailPageProps> = ({
           })()}
 
           {/* KONTEN BENTO: MODE 3 - EVALUASI */}
-          {!isKasatker && bentoMode === 'evaluasi' && (
+          {bentoMode === 'evaluasi' && (() => {
+            const kasubDecisionLabel =
+              risiko.keputusan_risiko?.keputusan ||
+              latestUsulan?.keputusan ||
+              (latestKasubReview?.keputusan === 'DISETUJUI'
+                ? 'DISETUJUI'
+                : latestKasubReview?.keputusan || null)
+            const kasubReviewerName =
+              latestKasubReview?.reviewer?.pegawai?.nama ||
+              latestKasubReview?.reviewer?.nama ||
+              latestKasubReview?.reviewer?.username ||
+              latestUsulan?.pengusul?.pegawai?.nama ||
+              latestUsulan?.pengusul?.username ||
+              null
+            const hasKasubDecision = Boolean(kasubDecisionLabel)
+            const matrixFallbackRec =
+              evaluasiData?.residual?.rekomendasi ||
+              evaluasiData?.inheren?.rekomendasi ||
+              evaluasiData?.rekomendasi_kebijakan ||
+              null
+
+            const currentDecisionAlasan =
+              risiko.keputusan_risiko?.alasan ||
+              latestUsulan?.alasan ||
+              (latestKasubReview?.keputusan === 'DISETUJUI'
+                ? `Disetujui oleh Kasub${kasubReviewerName ? ` (${kasubReviewerName})` : ''} dengan catatan: "${latestKasubReview.catatan || '-'}". Diteruskan ke tahap Review Kabid.`
+                : latestKasubReview?.catatan) ||
+              'Belum ada keputusan formal yang dicatat.'
+
+            const currentDecisionActor =
+              risiko.keputusan_risiko?.pemutus?.pegawai?.nama ||
+              risiko.keputusan_risiko?.pemutus?.nama ||
+              risiko.keputusan_risiko?.pembuat?.nama ||
+              risiko.keputusan_risiko?.ditetapkan_oleh?.nama ||
+              risiko.keputusan_risiko?.pemutus?.username ||
+              latestUsulan?.pengusul?.pegawai?.nama ||
+              latestUsulan?.pengusul?.username ||
+              kasubReviewerName
+
+            const currentDecisionTime =
+              risiko.keputusan_risiko?.diputuskan_pada ||
+              risiko.keputusan_risiko?.tanggal_keputusan ||
+              latestUsulan?.diusulkan_pada ||
+              latestKasubReview?.waktu
+
+            return (
             <div className="space-y-4">
+              {/* Kartu 1: Rekomendasi Kebijakan mengikuti Keputusan Kasub */}
               <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-700">Rekomendasi Kebijakan Sistem:</span>
-                  <Badge variant="outline" className="text-xs bg-white">
-                    {evaluasiData?.rekomendasi_kebijakan || 'PERLU_MITIGASI'}
-                  </Badge>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-slate-700">
+                    {hasKasubDecision ? 'Rekomendasi Kebijakan (Keputusan Kasub):' : 'Rekomendasi Kebijakan:'}
+                  </span>
+                  {hasKasubDecision ? (
+                    <StatusBadge status={kasubDecisionLabel!} />
+                  ) : (
+                    <Badge variant="outline" className="text-xs bg-white">
+                      {matrixFallbackRec || 'MENUNGGU_KASUB'}
+                    </Badge>
+                  )}
                 </div>
-                <p className="text-xs text-slate-600">
-                  {evaluasiData?.keterangan || 'Risiko berada di atas selera risiko unit dan wajib dilakukan perlakuan mitigasi atau alih risiko.'}
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  {hasKasubDecision ? (
+                    <>
+                      Mengikuti keputusan <strong>Kasub{kasubReviewerName ? ` (${kasubReviewerName})` : ''}</strong>
+                      {latestUsulan?.alasan
+                        ? `: "${latestUsulan.alasan}".`
+                        : latestKasubReview?.catatan
+                          ? `: "${latestKasubReview.catatan}".`
+                          : '.'}
+                      {matrixFallbackRec && (
+                        <span className="text-slate-400 ml-1">
+                          (Referensi matriks awal: {matrixFallbackRec})
+                        </span>
+                      )}
+                    </>
+                  ) : (
+                    'Menunggu keputusan/arahan dari Kasub. Rekomendasi kebijakan akan otomatis mengikuti keputusan Kasub setelah penelaahan.'
+                  )}
                 </p>
               </div>
 
-              <div className="p-4 rounded-2xl bg-white border border-slate-200 space-y-3">
-                <div className="flex items-center justify-between">
+              {/* Kartu 2: Keputusan Saat Ini */}
+              <div className="p-4 rounded-2xl bg-white border border-slate-200 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-bold text-slate-900">Keputusan Saat Ini</span>
-                  <StatusBadge status={risiko.keputusan_risiko?.keputusan || 'PENDING'} />
+                  <StatusBadge status={effectiveKeputusanStatus} />
                 </div>
-                <p className="text-xs text-slate-600">
-                  <strong>Alasan:</strong> {risiko.keputusan_risiko?.alasan || 'Belum ada keputusan formal yang dicatat.'}
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  <strong>Alasan:</strong> {currentDecisionAlasan}
                 </p>
-                {risiko.keputusan_risiko?.ditetapkan_oleh && (
+                {(currentDecisionActor || currentDecisionTime) && (
                   <p className="text-[11px] text-slate-400">
-                    Ditetapkan oleh: {risiko.keputusan_risiko.ditetapkan_oleh.nama} ({risiko.keputusan_risiko.tanggal_keputusan})
+                    {risiko.keputusan_risiko
+                      ? 'Ditetapkan oleh'
+                      : latestUsulan
+                        ? 'Diusulkan oleh'
+                        : 'Ditelaah oleh'}
+                    : {currentDecisionActor || '-'}
+                    {currentDecisionTime ? ` (${new Date(currentDecisionTime).toLocaleString('id-ID')})` : ''}
                   </p>
                 )}
               </div>
+
+              {/* Kartu 3: Progres Review Berjenjang (Kasub -> Kabid -> Kasatker) */}
+              <div className="p-4 rounded-2xl bg-white border border-slate-200 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-slate-900">Alur Review Berjenjang</span>
+                  <span className="text-[11px] font-medium text-slate-500">
+                    {reviewCycle.hasKasatkerApproved || statusAsesmen === 'DISAHKAN'
+                      ? 'Selesai (Disahkan Kasatker)'
+                      : reviewCycle.isKasatkerTurn
+                        ? 'Menunggu Pengesahan Kasatker'
+                        : reviewCycle.isKabidTurn
+                          ? 'Diteruskan ke Antrean Review Kabid'
+                          : isKasubReviewStage
+                            ? 'Menunggu Review Kasub'
+                            : statusAsesmen === 'DIKEMBALIKAN'
+                              ? 'Dikembalikan ke Staff'
+                              : 'Tahap Penyusunan Staff'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[11px]">
+                  <div
+                    className={`rounded-xl border px-3 py-2.5 space-y-0.5 ${
+                      reviewCycle.hasKasubApproved
+                        ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
+                        : isKasubReviewStage
+                          ? 'border-amber-300 bg-amber-50/70 text-amber-900'
+                          : 'border-slate-200 bg-slate-50 text-slate-500'
+                    }`}
+                  >
+                    <div className="font-bold">1. Review Kasub</div>
+                    <div>
+                      {reviewCycle.hasKasubApproved
+                        ? `Disetujui (${kasubReviewerName || 'Kasub'})`
+                        : isKasubReviewStage
+                          ? 'Menunggu telaah Kasub'
+                          : 'Belum diajukan'}
+                    </div>
+                  </div>
+                  <div
+                    className={`rounded-xl border px-3 py-2.5 space-y-0.5 ${
+                      reviewCycle.hasKabidApproved
+                        ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
+                        : reviewCycle.isKabidTurn
+                          ? 'border-amber-300 bg-amber-50/70 text-amber-900'
+                          : 'border-slate-200 bg-slate-50 text-slate-500'
+                    }`}
+                  >
+                    <div className="font-bold">2. Review Kabid</div>
+                    <div>
+                      {reviewCycle.hasKabidApproved
+                        ? `Disetujui (${latestKabidReview?.reviewer?.pegawai?.nama || latestKabidReview?.reviewer?.username || 'Kabid'})`
+                        : reviewCycle.isKabidTurn
+                          ? 'Menunggu telaah Kabid'
+                          : 'Menunggu ACC Kasub'}
+                    </div>
+                  </div>
+                  <div
+                    className={`rounded-xl border px-3 py-2.5 space-y-0.5 ${
+                      reviewCycle.hasKasatkerApproved || statusAsesmen === 'DISAHKAN'
+                        ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
+                        : reviewCycle.isKasatkerTurn
+                          ? 'border-amber-300 bg-amber-50/70 text-amber-900'
+                          : 'border-slate-200 bg-slate-50 text-slate-500'
+                    }`}
+                  >
+                    <div className="font-bold">3. Pengesahan Kasatker</div>
+                    <div>
+                      {reviewCycle.hasKasatkerApproved || statusAsesmen === 'DISAHKAN'
+                        ? `Disahkan (${latestKasatkerReview?.reviewer?.pegawai?.nama || latestKasatkerReview?.reviewer?.username || 'Kasatker'})`
+                        : reviewCycle.isKasatkerTurn
+                          ? 'Menunggu pengesahan Kasatker'
+                          : 'Menunggu ACC Kabid'}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {isKasub &&
+                (asesmen?.dibuat_oleh ?? risiko?.asesmen?.dibuat_oleh) !== session?.user?.id &&
+                (isKasubReviewStage ? (
+                  <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-2xl bg-emerald-50 border border-emerald-200">
+                    <div className="space-y-0.5 text-xs text-emerald-950">
+                      <p className="font-bold">Siap Ditelaah &amp; Diberikan Keputusan oleh Kasub</p>
+                      <p className="text-emerald-800">
+                        {skorResidual > 0
+                          ? 'Mitigasi dan Penilaian Residual dari Staff sudah tersedia. Klik tombol di samping untuk memberikan keputusan perlakuan risiko pasca-mitigasi.'
+                          : 'Asesmen telah diajukan oleh Staff. Klik tombol di samping untuk memberikan usulan atau keputusan perlakuan risiko.'}
+                      </p>
+                    </div>
+                    <Button
+                      size="sm"
+                      onClick={() => navigate(keputusanPageUrl)}
+                      className="btn-pill-primary text-xs h-9 px-4 shrink-0"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />
+                      Keputusan Perlakuan Risiko
+                    </Button>
+                  </div>
+                ) : ['DRAFT', 'DIKEMBALIKAN'].includes(statusAsesmen || '') ? (
+                  <div className="flex items-start gap-2.5 p-4 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+                    <Info className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    <p className="leading-relaxed">
+                      Asesmen ini masih berstatus{' '}
+                      <strong>{statusAsesmen === 'DRAFT' ? 'Draft' : 'Dikembalikan'}</strong> pada sisi Staff (belum diajukan).
+                      Tombol <strong>Keputusan Perlakuan Risiko</strong> dan aksi review Kasub akan muncul otomatis setelah Staff menekan{' '}
+                      <strong>Ajukan Review (Submit)</strong> di halaman Detail Asesmen atau menyelesaikan <strong>Penilaian Residual</strong>.
+                    </p>
+                  </div>
+                ) : null)}
+
+              {isKabidReviewStage && (
+                <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-2xl bg-emerald-50 border border-emerald-200">
+                  <div className="space-y-0.5 text-xs text-emerald-950">
+                    <p className="font-bold">Menunggu Keputusan Risiko Tingkat Bidang (Kabid)</p>
+                    <p className="text-emerald-800">
+                      Asesmen telah disetujui Kasub. Silakan tetapkan keputusan risiko final pada halaman keputusan.
+                    </p>
+                  </div>
+                  <Button
+                    size="sm"
+                    onClick={() => navigate(keputusanPageUrl)}
+                    className="btn-pill-primary text-xs h-9 px-4 shrink-0"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />
+                    Tetapkan Keputusan Risiko
+                  </Button>
+                </div>
+              )}
+
+              {isKasatkerReviewStage && (
+                <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-2xl bg-emerald-50 border border-emerald-200">
+                  <div className="space-y-0.5 text-xs text-emerald-950">
+                    <p className="font-bold">Menunggu Keputusan Risiko Final Tingkat Satker (Kasatker)</p>
+                    <p className="text-emerald-800">
+                      Asesmen telah disetujui Kabid. Silakan tetapkan keputusan risiko final (TERIMA / MODIFIKASI) pada halaman keputusan.
+                    </p>
+                  </div>
+                  <Button
+                    size="sm"
+                    onClick={() => navigate(keputusanPageUrl)}
+                    className="btn-pill-primary text-xs h-9 px-4 shrink-0"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />
+                    Tetapkan Keputusan Risiko
+                  </Button>
+                </div>
+              )}
             </div>
-          )}
+            )
+          })()}
         </div>
 
         {/* KOLOM KANAN (lg:col-span-4): 3 KARTU BENTO TERTUMPUK */}
@@ -1126,7 +1375,7 @@ export const RisikoDetailPage: React.FC<RisikoDetailPageProps> = ({
                 </span>
               </div>
               <span className="bg-white text-slate-700 rounded-full px-3 py-0.5 text-[11px] font-semibold border border-[#E5C96B]/50 shadow-2xs">
-                {risiko.ancaman?.sumber_ancaman?.nama || 'Eksternal'}
+                {risiko.sumber_ancaman?.nama || risiko.ancaman?.sumber_ancaman?.nama || 'Belum ditentukan'}
               </span>
             </div>
             <h3 className="text-base font-bold text-slate-900 leading-snug pt-1">
@@ -1154,7 +1403,7 @@ export const RisikoDetailPage: React.FC<RisikoDetailPageProps> = ({
               {risiko.kerentanan?.nama || 'Kerentanan Konfigurasi'}
             </h3>
             <p className="text-xs text-white/75 line-clamp-2">
-              {risiko.kerentanan?.uraian || 'Kelemahan atau celah kontrol yang dapat dipicu oleh sumber ancaman.'}
+              {risiko.uraian_kerentanan || risiko.kerentanan?.deskripsi || risiko.kerentanan?.uraian || 'Kelemahan atau celah kontrol yang dapat dipicu oleh sumber ancaman.'}
             </p>
           </div>
 
@@ -1195,9 +1444,7 @@ export const RisikoDetailPage: React.FC<RisikoDetailPageProps> = ({
                   : 'bg-white text-slate-600 hover:text-slate-900 border border-slate-200'
               }`}
             >
-              {isKasatker
-                ? 'Hasil Keputusan & Tindak Lanjut'
-                : `Rencana Penanganan (${relatedRencana.length})`}
+              Rencana Penanganan ({relatedRencana.length})
             </button>
             <button
               type="button"
@@ -1223,9 +1470,9 @@ export const RisikoDetailPage: React.FC<RisikoDetailPageProps> = ({
             </button>
           </div>
 
-          {/* Header Kanan: 2 Tombol Kapsul Sesuai Tab & Role */}
+          {/* Header Kanan: Tombol Kapsul Sesuai Tab & Role (Whitelist Ketat) */}
           <div className="flex items-center gap-2">
-            {bottomTab === 'soa' && isEditable && !(isKasub && (asesmen?.dibuat_oleh ?? risiko?.asesmen?.dibuat_oleh) !== session?.user?.id) && (
+            {bottomTab === 'soa' && isEditable && (isStaff || (isKasub && isCreatorAsesmen)) && (
               <Button
                 size="sm"
                 variant="outline"
@@ -1237,7 +1484,7 @@ export const RisikoDetailPage: React.FC<RisikoDetailPageProps> = ({
               </Button>
             )}
 
-            {bottomTab === 'bukti' && isEditable && !(isKasub && (asesmen?.dibuat_oleh ?? risiko?.asesmen?.dibuat_oleh) !== session?.user?.id) && (
+            {bottomTab === 'bukti' && isEditable && (isStaff || (isKasub && isCreatorAsesmen)) && (
               <Button
                 size="sm"
                 variant="outline"
@@ -1249,7 +1496,7 @@ export const RisikoDetailPage: React.FC<RisikoDetailPageProps> = ({
               </Button>
             )}
 
-            {bottomTab === 'rencana' && isStaff && hasKasubMitigasiArahan && (
+            {bottomTab === 'rencana' && isStaff && canCreateRencanaPenanganan && (
               <Button
                 size="sm"
                 onClick={() => setTambahRencanaModalOpen(true)}
@@ -1259,136 +1506,16 @@ export const RisikoDetailPage: React.FC<RisikoDetailPageProps> = ({
                 Buat Penanganan
               </Button>
             )}
-            {bottomTab === 'rencana' && isStaff && statusAsesmen === 'DRAFT' && !hasKasubMitigasiArahan && (
+            {bottomTab === 'rencana' && isStaff && statusAsesmen === 'DRAFT' && !canCreateRencanaPenanganan && (
               <span className="text-[11px] text-slate-500 italic">
-                Rencana penanganan dilampirkan setelah dilakukan review dan arahan mitigasi oleh Kasub.
+                Rencana penanganan dilampirkan setelah risiko dinilai memerlukan mitigasi atau direview oleh Kasub.
               </span>
-            )}
-
-            {bottomTab === 'rencana' && isKasatker && risiko.keputusan_risiko && (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() =>
-                  openKasatkerDecisionModal(
-                    risiko.keputusan_risiko?.keputusan === 'REJECT' ? 'REJECT' : 'ACCEPT'
-                  )
-                }
-                className="btn-pill-secondary text-xs h-9 px-4"
-              >
-                Perbarui Keputusan &amp; Arahan
-              </Button>
             )}
           </div>
         </div>
 
-        {/* TAB 1: KHUSUS KASATKER -> HASIL KEPUTUSAN & TINDAK LANJUT; ROLE LAIN -> RENCANA PENANGANAN */}
-        {bottomTab === 'rencana' && isKasatker && (() => {
-          const decision = risiko.keputusan_risiko
-          const statusCode = (decision?.keputusan || 'PENDING').toUpperCase()
-          const isAccepted = statusCode === 'ACCEPT' || statusCode === 'ACCEPTED' || statusCode === 'TERIMA'
-          const isRejected = statusCode === 'REJECT' || statusCode === 'REJECTED'
-
-          if (!decision) {
-            return (
-              <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/60 p-8 text-center space-y-4">
-                <div className="inline-flex items-center px-3 py-1 rounded-full bg-slate-100 text-slate-600 text-xs font-semibold">
-                  PENDING &bull; Menunggu Keputusan Kasatker
-                </div>
-                <div className="space-y-1 max-w-md mx-auto">
-                  <h4 className="text-sm font-bold text-slate-900">Belum Ada Keputusan Kepala Satuan Kerja</h4>
-                  <p className="text-xs text-slate-500">
-                    Tetapkan keputusan Accept atau Reject beserta deskripsi hasil keputusan dan arahan tindak lanjut bagi unit kerja.
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
-                  <Button
-                    size="sm"
-                    onClick={() => openKasatkerDecisionModal('ACCEPT')}
-                    className="rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs h-9 px-5 font-semibold cursor-pointer"
-                  >
-                    <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />
-                    Accept Risiko
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => openKasatkerDecisionModal('REJECT')}
-                    className="rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200 text-xs h-9 px-5 font-semibold cursor-pointer"
-                  >
-                    <AlertTriangle className="w-3.5 h-3.5 mr-1.5" />
-                    Reject / Kembalikan
-                  </Button>
-                </div>
-              </div>
-            )
-          }
-
-          return (
-            <div className="space-y-4">
-              {/* Status & Metadata Bar */}
-              <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl border border-slate-200/80 bg-slate-50/70">
-                <div className="flex items-center gap-3">
-                  <span
-                    className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-bold border ${
-                      isAccepted
-                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                        : isRejected
-                        ? 'bg-rose-50 text-rose-700 border-rose-200'
-                        : 'bg-amber-50 text-amber-700 border-amber-200'
-                    }`}
-                  >
-                    {isAccepted ? 'ACCEPTED' : isRejected ? 'REJECTED' : statusCode}
-                  </span>
-                  <div className="text-xs text-slate-600">
-                    Ditetapkan oleh{' '}
-                    <strong className="text-slate-900">
-                      {decision.pemutus?.nama || decision.pemutus?.username || decision.pembuat?.nama || 'Kepala Satuan Kerja'}
-                    </strong>
-                    {decision.diputuskan_pada && (
-                      <span className="text-slate-400 ml-1.5">
-                        &bull; {new Date(decision.diputuskan_pada).toLocaleString('id-ID')}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {/* Card Deskripsi Hasil Keputusan */}
-                <div className="rounded-xl border border-slate-200/80 bg-white p-5 shadow-xs space-y-2">
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                    Deskripsi Hasil {isAccepted ? 'Accept' : isRejected ? 'Reject' : 'Keputusan'}
-                  </div>
-                  <p className="text-sm text-slate-700 leading-relaxed whitespace-pre-line">
-                    {decision.alasan || '-'}
-                  </p>
-                </div>
-
-                {/* Card Hal yang Harus Dilakukan (Tindak Lanjut) */}
-                <div className="rounded-xl border border-slate-200/80 bg-white p-5 shadow-xs space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                      Hal yang Harus Dilakukan (Tindak Lanjut)
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => openKasatkerDecisionModal(isRejected ? 'REJECT' : 'ACCEPT')}
-                      className="text-[11px] font-semibold text-[#7A0C12] hover:underline cursor-pointer"
-                    >
-                      {decision.tindak_lanjut ? 'Edit Arahan' : '+ Tambah Arahan'}
-                    </button>
-                  </div>
-                  <p className="text-sm text-slate-700 leading-relaxed whitespace-pre-line">
-                    {decision.tindak_lanjut || 'Belum ada catatan tindak lanjut atau arahan khusus yang ditambahkan.'}
-                  </p>
-                </div>
-              </div>
-            </div>
-          )
-        })()}
-
-        {bottomTab === 'rencana' && !isKasatker && (
+        {/* TAB 1: RENCANA PENANGANAN */}
+        {bottomTab === 'rencana' && (
           <div className="overflow-x-auto">
             <Table>
               <TableHeader>
@@ -1412,24 +1539,24 @@ export const RisikoDetailPage: React.FC<RisikoDetailPageProps> = ({
                   relatedRencana.map((rc: any) => (
                     <TableRow key={rc.id} className="hover:bg-slate-50/60 transition-colors">
                       <TableCell className="font-mono text-xs font-bold text-slate-800">
-                        {rc.kode_penanganan || `#${rc.id}`}
+                        {rc.kode || rc.kode_penanganan || `#${rc.id}`}
                       </TableCell>
                       <TableCell className="text-xs font-medium text-slate-900 max-w-md">
-                        {rc.deskripsi_tindakan}
+                        {rc.uraian || rc.deskripsi_tindakan || '-'}
                       </TableCell>
                       <TableCell className="text-xs text-slate-700">
                         <div className="flex items-center gap-2">
                           <span className="w-6 h-6 rounded-full bg-[#FDF2F3] text-[#7A0C12] text-[10px] font-bold flex items-center justify-center">
-                            {(rc.pic_pegawai?.nama || 'U')[0]}
+                            {(rc.pic?.nama || rc.pic_pegawai?.nama || 'U')[0]}
                           </span>
-                          <span className="truncate">{rc.pic_pegawai?.nama || rc.pic_unit?.nama || '-'}</span>
+                          <span className="truncate">{rc.pic?.nama || rc.pic_pegawai?.nama || rc.pic_unit?.nama || '-'}</span>
                         </div>
                       </TableCell>
                       <TableCell>
                         <StatusBadge status={rc.kategori_penanganan} />
                       </TableCell>
-                      <TableCell className="text-xs text-slate-600 font-mono">
-                        {rc.target_selesai || '-'}
+                      <TableCell className="text-xs text-slate-600 font-mono whitespace-nowrap">
+                        {rc.target_selesai ? String(rc.target_selesai).slice(0, 10) : '-'}
                       </TableCell>
                       <TableCell>
                         <div className="flex items-center gap-1.5 text-xs font-medium text-slate-700">
@@ -1553,7 +1680,7 @@ export const RisikoDetailPage: React.FC<RisikoDetailPageProps> = ({
                           <Button
                             size="sm"
                             variant="ghost"
-                            onClick={() => downloadAuthenticatedFile(`/dokumen/${b.dokumen_id}/unduh`, `bukti-${b.id}`)}
+                            onClick={() => downloadAuthenticatedFile(`/dokumen/${b.dokumen_id}/download`, `bukti-${b.id}`)}
                             className="h-8 text-xs text-[#7A0C12] hover:bg-[#FDF2F3] rounded-full cursor-pointer"
                           >
                             <Download className="w-3.5 h-3.5 mr-1" /> Unduh
@@ -1787,101 +1914,6 @@ export const RisikoDetailPage: React.FC<RisikoDetailPageProps> = ({
       </Dialog>
 
       {/* ------------------------------------------------------------- */}
-      {/* MODAL KEPUTUSAN KASATKER (ACCEPT / REJECT + TINDAK LANJUT)    */}
-      {/* ------------------------------------------------------------- */}
-      <Dialog open={kasatkerDecisionModalOpen} onOpenChange={setKasatkerDecisionModalOpen}>
-        <DialogContent className="sm:max-w-lg rounded-3xl p-6">
-          <DialogHeader>
-            <DialogTitle className="text-lg font-bold text-slate-900">
-              Keputusan Kasatker (Accept / Reject)
-            </DialogTitle>
-            <DialogDescription className="text-xs text-slate-500">
-              Tetapkan keputusan penerimaan atau penolakan risiko beserta deskripsi hasil dan arahan tindak lanjut bagi unit terkait.
-            </DialogDescription>
-          </DialogHeader>
-
-          <form
-            onSubmit={(e) => {
-              e.preventDefault()
-              submitKasatkerDecisionMutation.mutate(kasatkerDecisionForm)
-            }}
-            className="space-y-4 pt-2"
-          >
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-slate-700">Status Keputusan *</label>
-              <div className="grid grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setKasatkerDecisionForm({ ...kasatkerDecisionForm, keputusan: 'ACCEPT' })}
-                  className={`h-10 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                    kasatkerDecisionForm.keputusan === 'ACCEPT'
-                      ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
-                      : 'bg-white text-slate-700 border-slate-200 hover:border-emerald-300'
-                  }`}
-                >
-                  <CheckCircle2 className="w-4 h-4" />
-                  ACCEPT (Disetujui)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setKasatkerDecisionForm({ ...kasatkerDecisionForm, keputusan: 'REJECT' })}
-                  className={`h-10 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                    kasatkerDecisionForm.keputusan === 'REJECT'
-                      ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
-                      : 'bg-white text-slate-700 border-slate-200 hover:border-rose-300'
-                  }`}
-                >
-                  <AlertTriangle className="w-4 h-4" />
-                  REJECT (Ditolak)
-                </button>
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-slate-700">Deskripsi Hasil Keputusan *</label>
-              <textarea
-                required
-                rows={3}
-                placeholder="Tuliskan alasan dan ringkasan hasil penerimaan atau penolakan..."
-                value={kasatkerDecisionForm.alasan}
-                onChange={(e) => setKasatkerDecisionForm({ ...kasatkerDecisionForm, alasan: e.target.value })}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#7A0C12]/20 focus:border-[#7A0C12]"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-slate-700">Hal yang Harus Dilakukan (Tindak Lanjut / Arahan)</label>
-              <textarea
-                rows={3}
-                placeholder="Rincikan langkah konkret yang wajib ditindaklanjuti oleh unit terkait..."
-                value={kasatkerDecisionForm.tindak_lanjut}
-                onChange={(e) => setKasatkerDecisionForm({ ...kasatkerDecisionForm, tindak_lanjut: e.target.value })}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#7A0C12]/20 focus:border-[#7A0C12]"
-              />
-            </div>
-
-            <DialogFooter className="pt-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setKasatkerDecisionModalOpen(false)}
-                className="btn-pill-secondary text-xs"
-              >
-                Batal
-              </Button>
-              <Button
-                type="submit"
-                disabled={submitKasatkerDecisionMutation.isPending || !kasatkerDecisionForm.alasan.trim()}
-                className="btn-pill-primary text-xs"
-              >
-                {submitKasatkerDecisionMutation.isPending ? 'Menyimpan...' : 'Simpan Keputusan'}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-
-      {/* ------------------------------------------------------------- */}
       {/* MODAL PETAKAN KONTROL KE SOA                                  */}
       {/* ------------------------------------------------------------- */}
       <Dialog open={kontrolModalOpen} onOpenChange={setKontrolModalOpen}>
@@ -1990,8 +2022,7 @@ export const RisikoDetailPage: React.FC<RisikoDetailPageProps> = ({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent className="rounded-xl">
-                  <SelectItem value="BERFUNGSI_BAIK">BERFUNGSI BAIK</SelectItem>
-                  <SelectItem value="PERLU_PEMELIHARAAN">PERLU PEMELIHARAAN</SelectItem>
+                  <SelectItem value="BAIK">BAIK</SelectItem>
                   <SelectItem value="RUSAK_RINGAN">RUSAK RINGAN</SelectItem>
                   <SelectItem value="RUSAK_BERAT">RUSAK BERAT</SelectItem>
                 </SelectContent>

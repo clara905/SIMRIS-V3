@@ -57,7 +57,7 @@ export const ROLE_PERMISSIONS: Record<RoleKode, {
     canManagePeriode: false,
     canManageMasterGlobal: false,
     canManageMasterAset: false,
-    canManageUnitOperasional: true, // kontrol-keamanan, sop, dokumen bidang
+    canManageUnitOperasional: false, // Read-only kontrol-keamanan, sop, dokumen (Opsi 1 Terkunci)
     canManagePegawai: false,
     canManageAkun: false,
     canAccessAuditLog: false,
@@ -69,7 +69,7 @@ export const ROLE_PERMISSIONS: Record<RoleKode, {
     canManagePeriode: false,
     canManageMasterGlobal: false,
     canManageMasterAset: true, // sumber-aset, kategori-aset, klasifikasi-informasi
-    canManageUnitOperasional: false, // kontrol-keamanan & sop dipindah ke KABID
+    canManageUnitOperasional: true, // kontrol-keamanan, sop, & dokumen unit (Opsi 1 Terkunci)
     canManagePegawai: false,
     canManageAkun: false,
     canAccessAuditLog: false,
@@ -96,7 +96,7 @@ export function isReviewerRole(role?: RoleKode | null): boolean {
 }
 
 export function canManageUnitOrganisasi(role?: RoleKode | null): boolean {
-  return role === 'SUPER_ADMIN' || role === 'ADMIN_SATKER'
+  return role === 'SUPER_ADMIN'
 }
 
 export function canManageSatker(role?: RoleKode | null): boolean {
@@ -104,10 +104,10 @@ export function canManageSatker(role?: RoleKode | null): boolean {
 }
 
 export function canManageKontrolSop(role?: RoleKode | null): boolean {
-  return role === 'KABID'
+  return role === 'KASUB'
 }
 
 export function canManageDokumen(role?: RoleKode | null): boolean {
-  return role === 'KABID' || role === 'KASUB'
+  return role === 'KASUB'
 }
 

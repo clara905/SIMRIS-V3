@@ -173,7 +173,7 @@ export const MasterAsetPage: React.FC = () => {
       resetForm()
     },
     onError: (err) => {
-      toast.error(getApiErrorMessage(err, 'Gagal menyimpan data master aset.'))
+      toast.error(getApiErrorMessage(err, 'Gagal menghapus data master aset.'))
     },
   })
 
@@ -189,7 +189,7 @@ export const MasterAsetPage: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ['master-klasifikasi-info'] })
     },
     onError: (err) => {
-      toast.error(getApiErrorMessage(err, 'Gagal menyimpan data master aset.'))
+      toast.error(getApiErrorMessage(err, 'Gagal menghapus data master aset.'))
     },
   })
 
@@ -601,8 +601,11 @@ export const MasterAsetPage: React.FC = () => {
 
             {modalType !== 'kategori' && (
               <div className="space-y-1">
-                <label className="font-semibold text-slate-700">Deskripsi / Keterangan</label>
+                <label className="font-semibold text-slate-700">
+                  Deskripsi / Keterangan {modalType === 'klasifikasi' ? '*' : ''}
+                </label>
                 <Input
+                  required={modalType === 'klasifikasi'}
                   value={formDeskripsi}
                   onChange={(e) => setFormDeskripsi(e.target.value)}
                   className="h-9 text-xs"

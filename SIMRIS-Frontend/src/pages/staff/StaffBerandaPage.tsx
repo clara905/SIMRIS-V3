@@ -148,7 +148,7 @@ export const StaffBerandaPage: React.FC = () => {
                 <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 font-medium">
                   <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
                   <span>
-                    Periode Aktif: <strong>{activePeriode.nama} ({activePeriode.tahun})</strong>
+                    Periode Aktif: <strong>{activePeriode.nama_periode || activePeriode.nama}</strong>
                   </span>
                 </div>
               ) : (
@@ -309,18 +309,18 @@ export const StaffBerandaPage: React.FC = () => {
                     <div className="space-y-1.5">
                       <div className="flex items-center gap-2">
                         <span className="text-xs font-bold text-slate-900 font-mono">
-                          Seri #{item.seri_asesmen_id} &bull; Versi {item.versi}
+                          {item.seri?.kode || `Seri #${item.seri_asesmen_id}`} &bull; Versi {item.nomor_versi ?? item.versi ?? 1}
                         </span>
                         {getStatusBadge(item.status)}
                       </div>
                       <div className="text-xs text-slate-500 flex items-center gap-4">
                         <span className="flex items-center gap-1">
                           <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                          {item.periode_penilaian?.nama || 'Periode Berjalan'}
+                          {item.periode?.nama_periode || item.periode_penilaian?.nama || 'Periode Berjalan'}
                         </span>
                         <span className="flex items-center gap-1">
                           <Clock className="w-3.5 h-3.5 text-slate-400" />
-                          Diperbarui: {new Date(item.updated_at).toLocaleDateString('id-ID')}
+                          Dibuat: {new Date(item.dibuat_pada || item.updated_at).toLocaleDateString('id-ID')}
                         </span>
                       </div>
                       {item.catatan && (
@@ -375,7 +375,6 @@ export const StaffBerandaPage: React.FC = () => {
                   matriks={heatmapData?.matriks || []}
                   jenisPenilaian={heatmapJenis}
                   onJenisChange={setHeatmapJenis}
-                  compact={true}
                 />
               )}
             </div>

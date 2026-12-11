@@ -26,7 +26,7 @@ class SopController extends Controller
     {
         $readableUnitIds = $this->unitAccessService->getGovernanceReadableUnitIds($request->user());
 
-        $query = Sop::query()->with(['unit', 'versi']);
+        $query = Sop::query()->with(['unit', 'versi.controls']);
 
         if ($readableUnitIds !== null) {
             $query->whereIn('unit_pemilik_id', $readableUnitIds);
@@ -55,17 +55,24 @@ class SopController extends Controller
         $this->ensureReadableUnitAccess($request, (int) $sop->unit_pemilik_id);
 
         return response()->json([
-            'data' => $sop->load(['unit', 'versi.dokumen']),
+            'data' => $sop->load(['unit', 'versi.dokumen', 'versi.controls']),
         ]);
     }
 
     public function store(Request $request): JsonResponse
     {
-        $this->ensureKabid($request);
+        $this->ensureKasub($request);
 
         $validated = $request->validate([
             'unit_pemilik_id' => ['required', 'integer', 'exists:unit_organisasi,id'],
-            'kode' => ['required', 'string', 'max:50', Rule::unique('sop', 'kode')],
+            'kode' => [
+                'required',
+                'string',
+                'max:50',
+                Rule::unique('sop', 'kode')->where(
+                    fn ($q) => $q->where('unit_pemilik_id', (int) $request->input('unit_pemilik_id'))
+                ),
+            ],
             'judul' => ['required', 'string', 'max:255'],
             'deskripsi' => ['nullable', 'string'],
             'aktif' => ['nullable', 'boolean'],
@@ -78,7 +85,7 @@ class SopController extends Controller
                 'unit_pemilik_id' => $validated['unit_pemilik_id'],
                 'kode' => $validated['kode'],
                 'judul' => $validated['judul'],
-                'deskripsi' => $validated['deskripsi'] ?? null,
+                'deskripsi' => filled($validated['deskripsi'] ?? null) ? $validated['deskripsi'] : '-',
                 'aktif' => $validated['aktif'] ?? true,
             ]);
 
@@ -92,15 +99,27 @@ class SopController extends Controller
 
     public function update(Request $request, Sop $sop): JsonResponse
     {
-        $this->ensureKabid($request);
+        $this->ensureKasub($request);
         $this->ensureUnitAccess($request, (int) $sop->unit_pemilik_id);
 
         $validated = $request->validate([
-            'kode' => ['sometimes', 'required', 'string', 'max:50', Rule::unique('sop', 'kode')->ignore($sop->id)],
+            'kode' => [
+                'sometimes',
+                'required',
+                'string',
+                'max:50',
+                Rule::unique('sop', 'kode')
+                    ->where(fn ($q) => $q->where('unit_pemilik_id', (int) $sop->unit_pemilik_id))
+                    ->ignore($sop->id),
+            ],
             'judul' => ['sometimes', 'required', 'string', 'max:255'],
             'deskripsi' => ['nullable', 'string'],
             'aktif' => ['nullable', 'boolean'],
         ]);
+
+        if (array_key_exists('deskripsi', $validated) && ! filled($validated['deskripsi'])) {
+            $validated['deskripsi'] = '-';
+        }
 
         $oldData = $sop->toArray();
 
@@ -115,7 +134,7 @@ class SopController extends Controller
     // --- SOP Versi ---
     public function versiIndex(Request $request): JsonResponse
     {
-        $query = SopVersi::query()->with(['sop.unit', 'dokumen']);
+        $query = SopVersi::query()->with(['sop.unit', 'dokumen', 'controls']);
 
         if ($request->filled('sop_id')) {
             $query->where('sop_id', (int) $request->query('sop_id'));
@@ -137,12 +156,19 @@ class SopController extends Controller
 
     public function versiStore(Request $request): JsonResponse
     {
-        $this->ensureKabid($request);
+        $this->ensureKasub($request);
 
         $validated = $request->validate([
             'sop_id' => ['required', 'integer', 'exists:sop,id'],
             'dokumen_id' => ['required', 'integer', 'exists:dokumen,id'],
-            'nomor_versi' => ['required', 'string', 'max:50'],
+            'nomor_versi' => [
+                'required',
+                'string',
+                'max:50',
+                Rule::unique('sop_versi', 'nomor_versi')->where(
+                    fn ($q) => $q->where('sop_id', (int) $request->input('sop_id'))
+                ),
+            ],
             'tanggal_berlaku' => ['required', 'date'],
             'status' => ['nullable', 'string', Rule::in(['DRAFT', 'AKTIF', 'DIARSIPKAN'])],
         ]);
@@ -178,7 +204,7 @@ class SopController extends Controller
 
     public function versiUpdateStatus(Request $request, SopVersi $versi): JsonResponse
     {
-        $this->ensureKabid($request);
+        $this->ensureKasub($request);
         $this->ensureUnitAccess($request, (int) $versi->sop->unit_pemilik_id);
 
         $validated = $request->validate([
@@ -208,11 +234,11 @@ class SopController extends Controller
         return response()->json(['message' => 'Status versi SOP berhasil diperbarui.', 'data' => $versi->fresh(['sop', 'dokumen'])]);
     }
 
-    private function ensureKabid(Request $request): void
+    private function ensureKasub(Request $request): void
     {
         $role = $this->roleScopeService->getActiveRoleCode($request->user());
-        if ($role !== 'KABID') {
-            abort(response()->json(['message' => 'Hanya role KABID yang memiliki wewenang mengelola SOP bidang.'], 403));
+        if ($role !== 'KASUB') {
+            abort(response()->json(['message' => 'Hanya role KASUB yang memiliki wewenang mengelola SOP unit.'], 403));
         }
     }
 

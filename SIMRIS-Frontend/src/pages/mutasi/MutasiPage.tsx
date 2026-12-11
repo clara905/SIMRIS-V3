@@ -88,6 +88,7 @@ export const MutasiPage: React.FC = () => {
   // Form Persetujuan Mutasi
   const [approveRoleCode, setApproveRoleCode] = useState<string>('STAFF')
   const [approveUnitScopeId, setApproveUnitScopeId] = useState<string>('')
+  const [approveTanggalEfektif, setApproveTanggalEfektif] = useState<string>('')
   const [approveCatatan, setApproveCatatan] = useState<string>('')
   const [rejectCatatan, setRejectCatatan] = useState<string>('')
 
@@ -258,6 +259,9 @@ export const MutasiPage: React.FC = () => {
     setTargetPengajuan(item)
     setApproveRoleCode('STAFF')
     setApproveUnitScopeId(String(item.unit_tujuan_id))
+    setApproveTanggalEfektif(
+      typeof item.tanggal_efektif === 'string' ? item.tanggal_efektif.slice(0, 10) : ''
+    )
     setApproveCatatan('')
     setIsSetujuiOpen(true)
   }
@@ -276,6 +280,7 @@ export const MutasiPage: React.FC = () => {
       payload: {
         role_code: approveRoleCode,
         unit_scope_id: Number(approveUnitScopeId),
+        tanggal_efektif: approveTanggalEfektif || undefined,
         catatan: approveCatatan || null,
       },
     })
@@ -308,13 +313,15 @@ export const MutasiPage: React.FC = () => {
           </p>
         </div>
 
-        <Button
-          onClick={handleOpenAjukan}
-          className="bg-[#88131B] hover:bg-[#6E0E15] text-white h-9 px-3.5 text-xs font-semibold gap-1.5 shadow-xs"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Ajukan Mutasi Baru</span>
-        </Button>
+        {role !== 'SUPER_ADMIN' && (
+          <Button
+            onClick={handleOpenAjukan}
+            className="bg-[#88131B] hover:bg-[#6E0E15] text-white h-9 px-3.5 text-xs font-semibold gap-1.5 shadow-xs"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Ajukan Mutasi Baru</span>
+          </Button>
+        )}
       </div>
 
       {/* TABS (JIKA ADMIN_SATKER) ATAU HANYA TAB MUTASI SAYA */}
@@ -664,6 +671,17 @@ export const MutasiPage: React.FC = () => {
                   ))}
                 </SelectContent>
               </Select>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs font-semibold text-slate-700">Tanggal Efektif Mutasi *</label>
+              <Input
+                type="date"
+                required
+                value={approveTanggalEfektif}
+                onChange={(e) => setApproveTanggalEfektif(e.target.value)}
+                className="h-9 text-xs"
+              />
             </div>
 
             <div className="space-y-1">
