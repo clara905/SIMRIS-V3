@@ -101,7 +101,7 @@ class MetodeRisikoServiceTest extends TestCase
 
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage(
-            'Metode harus memiliki tepat 5 skala kemungkinan dan 5 skala dampak.'
+            'Metode harus memiliki minimal 2 dan maksimal 10 skala kemungkinan serta skala dampak.'
         );
 
         $this->service->freeze($versi);

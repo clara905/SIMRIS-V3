@@ -133,14 +133,14 @@ export const ExecutiveDashboardPage: React.FC = () => {
     },
   })
 
-  // 4. Fetch Heatmap Data (Tab Eksekutif, non-SUPER_ADMIN & non-KASATKER)
+  // 4. Fetch Heatmap Data (Tab Eksekutif, seluruh role eksekutif)
   const {
     data: heatmapData,
     isLoading: isHeatmapLoading,
     refetch: refetchHeatmap,
   } = useQuery({
     queryKey: ['dashboard-heatmap', selectedUnit, selectedPeriode, jenisPenilaian],
-    enabled: activeTab === 'eksekutif' && !showActivityDiagram,
+    enabled: activeTab === 'eksekutif',
     refetchInterval: LIVE_POLL_FAST,
     placeholderData: keepPreviousData,
     queryFn: async () => {
@@ -425,7 +425,7 @@ export const ExecutiveDashboardPage: React.FC = () => {
       (summaryData?.ringkasan_mitigasi?.selesai ?? 0)
     const totalAset =
       selectedUnit === 'ALL'
-        ? (summaryData?.ringkasan_aset?.total ?? satkerAsetResponse?.meta?.total ?? asetItems.length)
+        ? (summaryData?.ringkasan_aset?.total_aktif ?? (summaryData?.ringkasan_aset as any)?.total ?? satkerAsetResponse?.meta?.total ?? asetItems.length)
         : asetItems.length
     const totalDokumen = satkerDokumenResponse?.meta?.total ?? dokumenItems.length
 
@@ -532,7 +532,7 @@ export const ExecutiveDashboardPage: React.FC = () => {
         <div>
           <div className="flex flex-wrap items-center gap-2.5">
             <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900">
-              {isKasub ? 'Dashboard Subbidang / Seksi' : 'Dashboard Eksekutif SIMRIS'}
+              {isKasub ? 'Dashboard Subbidang' : 'Dashboard Eksekutif SIMRIS'}
             </h2>
             {isKasub && activeUnitName ? (
               <Badge className="bg-rose-50 text-[#7A0C12] border border-rose-200 font-semibold text-xs px-2.5 py-0.5 rounded-full gap-1.5">
@@ -543,11 +543,11 @@ export const ExecutiveDashboardPage: React.FC = () => {
               <span className="h-2 w-2 rounded-full bg-[#C59B27]" />
             )}
           </div>
-          <p className="text-xs text-slate-500 mt-1">
-            {isKasub
-              ? 'Ringkasan profil risiko Subbidang, antrean review asesmen, progres mitigasi, dan distribusi Low / Middle / High'
-              : 'Pusat monitoring profil risiko keamanan informasi, status mitigasi, dan tata kelola unit'}
-          </p>
+          {!isKasub && (
+            <p className="text-xs text-slate-500 mt-1">
+              Pusat monitoring profil risiko keamanan informasi, status mitigasi, dan tata kelola unit
+            </p>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
@@ -788,13 +788,13 @@ export const ExecutiveDashboardPage: React.FC = () => {
       {/* ------------------------------------------------------------- */}
       {activeTab === 'eksekutif' && (
         <div className="space-y-6">
-          {/* Baris Utama 2 Kolom: SUPER_ADMIN & KASATKER = Diagram Aktivitas, Role Lain = Heatmap 5x5 */}
+          {/* Baris Utama 2 Kolom: Kiri = Diagram Aktivitas (Super Admin/Kasatker) & Heatmap Peta Sebaran Risiko Unit */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             {/* Kolom Kiri */}
-            <div className="lg:col-span-7">
-              <Card className="rounded-xl border border-slate-200/80 shadow-xs bg-white h-full">
-                <CardContent className="p-6 space-y-4">
-                  {showActivityDiagram ? (
+            <div className="lg:col-span-7 space-y-5">
+              {showActivityDiagram && (
+                <Card className="rounded-xl border border-slate-200/80 shadow-xs bg-white">
+                  <CardContent className="p-6 space-y-4">
                     <div className="space-y-4">
                       <div className="flex flex-wrap items-start justify-between gap-3">
                         <div>
@@ -925,7 +925,21 @@ export const ExecutiveDashboardPage: React.FC = () => {
                         </Link>
                       </div>
                     </div>
-                  ) : isHeatmapLoading ? (
+                  </CardContent>
+                </Card>
+              )}
+
+              <Card className="rounded-xl border border-slate-200/80 shadow-xs bg-white">
+                <CardContent className="p-6 space-y-4">
+                  <div>
+                    <h3 className="text-sm font-extrabold text-slate-900 tracking-tight">
+                      Peta Sebaran Risiko Unit
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Heatmap hasil penilaian risiko sesuai cakupan unit &amp; periode terpilih
+                    </p>
+                  </div>
+                  {isHeatmapLoading ? (
                     <div className="space-y-3">
                       <Skeleton className="h-6 w-48 rounded-full" />
                       <Skeleton className="h-64 w-full rounded-2xl" />
@@ -933,7 +947,7 @@ export const ExecutiveDashboardPage: React.FC = () => {
                   ) : (
                     <>
                       <RiskHeatmap
-                        matriks={heatmapData?.matriks || []}
+                        matriks={heatmapData?.grid ?? heatmapData?.matriks ?? []}
                         jenisPenilaian={jenisPenilaian}
                         onJenisChange={(jenis) => {
                           setJenisPenilaian(jenis)
@@ -1151,9 +1165,9 @@ export const ExecutiveDashboardPage: React.FC = () => {
                     <div key={a.id} className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-100 text-xs">
                       <div>
                         <div className="font-bold text-slate-900">
-                          Seri #{a.seri_asesmen_id} &bull; Versi {a.versi}
+                          {a.seri?.kode || `Seri #${a.seri_asesmen_id}`} &bull; v{a.nomor_versi ?? a.versi ?? 1}
                         </div>
-                        <div className="text-[11px] text-slate-500">{a.unit_organisasi?.nama || 'Unit'}</div>
+                        <div className="text-[11px] text-slate-500">{a.unit?.nama || a.unit_organisasi?.nama || 'Unit'}</div>
                       </div>
                       <div className="flex items-center gap-2">
                         <StatusBadge status={a.status} />
@@ -1279,9 +1293,9 @@ export const ExecutiveDashboardPage: React.FC = () => {
                 <TableBody>
                   {asesmenList.map((a: any) => (
                     <TableRow key={a.id}>
-                      <TableCell className="font-bold text-xs">Seri #{a.seri_asesmen_id} v{a.versi}</TableCell>
-                      <TableCell className="text-xs">{a.unit_organisasi?.nama || '-'}</TableCell>
-                      <TableCell className="text-xs">{a.periode_penilaian?.nama || '-'}</TableCell>
+                      <TableCell className="font-bold text-xs">{a.seri?.kode || `Seri #${a.seri_asesmen_id}`} v{a.nomor_versi ?? a.versi ?? 1}</TableCell>
+                      <TableCell className="text-xs">{a.unit?.nama || a.unit_organisasi?.nama || '-'}</TableCell>
+                      <TableCell className="text-xs">{a.periode?.nama_periode || a.periode_penilaian?.nama || '-'}</TableCell>
                       <TableCell><StatusBadge status={a.status} /></TableCell>
                       <TableCell className="text-right">
                         <Button asChild size="sm" variant="ghost" className="h-7 text-xs text-[#88131B]">
@@ -1403,14 +1417,14 @@ export const ExecutiveDashboardPage: React.FC = () => {
 
             <Card className="lg:col-span-5 border-slate-200 shadow-2xs">
               <CardHeader className="pb-3">
-                <CardTitle className="text-sm font-bold text-slate-900">Kontrol Keamanan &amp; SOP</CardTitle>
+                <CardTitle className="text-sm font-bold text-slate-900">SOP Kontrol Keamanan</CardTitle>
                 <CardDescription className="text-xs">Standar operasional prosedur pengamanan unit</CardDescription>
               </CardHeader>
               <CardContent className="space-y-3 text-xs">
                 <div className="p-3 rounded-xl bg-slate-50 border flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <FileCheck2 className="w-4 h-4 text-[#88131B]" />
-                    <span className="font-semibold text-slate-800">Kontrol Keamanan Unit</span>
+                    <span className="font-semibold text-slate-800">SOP Kontrol Keamanan Unit</span>
                   </div>
                   <Button asChild size="sm" variant="outline" className="h-7 text-xs">
                     <Link to="/kontrol-keamanan">Akses</Link>

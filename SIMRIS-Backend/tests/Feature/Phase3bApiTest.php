@@ -570,6 +570,78 @@ class Phase3bApiTest extends TestCase
         ]);
     }
 
+    public function test_super_admin_can_create_update_and_delete_custom_sumber_ancaman(): void
+    {
+        // Non-super admin ditolak (403)
+        $this->actingAs($this->adminSatker, 'sanctum')
+            ->postJson('/api/v1/sumber-ancaman', [
+                'kode' => 'EKSTERNAL',
+                'nama' => 'Pihak Eksternal',
+                'deskripsi' => 'Ancaman dari vendor atau mitra eksternal.',
+            ])
+            ->assertStatus(403);
+
+        // Super admin berhasil menambah sumber ancaman baru secara fleksibel
+        $createRes = $this->actingAs($this->superAdmin, 'sanctum')
+            ->postJson('/api/v1/sumber-ancaman', [
+                'kode' => ' eksternal ',
+                'nama' => 'Pihak Eksternal',
+                'deskripsi' => 'Ancaman dari vendor atau mitra eksternal.',
+            ]);
+
+        $createRes->assertStatus(201)
+            ->assertJsonPath('data.kode', 'EKSTERNAL')
+            ->assertJsonPath('data.nama', 'Pihak Eksternal');
+
+        $createdId = (int) $createRes->json('data.id');
+
+        // Duplikat kode ditolak (422)
+        $this->actingAs($this->superAdmin, 'sanctum')
+            ->postJson('/api/v1/sumber-ancaman', [
+                'kode' => 'EKSTERNAL',
+                'nama' => 'Duplikat Eksternal',
+            ])
+            ->assertStatus(422);
+
+        // Super admin dapat memperbarui kode, nama, dan deskripsi
+        $this->actingAs($this->superAdmin, 'sanctum')
+            ->putJson("/api/v1/sumber-ancaman/{$createdId}", [
+                'kode' => 'MITRA_LUAR',
+                'nama' => 'Mitra Eksternal',
+                'deskripsi' => 'Pihak ketiga di luar organisasi.',
+            ])
+            ->assertStatus(200)
+            ->assertJsonPath('data.kode', 'MITRA_LUAR')
+            ->assertJsonPath('data.nama', 'Mitra Eksternal');
+
+        // Non-super admin dilarang menghapus (403)
+        $this->actingAs($this->adminSatker, 'sanctum')
+            ->deleteJson("/api/v1/sumber-ancaman/{$createdId}")
+            ->assertStatus(403);
+
+        // Jika sumber ancaman terikat ke ancaman, penghapusan ditolak 409
+        $jenis = JenisAncaman::create(['kode' => 'JA-SA-DEL', 'nama' => 'Jenis Test Hapus SA']);
+        $anc = \App\Models\Ancaman::create([
+            'jenis_ancaman_id' => $jenis->id,
+            'kode' => 'ANC-SA-DEL',
+            'nama' => 'Ancaman Terikat SA',
+            'deskripsi' => 'Test',
+        ]);
+        $anc->sumberAncaman()->sync([$createdId]);
+
+        $this->actingAs($this->superAdmin, 'sanctum')
+            ->deleteJson("/api/v1/sumber-ancaman/{$createdId}")
+            ->assertStatus(409);
+
+        // Lepas relasi, lalu super admin berhasil menghapus
+        $anc->sumberAncaman()->sync([]);
+        $this->actingAs($this->superAdmin, 'sanctum')
+            ->deleteJson("/api/v1/sumber-ancaman/{$createdId}")
+            ->assertStatus(200);
+
+        $this->assertDatabaseMissing('sumber_ancaman', ['id' => $createdId]);
+    }
+
     public function test_super_admin_can_batch_create_ancaman_with_pivot_sumber_ancaman(): void
     {
         $jenis = JenisAncaman::create(['kode' => 'JA-TEST', 'nama' => 'Jenis Ancaman Batch']);
@@ -1359,5 +1431,219 @@ class Phase3bApiTest extends TestCase
             ->getJson('/api/v1/kerentanan?per_page=500')
             ->assertOk()
             ->assertJsonPath('per_page', 500);
+    }
+
+    public function test_two_staff_in_same_unit_have_isolated_assessments_and_dashboard(): void
+    {
+        $staffRole = Role::where('kode', 'STAFF')->firstOrFail();
+        $staffBaru = $this->createUserWithRole($staffRole, $this->subbidang);
+
+        $seriA = SeriAsesmen::create([
+            'kode' => 'SERI-STAFF-A',
+            'nama' => 'Seri Milik Staff A',
+        ]);
+        $seriB = SeriAsesmen::create([
+            'kode' => 'SERI-STAFF-B',
+            'nama' => 'Seri Milik Staff B',
+        ]);
+
+        // Staff A membuat asesmen pada subbidang yang sama
+        $resA = $this->actingAs($this->staff, 'sanctum')
+            ->postJson('/api/v1/asesmen', [
+                'seri_asesmen_id' => $seriA->id,
+                'periode_id' => $this->periodeAktif->id,
+                'versi_metode_id' => $this->metodeBeku->id,
+                'unit_id' => $this->subbidang->id,
+                'tujuan' => 'Asesmen Staff A',
+                'ruang_lingkup' => 'Ruang Lingkup Staff A',
+            ])
+            ->assertCreated();
+        $asesmenAId = (int) $resA->json('data.id');
+
+        // Staff B (baru di subbidang yang sama) masih kosong daftar asesmen & dashboard ringkasannya
+        $this->actingAs($staffBaru, 'sanctum')
+            ->getJson('/api/v1/asesmen')
+            ->assertOk()
+            ->assertJsonCount(0, 'data')
+            ->assertJsonPath('total', 0);
+
+        $this->actingAs($staffBaru, 'sanctum')
+            ->getJson('/api/v1/dashboard/summary?unit_id='.$this->subbidang->id)
+            ->assertOk()
+            ->assertJsonPath('data.ringkasan_asesmen.total', 0)
+            ->assertJsonPath('data.ringkasan_risiko.total', 0)
+            ->assertJsonPath('data.ringkasan_mitigasi.total', 0);
+
+        // Staff B tidak boleh melihat/mengubah/mengekspor asesmen Staff A (403)
+        $this->actingAs($staffBaru, 'sanctum')
+            ->getJson("/api/v1/asesmen/{$asesmenAId}")
+            ->assertForbidden();
+
+        $this->actingAs($staffBaru, 'sanctum')
+            ->putJson("/api/v1/asesmen/{$asesmenAId}", [
+                'tujuan' => 'Diubah Staff B',
+            ])
+            ->assertForbidden();
+
+        // Seri A yang sudah dipakai Staff A tidak muncul di ?available_for_create=1 dan ditolak 422 jika dipaksa
+        $availableIds = collect(
+            $this->actingAs($staffBaru, 'sanctum')
+                ->getJson('/api/v1/seri-asesmen?available_for_create=1')
+                ->assertOk()
+                ->json('data')
+        )->pluck('id')->all();
+
+        $this->assertNotContains($seriA->id, $availableIds);
+        $this->assertContains($seriB->id, $availableIds);
+
+        $this->actingAs($staffBaru, 'sanctum')
+            ->postJson('/api/v1/asesmen', [
+                'seri_asesmen_id' => $seriA->id,
+                'periode_id' => $this->periodeAktif->id,
+                'versi_metode_id' => $this->metodeBeku->id,
+                'unit_id' => $this->subbidang->id,
+                'tujuan' => 'Mencoba seri sama',
+                'ruang_lingkup' => 'Test',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('seri_asesmen_id');
+
+        // Staff B membuat asesmennya sendiri menggunakan Seri B
+        $resB = $this->actingAs($staffBaru, 'sanctum')
+            ->postJson('/api/v1/asesmen', [
+                'seri_asesmen_id' => $seriB->id,
+                'periode_id' => $this->periodeAktif->id,
+                'versi_metode_id' => $this->metodeBeku->id,
+                'unit_id' => $this->subbidang->id,
+                'tujuan' => 'Asesmen Staff B',
+                'ruang_lingkup' => 'Ruang Lingkup Staff B',
+            ])
+            ->assertCreated();
+        $asesmenBId = (int) $resB->json('data.id');
+
+        // Staff A hanya melihat asesmen A; Staff B hanya melihat asesmen B
+        $this->actingAs($this->staff, 'sanctum')
+            ->getJson('/api/v1/asesmen')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $asesmenAId);
+
+        $this->actingAs($staffBaru, 'sanctum')
+            ->getJson('/api/v1/asesmen')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $asesmenBId);
+
+        // KASUB pada subbidang yang sama tetap melihat kedua pengajuan asesmen tersebut
+        $this->actingAs($this->kasub, 'sanctum')
+            ->getJson('/api/v1/asesmen')
+            ->assertOk()
+            ->assertJsonCount(2, 'data');
+    }
+
+    public function test_unified_sop_kontrol_keamanan_syncs_control_and_sop_version_automatically(): void
+    {
+        $standar = StandarKontrol::create([
+            'kode' => 'ISO-UNIFIED',
+            'nama' => 'ISO 27001 Unified',
+            'versi' => '2022',
+            'referensi' => 'ISO Standard',
+        ]);
+
+        $resSop = $this->actingAs($this->kasub, 'sanctum')
+            ->postJson('/api/v1/sop', [
+                'unit_pemilik_id' => $this->subbidang->id,
+                'standar_kontrol_id' => $standar->id,
+                'jenis' => 'PREVENTIF',
+                'sync_kontrol' => true,
+                'kode' => 'SOP-KTR-01',
+                'judul' => 'SOP Akses Datacenter',
+                'deskripsi' => 'Prosedur keluar masuk ruang datacenter.',
+            ])
+            ->assertCreated();
+
+        $sopId = (int) $resSop->json('data.id');
+        $kontrolId = (int) $resSop->json('data.kontrol.id');
+        $this->assertGreaterThan(0, $kontrolId);
+
+        $this->assertDatabaseHas('kontrol_keamanan', [
+            'id' => $kontrolId,
+            'unit_pemilik_id' => $this->subbidang->id,
+            'standar_kontrol_id' => $standar->id,
+            'kode' => 'SOP-KTR-01',
+            'nama' => 'SOP Akses Datacenter',
+            'jenis' => 'PREVENTIF',
+        ]);
+
+        $dokumen = Dokumen::create([
+            'unit_pemilik_id' => $this->subbidang->id,
+            'dibuat_oleh' => $this->kasub->id,
+            'kode' => 'DOC-SOP-UNIFIED',
+            'judul' => 'SK SOP Datacenter',
+            'jenis' => 'SOP',
+            'nama_file_asli' => 'sop-dc.pdf',
+            'storage_key' => 'dokumen/sop-dc.pdf',
+            'ekstensi' => 'pdf',
+            'mime_type' => 'application/pdf',
+            'ukuran_byte' => 512,
+            'checksum_sha256' => hash('sha256', 'sop-dc'),
+            'status_pemeriksaan' => 'DITERIMA',
+            'dibuat_pada' => now(),
+        ]);
+
+        $resVersi = $this->actingAs($this->kasub, 'sanctum')
+            ->postJson('/api/v1/sop-versi', [
+                'sop_id' => $sopId,
+                'dokumen_id' => $dokumen->id,
+                'nomor_versi' => 'v1.0',
+                'tanggal_berlaku' => now()->toDateString(),
+                'status' => 'DRAFT',
+                'sync_kontrol' => true,
+            ])
+            ->assertCreated();
+
+        $versiId = (int) $resVersi->json('data.id');
+        $this->assertDatabaseHas('sop_kontrol', [
+            'sop_versi_id' => $versiId,
+            'kontrol_id' => $kontrolId,
+        ]);
+
+        $this->actingAs($this->kasub, 'sanctum')
+            ->putJson("/api/v1/sop/{$sopId}", [
+                'standar_kontrol_id' => $standar->id,
+                'jenis' => 'DETEKTIF',
+                'sync_kontrol' => true,
+                'kode' => 'SOP-KTR-01-REV',
+                'judul' => 'SOP Audit Akses Datacenter',
+                'deskripsi' => 'Prosedur audit keluar masuk datacenter.',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.kontrol.kode', 'SOP-KTR-01-REV')
+            ->assertJsonPath('data.kontrol.jenis', 'DETEKTIF');
+
+        // Staff dilarang menghapus versi maupun SOP (403)
+        $this->actingAs($this->staff, 'sanctum')
+            ->deleteJson("/api/v1/sop-versi/{$versiId}")
+            ->assertForbidden();
+
+        $this->actingAs($this->staff, 'sanctum')
+            ->deleteJson("/api/v1/sop/{$sopId}")
+            ->assertForbidden();
+
+        // Kasub berhasil menghapus versi SOP (membersihkan sop_kontrol)
+        $this->actingAs($this->kasub, 'sanctum')
+            ->deleteJson("/api/v1/sop-versi/{$versiId}")
+            ->assertOk();
+
+        $this->assertDatabaseMissing('sop_versi', ['id' => $versiId]);
+        $this->assertDatabaseMissing('sop_kontrol', ['sop_versi_id' => $versiId]);
+
+        // Kasub berhasil menghapus SOP Kontrol Keamanan beserta kontrol pasangannya
+        $this->actingAs($this->kasub, 'sanctum')
+            ->deleteJson("/api/v1/sop/{$sopId}")
+            ->assertOk();
+
+        $this->assertDatabaseMissing('sop', ['id' => $sopId]);
+        $this->assertDatabaseMissing('kontrol_keamanan', ['id' => $kontrolId]);
     }
 }

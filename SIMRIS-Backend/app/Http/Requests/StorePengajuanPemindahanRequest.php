@@ -2,7 +2,9 @@
 
 namespace App\Http\Requests;
 
+use App\Services\RoleScopeService;
 use Illuminate\Foundation\Http\FormRequest;
+use LogicException;
 
 class StorePengajuanPemindahanRequest extends FormRequest
 {
@@ -13,7 +15,17 @@ class StorePengajuanPemindahanRequest extends FormRequest
 
     public function rules(): array
     {
-        return [
+        $isAdminSatker = false;
+        if ($this->user()) {
+            try {
+                $isAdminSatker = app(RoleScopeService::class)
+                    ->getActiveRoleCode($this->user()) === 'ADMIN_SATKER';
+            } catch (LogicException) {
+                $isAdminSatker = false;
+            }
+        }
+
+        $rules = [
             'unit_tujuan_id' => [
                 'required',
                 'integer',
@@ -37,5 +49,16 @@ class StorePengajuanPemindahanRequest extends FormRequest
                 'max:10240',
             ],
         ];
+
+        if ($isAdminSatker) {
+            $rules['pegawai_id'] = [
+                'sometimes',
+                'nullable',
+                'integer',
+                'exists:pegawai,id',
+            ];
+        }
+
+        return $rules;
     }
 }

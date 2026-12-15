@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AsesmenRisiko;
 use App\Models\SeriAsesmen;
 use App\Services\AuditService;
 use App\Services\RoleScopeService;
@@ -27,6 +28,13 @@ class SeriAsesmenController extends Controller
                 $sub->where('kode', 'like', "%{$q}%")
                     ->orWhere('nama', 'like', "%{$q}%");
             });
+        }
+
+        if ($request->boolean('available_for_create')) {
+            $query->whereNotIn(
+                'id',
+                AsesmenRisiko::query()->select('seri_asesmen_id')
+            );
         }
 
         $perPage = min((int) $request->query('per_page', 25), 100);

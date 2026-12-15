@@ -1,7 +1,6 @@
 import React, { useState } from 'react'
 import { Outlet, NavLink, Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '@/context/AuthContext'
-import { LiveSyncBadge } from '@/components/shared/LiveSyncBadge'
 import { NotificationBell } from '@/components/shared/NotificationBell'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent } from '@/components/ui/sheet'
@@ -93,12 +92,8 @@ export const StaffLayout: React.FC = () => {
             })}
           </nav>
 
-          {/* SISI KANAN: Pill LiveSync, NotificationBell, Unit & User Dropdown */}
+          {/* SISI KANAN: NotificationBell, Unit & User Dropdown */}
           <div className="flex items-center gap-3">
-            <div className="rounded-full bg-white border border-slate-200/80 px-3 py-1 shadow-2xs hidden sm:flex items-center gap-2">
-              <LiveSyncBadge />
-            </div>
-
             <NotificationBell />
 
             {session?.role_scope?.unit_nama && (

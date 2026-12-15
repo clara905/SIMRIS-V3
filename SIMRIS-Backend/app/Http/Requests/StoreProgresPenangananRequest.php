@@ -18,6 +18,11 @@ class StoreProgresPenangananRequest extends FormRequest
             'hasil' => ['required', 'string', 'max:5000'],
             'kendala' => ['required', 'string', 'max:5000'],
             'status' => ['required', 'string', 'in:SEDANG_DILAKSANAKAN,SELESAI'],
+            'file' => ['sometimes', 'nullable', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:10240'],
+            'keterangan_bukti' => ['nullable', 'string', 'max:2000'],
+            'bukti_files' => ['sometimes', 'array', 'max:10'],
+            'bukti_files.*.file' => ['required', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:10240'],
+            'bukti_files.*.keterangan' => ['nullable', 'string', 'max:2000'],
             'bukti' => ['sometimes', 'array', 'max:10'],
             'bukti.*.dokumen_id' => [
                 'required',

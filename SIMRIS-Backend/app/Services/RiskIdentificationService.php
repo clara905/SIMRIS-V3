@@ -45,9 +45,9 @@ class RiskIdentificationService
                 );
             }
 
-            if ($role === 'KASUB' && (int) $lockedAssessment->dibuat_oleh !== (int) $user->id) {
+            if (in_array($role, ['STAFF', 'KASUB'], true) && (int) $lockedAssessment->dibuat_oleh !== (int) $user->id) {
                 throw new LogicException(
-                    'Kasub hanya dapat menambah risiko pada asesmen yang dibuatnya sendiri.'
+                    'Anda hanya dapat menambah risiko pada asesmen yang dibuat sendiri.'
                 );
             }
 

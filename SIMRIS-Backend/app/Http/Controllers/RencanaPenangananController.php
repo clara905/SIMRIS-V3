@@ -28,13 +28,27 @@ class RencanaPenangananController extends Controller
             ], 403);
         }
 
+        if (
+            $this->isActiveRoleStaff($request->user())
+            && (int) $asesmen->dibuat_oleh !== (int) $request->user()->id
+        ) {
+            return response()->json([
+                'message' => 'Anda tidak memiliki akses ke asesmen risiko ini.',
+            ], 403);
+        }
+
         $query = RencanaPenanganan::query()
             ->where('asesmen_id', $asesmen->id)
             ->with([
                 'pic',
                 'risiko:id,kode,skenario',
-                'progres' => fn ($q) => $q->orderByDesc('id')->limit(1),
-            ]);
+                'progres' => fn ($q) => $q->with([
+                    'pelapor:id,username,pegawai_id',
+                    'pelapor.pegawai:id,nama',
+                    'bukti',
+                ])->orderByDesc('id'),
+            ])
+            ->withCount('progres');
 
         $perPage = min((int) $request->query('per_page', 25), 100);
         $paginated = $query->orderBy('kode')->paginate($perPage);
@@ -54,11 +68,21 @@ class RencanaPenangananController extends Controller
             ], 403);
         }
 
+        if (
+            $this->isActiveRoleStaff($request->user())
+            && (int) $rencana->asesmen?->dibuat_oleh !== (int) $request->user()->id
+            && (int) $rencana->pic_id !== (int) $request->user()->pegawai_id
+        ) {
+            return response()->json([
+                'message' => 'Anda tidak memiliki akses ke rencana penanganan ini.',
+            ], 403);
+        }
+
         $rencana->load([
             'asesmen',
             'pic',
             'risiko',
-            'progres.pelapor',
+            'progres.pelapor.pegawai',
             'progres.bukti',
         ]);
 
@@ -165,5 +189,14 @@ class RencanaPenangananController extends Controller
                     || str_contains($message, 'unique constraint failed')
                 )
             );
+    }
+
+    private function isActiveRoleStaff(\App\Models\User $user): bool
+    {
+        try {
+            return app(\App\Services\RoleScopeService::class)->getActiveRoleCode($user) === 'STAFF';
+        } catch (LogicException) {
+            return false;
+        }
     }
 }

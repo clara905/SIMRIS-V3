@@ -32,7 +32,7 @@ export type ProgresPenangananStatus = 'SEDANG_DILAKSANAKAN' | 'SELESAI'
 
 export type PeriodePenilaianStatus = 'DRAFT' | 'AKTIF' | 'SELESAI' | 'DITUTUP'
 
-export type SumberAncamanKode = 'S' | 'TS' | 'L'
+export type SumberAncamanKode = string
 
 export type PengajuanAkunStatus = 'MENUNGGU' | 'DISETUJUI' | 'DITOLAK'
 
@@ -279,9 +279,15 @@ export interface HeatmapMatriksCell {
 }
 
 export interface HeatmapData {
-  metode_versi: string
+  metode_versi?: string
+  versi_metode?: {
+    id: number
+    kode_versi: string
+    nama: string
+  }
   jenis_penilaian: JenisPenilaianRisiko
-  matriks: HeatmapMatriksCell[]
+  grid?: HeatmapMatriksCell[]
+  matriks?: HeatmapMatriksCell[]
 }
 
 // --- MASTER & TRANSAKSI ---

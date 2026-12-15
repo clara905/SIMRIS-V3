@@ -18,14 +18,21 @@ class PengajuanPemindahanPolicy
     public function viewAny(User $user): bool
     {
         return $user->aktif
-            && $user->pegawai_id !== null;
+            && ($user->pegawai_id !== null || $this->isAdminSatker($user));
     }
 
     public function view(User $user, PengajuanPemindahan $pengajuan): bool
     {
-        return $user->aktif
-            && $user->pegawai_id !== null
-            && (int) $user->pegawai_id === (int) $pengajuan->pegawai_id;
+        if (! $user->aktif) {
+            return false;
+        }
+
+        if ($user->pegawai_id !== null && (int) $user->pegawai_id === (int) $pengajuan->pegawai_id) {
+            return true;
+        }
+
+        return (int) $pengajuan->diajukan_oleh === (int) $user->id
+            && $this->isAdminSatker($user);
     }
 
     public function cancel(
@@ -51,6 +58,11 @@ class PengajuanPemindahanPolicy
     }
 
     public function viewAdminList(User $user): bool
+    {
+        return $this->isAdminSatker($user);
+    }
+
+    private function isAdminSatker(User $user): bool
     {
         try {
             return $this->roleScopeService->getActiveRoleCode($user)

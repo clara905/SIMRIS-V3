@@ -204,13 +204,13 @@ class MetodeRisikoService
     private function validateConfiguration(array $data): array
     {
         $validated = Validator::make($data, [
-            'kemungkinan' => ['required', 'array', 'size:5'],
-            'kemungkinan.*.nilai' => ['required', 'integer', 'between:1,5', 'distinct'],
+            'kemungkinan' => ['required', 'array', 'min:2', 'max:10'],
+            'kemungkinan.*.nilai' => ['required', 'integer', 'between:1,10', 'distinct'],
             'kemungkinan.*.nama' => ['required', 'string', 'max:100'],
             'kemungkinan.*.deskripsi' => ['nullable', 'string'],
 
-            'dampak' => ['required', 'array', 'size:5'],
-            'dampak.*.nilai' => ['required', 'integer', 'between:1,5', 'distinct'],
+            'dampak' => ['required', 'array', 'min:2', 'max:10'],
+            'dampak.*.nilai' => ['required', 'integer', 'between:1,10', 'distinct'],
             'dampak.*.nama' => ['required', 'string', 'max:100'],
             'dampak.*.deskripsi' => ['nullable', 'string'],
 
@@ -219,13 +219,19 @@ class MetodeRisikoService
             'tingkat_risiko.*.nama' => ['required', 'string', 'max:100'],
             'tingkat_risiko.*.urutan' => ['required', 'integer', 'min:1', 'max:255', 'distinct'],
 
-            'matriks' => ['required', 'array', 'size:25'],
-            'matriks.*.kemungkinan_nilai' => ['required', 'integer', 'between:1,5'],
-            'matriks.*.dampak_nilai' => ['required', 'integer', 'between:1,5'],
+            'matriks' => ['required', 'array', 'min:4', 'max:100'],
+            'matriks.*.kemungkinan_nilai' => ['required', 'integer', 'between:1,10'],
+            'matriks.*.dampak_nilai' => ['required', 'integer', 'between:1,10'],
             'matriks.*.tingkat_risiko_kode' => ['required', 'string', 'max:50'],
             'matriks.*.skor' => ['required', 'integer', 'min:0'],
             'matriks.*.rekomendasi_keputusan' => ['nullable', 'string', 'max:255'],
         ])->validate();
+
+        $kCount = count($validated['kemungkinan']);
+        $dCount = count($validated['dampak']);
+        $expectedK = range(1, $kCount);
+        $expectedD = range(1, $dCount);
+        $expectedTotal = $kCount * $dCount;
 
         $likelihoodValues = collect($validated['kemungkinan'])
             ->pluck('nilai')
@@ -239,15 +245,15 @@ class MetodeRisikoService
             ->values()
             ->all();
 
-        if ($likelihoodValues !== [1, 2, 3, 4, 5]) {
+        if ($likelihoodValues !== $expectedK) {
             throw ValidationException::withMessages([
-                'kemungkinan' => 'Nilai skala kemungkinan harus lengkap dari 1 sampai 5.',
+                'kemungkinan' => "Nilai skala kemungkinan harus berurutan lengkap dari 1 sampai {$kCount}.",
             ]);
         }
 
-        if ($impactValues !== [1, 2, 3, 4, 5]) {
+        if ($impactValues !== $expectedD) {
             throw ValidationException::withMessages([
-                'dampak' => 'Nilai skala dampak harus lengkap dari 1 sampai 5.',
+                'dampak' => "Nilai skala dampak harus berurutan lengkap dari 1 sampai {$dCount}.",
             ]);
         }
 
@@ -255,23 +261,35 @@ class MetodeRisikoService
             ->pluck('kode')
             ->all();
 
-        $combinations = collect($validated['matriks'])->map(
-            fn (array $item): string => $item['kemungkinan_nilai']
-                .'-'.$item['dampak_nilai']
-        );
-
-        if ($combinations->unique()->count() !== 25) {
-            throw ValidationException::withMessages([
-                'matriks' => 'Matriks harus memiliki 25 kombinasi kemungkinan dan dampak yang unik.',
-            ]);
-        }
-
         foreach ($validated['matriks'] as $index => $item) {
+            if (! in_array($item['kemungkinan_nilai'], $expectedK, true)) {
+                throw ValidationException::withMessages([
+                    "matriks.{$index}.kemungkinan_nilai" => "Nilai kemungkinan sel matriks harus berada pada rentang 1 sampai {$kCount}.",
+                ]);
+            }
+
+            if (! in_array($item['dampak_nilai'], $expectedD, true)) {
+                throw ValidationException::withMessages([
+                    "matriks.{$index}.dampak_nilai" => "Nilai dampak sel matriks harus berada pada rentang 1 sampai {$dCount}.",
+                ]);
+            }
+
             if (! in_array($item['tingkat_risiko_kode'], $levelCodes, true)) {
                 throw ValidationException::withMessages([
                     "matriks.{$index}.tingkat_risiko_kode" => 'Kode tingkat risiko tidak ditemukan pada konfigurasi versi ini.',
                 ]);
             }
+        }
+
+        $combinations = collect($validated['matriks'])->map(
+            fn (array $item): string => $item['kemungkinan_nilai']
+                .'-'.$item['dampak_nilai']
+        );
+
+        if (count($validated['matriks']) !== $expectedTotal || $combinations->unique()->count() !== $expectedTotal) {
+            throw ValidationException::withMessages([
+                'matriks' => "Matriks harus memiliki tepat {$expectedTotal} kombinasi kemungkinan dan dampak yang unik ({$kCount}x{$dCount}).",
+            ]);
         }
 
         return $validated;
@@ -287,9 +305,12 @@ class MetodeRisikoService
             ->with(['kemungkinan', 'dampak', 'tingkatRisiko'])
             ->get();
 
-        if ($kemungkinan->count() !== 5 || $dampak->count() !== 5) {
+        $kCount = $kemungkinan->count();
+        $dCount = $dampak->count();
+
+        if ($kCount < 2 || $dCount < 2 || $kCount > 10 || $dCount > 10) {
             throw new LogicException(
-                'Metode harus memiliki tepat 5 skala kemungkinan dan 5 skala dampak.'
+                'Metode harus memiliki minimal 2 dan maksimal 10 skala kemungkinan serta skala dampak.'
             );
         }
 
@@ -299,18 +320,20 @@ class MetodeRisikoService
             );
         }
 
-        if ($matriks->count() !== 25) {
+        $expectedTotal = $kCount * $dCount;
+
+        if ($matriks->count() !== $expectedTotal) {
             throw new LogicException(
-                'Matriks risiko harus memiliki tepat 25 kombinasi.'
+                "Matriks risiko harus memiliki tepat {$expectedTotal} kombinasi ({$kCount}x{$dCount})."
             );
         }
 
         if (
-            $kemungkinan->pluck('nilai')->sort()->values()->all() !== [1, 2, 3, 4, 5]
-            || $dampak->pluck('nilai')->sort()->values()->all() !== [1, 2, 3, 4, 5]
+            $kemungkinan->pluck('nilai')->sort()->values()->all() !== range(1, $kCount)
+            || $dampak->pluck('nilai')->sort()->values()->all() !== range(1, $dCount)
         ) {
             throw new LogicException(
-                'Skala kemungkinan dan dampak harus memiliki nilai lengkap dari 1 sampai 5.'
+                "Skala kemungkinan dan dampak harus memiliki nilai lengkap berurutan dari 1 sampai {$kCount} dan 1 sampai {$dCount}."
             );
         }
 
@@ -343,9 +366,9 @@ class MetodeRisikoService
             $combinations[$key] = true;
         }
 
-        if (count($combinations) !== 25) {
+        if (count($combinations) !== $expectedTotal) {
             throw new LogicException(
-                'Matriks belum mencakup seluruh 25 kombinasi.'
+                "Matriks belum mencakup seluruh {$expectedTotal} kombinasi ({$kCount}x{$dCount})."
             );
         }
     }

@@ -28,7 +28,7 @@ class MasterRiskController extends Controller
         private readonly AuditService $auditService,
     ) {}
 
-    // --- Sumber Ancaman ---
+    // --- Sumber Ancaman (SUPER_ADMIN Write) ---
     public function sumberAncaman(Request $request): JsonResponse
     {
         return response()->json([
@@ -36,11 +36,57 @@ class MasterRiskController extends Controller
         ]);
     }
 
+    public function sumberAncamanStore(Request $request): JsonResponse
+    {
+        $this->ensureSuperAdmin($request);
+
+        $request->merge([
+            'kode' => strtoupper(trim((string) $request->input('kode', ''))),
+        ]);
+
+        $validated = $request->validate([
+            'kode' => ['required', 'string', 'max:50', Rule::unique('sumber_ancaman', 'kode')],
+            'nama' => ['required', 'string', 'max:150'],
+            'deskripsi' => ['nullable', 'string', 'max:2000'],
+        ]);
+
+        $item = DB::transaction(function () use ($validated) {
+            $created = SumberAncaman::create($validated);
+            $this->auditService->record(
+                'CREATE_SUMBER_ANCAMAN',
+                'sumber_ancaman',
+                (int) $created->id,
+                null,
+                $validated
+            );
+
+            return $created;
+        });
+
+        return response()->json([
+            'message' => 'Sumber ancaman berhasil ditambahkan.',
+            'data' => $item,
+        ], 201);
+    }
+
     public function sumberAncamanUpdate(Request $request, SumberAncaman $sumberAncaman): JsonResponse
     {
         $this->ensureSuperAdmin($request);
 
+        if ($request->has('kode')) {
+            $request->merge([
+                'kode' => strtoupper(trim((string) $request->input('kode', ''))),
+            ]);
+        }
+
         $validated = $request->validate([
+            'kode' => [
+                'sometimes',
+                'required',
+                'string',
+                'max:50',
+                Rule::unique('sumber_ancaman', 'kode')->ignore($sumberAncaman->id),
+            ],
             'nama' => ['required', 'string', 'max:150'],
             'deskripsi' => ['nullable', 'string', 'max:2000'],
         ]);
@@ -48,10 +94,45 @@ class MasterRiskController extends Controller
         $oldData = $sumberAncaman->toArray();
         DB::transaction(function () use ($sumberAncaman, $validated, $oldData) {
             $sumberAncaman->update($validated);
-            $this->auditService->record('UPDATE_SUMBER_ANCAMAN', 'sumber_ancaman', (int) $sumberAncaman->id, $oldData, $validated);
+            $this->auditService->record(
+                'UPDATE_SUMBER_ANCAMAN',
+                'sumber_ancaman',
+                (int) $sumberAncaman->id,
+                $oldData,
+                $validated
+            );
         });
 
-        return response()->json(['message' => 'Sumber ancaman berhasil diperbarui.', 'data' => $sumberAncaman]);
+        return response()->json([
+            'message' => 'Sumber ancaman berhasil diperbarui.',
+            'data' => $sumberAncaman->fresh(),
+        ]);
+    }
+
+    public function sumberAncamanDestroy(Request $request, SumberAncaman $sumberAncaman): JsonResponse
+    {
+        $this->ensureSuperAdmin($request);
+
+        $isUsedInRisiko = $sumberAncaman->risiko()->exists()
+            || DB::table('risiko_sumber_ancaman')
+                ->where('sumber_ancaman_id', $sumberAncaman->id)
+                ->exists();
+        $isUsedInAncaman = $sumberAncaman->ancaman()->exists();
+
+        if ($isUsedInRisiko || $isUsedInAncaman) {
+            return response()->json([
+                'message' => 'Sumber ancaman tidak dapat dihapus karena masih digunakan pada data ancaman atau risiko.',
+            ], 409);
+        }
+
+        $oldData = $sumberAncaman->toArray();
+        DB::transaction(function () use ($sumberAncaman, $oldData) {
+            $id = (int) $sumberAncaman->id;
+            $sumberAncaman->delete();
+            $this->auditService->record('DELETE_SUMBER_ANCAMAN', 'sumber_ancaman', $id, $oldData, null);
+        });
+
+        return response()->json(['message' => 'Sumber ancaman berhasil dihapus.']);
     }
 
     // --- Jenis Ancaman (SUPER_ADMIN Write) ---

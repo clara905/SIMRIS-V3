@@ -534,4 +534,270 @@ class PengajuanPemindahanApiTest extends TestCase
             ->assertJsonPath('data.diajukan_pada', $diajukanPada)
             ->assertJsonPath('data.tanggal_pengajuan', $diajukanPada);
     }
+
+    public function test_kasub_can_submit_mutation_and_due_approved_transfer_auto_activates(): void
+    {
+        Storage::fake('local');
+        $fixture = $this->createFixture();
+
+        $bidangTujuan = UnitOrganisasi::create([
+            'parent_id' => $fixture['satker']->id,
+            'kode' => 'BID-TARGET',
+            'nama' => 'Bidang Target',
+            'jenis' => 'BIDANG',
+            'aktif' => true,
+        ]);
+        $subTujuan = UnitOrganisasi::create([
+            'parent_id' => $bidangTujuan->id,
+            'kode' => 'SUB-TARGET',
+            'nama' => 'Subbidang Target',
+            'jenis' => 'SUBBIDANG',
+            'aktif' => true,
+        ]);
+
+        $kasubRole = \App\Models\Role::firstOrCreate(['kode' => 'KASUB'], ['nama' => 'Kepala Subbidang']);
+        $staffRole = \App\Models\Role::firstOrCreate(['kode' => 'STAFF'], ['nama' => 'Staff']);
+
+        \App\Models\UserRoleScope::create([
+            'user_id' => $fixture['user']->id,
+            'role_id' => $staffRole->id,
+            'unit_id' => $fixture['unit_asal']->id,
+            'mulai' => today()->subMonth()->startOfDay(),
+            'selesai' => today()->startOfDay(),
+        ]);
+        \App\Models\UserRoleScope::create([
+            'user_id' => $fixture['user']->id,
+            'role_id' => $kasubRole->id,
+            'unit_id' => $subTujuan->id,
+            'mulai' => today()->startOfDay(),
+            'selesai' => null,
+        ]);
+
+        PenempatanPegawai::query()
+            ->where('pegawai_id', $fixture['pegawai']->id)
+            ->update(['selesai' => today()->subDay()->toDateString()]);
+
+        PenempatanPegawai::create([
+            'pegawai_id' => $fixture['pegawai']->id,
+            'unit_id' => $bidangTujuan->id,
+            'mulai' => today()->toDateString(),
+            'selesai' => null,
+        ]);
+
+        $dok = \App\Models\Dokumen::create([
+            'unit_pemilik_id' => $fixture['unit_asal']->id,
+            'dibuat_oleh' => $fixture['user']->id,
+            'kode' => 'DOK-DUE-1',
+            'judul' => 'SK Promosi Kasub',
+            'jenis' => 'PEMINDAHAN_PEGAWAI',
+            'nama_file_asli' => 'sk.pdf',
+            'storage_key' => 'dokumen/'.$fixture['unit_asal']->id.'/sk.pdf',
+            'ekstensi' => 'pdf',
+            'mime_type' => 'application/pdf',
+            'ukuran_byte' => 1024,
+            'checksum_sha256' => hash('sha256', 'sk.pdf'),
+            'status_pemeriksaan' => 'MENUNGGU_PEMERIKSAAN',
+            'dibuat_pada' => now(),
+        ]);
+
+        $dueApproved = PengajuanPemindahan::create([
+            'pegawai_id' => $fixture['pegawai']->id,
+            'unit_asal_id' => $fixture['unit_asal']->id,
+            'unit_tujuan_id' => $bidangTujuan->id,
+            'dokumen_id' => $dok->id,
+            'diajukan_oleh' => $fixture['user']->id,
+            'diproses_oleh' => $fixture['user']->id,
+            'role_baru_id' => $kasubRole->id,
+            'unit_scope_baru_id' => $subTujuan->id,
+            'tanggal_efektif' => today()->toDateString(),
+            'status' => PengajuanPemindahan::STATUS_DISETUJUI,
+            'diajukan_pada' => now()->subDay(),
+            'diproses_pada' => now()->subDay(),
+            'diaktifkan_pada' => null,
+            'aktif_key' => 'pegawai:'.$fixture['pegawai']->id,
+        ]);
+
+        Sanctum::actingAs($fixture['user']);
+
+        $this->postJson('/api/v1/pengajuan-pemindahan', [
+            'unit_tujuan_id' => $fixture['unit_tujuan']->id,
+            'tanggal_efektif' => today()->addDay()->toDateString(),
+            'dokumen' => UploadedFile::fake()->create('mutasi-kasub.pdf', 100, 'application/pdf'),
+        ])->assertCreated()
+            ->assertJsonPath('data.unit_asal.id', $bidangTujuan->id)
+            ->assertJsonPath('data.unit_tujuan.id', $fixture['unit_tujuan']->id);
+
+        $dueApproved->refresh();
+        $this->assertNotNull($dueApproved->diaktifkan_pada);
+        $this->assertNull($dueApproved->aktif_key);
+    }
+
+    public function test_admin_satker_can_submit_and_approve_mutation_for_selected_pegawai_in_satker(): void
+    {
+        Storage::fake('local');
+        $fixture = $this->createFixture();
+
+        $adminRole = \App\Models\Role::firstOrCreate(
+            ['kode' => 'ADMIN_SATKER'],
+            ['nama' => 'Admin Satker']
+        );
+        \App\Models\Role::firstOrCreate(
+            ['kode' => 'KABID'],
+            ['nama' => 'Kabid']
+        );
+        $staffRole = \App\Models\Role::firstOrCreate(
+            ['kode' => 'STAFF'],
+            ['nama' => 'Staff']
+        );
+
+        $adminPegawai = Pegawai::create([
+            'nip' => fake()->unique()->numerify('198#########'),
+            'nama' => 'Admin Satker Pemohon',
+            'email_kontak' => null,
+            'jenis_kepegawaian' => 'PNS',
+            'aktif' => true,
+        ]);
+        $adminUser = User::create([
+            'pegawai_id' => $adminPegawai->id,
+            'username' => fake()->unique()->userName(),
+            'email' => fake()->unique()->safeEmail(),
+            'firebase_uid' => fake()->unique()->uuid(),
+            'aktif' => true,
+        ]);
+        PenempatanPegawai::create([
+            'pegawai_id' => $adminPegawai->id,
+            'unit_id' => $fixture['satker']->id,
+            'mulai' => today()->subYear()->toDateString(),
+            'selesai' => null,
+        ]);
+        \App\Models\UserRoleScope::create([
+            'user_id' => $adminUser->id,
+            'role_id' => $adminRole->id,
+            'unit_id' => $fixture['satker']->id,
+            'mulai' => now()->subDay(),
+            'selesai' => null,
+        ]);
+
+        \App\Models\UserRoleScope::create([
+            'user_id' => $fixture['user']->id,
+            'role_id' => $staffRole->id,
+            'unit_id' => $fixture['unit_asal']->id,
+            'mulai' => now()->subDay(),
+            'selesai' => null,
+        ]);
+
+        Sanctum::actingAs($adminUser);
+
+        $optionsResponse = $this->getJson(
+            '/api/v1/pengajuan-pemindahan/unit-options?pegawai_id='.$fixture['pegawai']->id
+        )->assertOk();
+
+        $optionIds = collect($optionsResponse->json('data'))->pluck('id')->all();
+        $this->assertContains($fixture['satker']->id, $optionIds);
+        $this->assertContains($fixture['unit_tujuan']->id, $optionIds);
+        $this->assertNotContains($fixture['unit_asal']->id, $optionIds);
+
+        $submitResponse = $this->postJson('/api/v1/pengajuan-pemindahan', [
+            'pegawai_id' => $fixture['pegawai']->id,
+            'unit_tujuan_id' => $fixture['unit_tujuan']->id,
+            'tanggal_efektif' => today()->addMonth()->toDateString(),
+            'catatan' => 'Mutasi pegawai oleh Admin Satker',
+            'dokumen' => UploadedFile::fake()->create('sk-mutasi-target.pdf', 100, 'application/pdf'),
+        ])->assertCreated();
+
+        $submissionId = (int) $submitResponse->json('data.id');
+        $submission = PengajuanPemindahan::findOrFail($submissionId);
+        $this->assertSame($fixture['pegawai']->id, $submission->pegawai_id);
+        $this->assertSame($adminUser->id, $submission->diajukan_oleh);
+        $this->assertSame($fixture['unit_asal']->id, $submission->unit_asal_id);
+
+        $this->getJson('/api/v1/pengajuan-pemindahan')
+            ->assertOk()
+            ->assertJsonFragment(['id' => $submissionId]);
+
+        $this->postJson('/api/v1/administrasi/pengajuan-pemindahan/'.$submissionId.'/setujui', [
+            'role_code' => 'KABID',
+            'unit_scope_id' => $fixture['unit_tujuan']->id,
+            'catatan' => 'Disetujui admin satker',
+        ])->assertOk()
+            ->assertJsonPath('data.status', PengajuanPemindahan::STATUS_DISETUJUI);
+    }
+
+    public function test_admin_satker_cannot_submit_mutation_for_cross_satker_pegawai_or_approve_own_transfer(): void
+    {
+        Storage::fake('local');
+        $fixture = $this->createFixture();
+        $otherFixture = $this->createFixture();
+
+        $adminRole = \App\Models\Role::firstOrCreate(
+            ['kode' => 'ADMIN_SATKER'],
+            ['nama' => 'Admin Satker']
+        );
+        \App\Models\Role::firstOrCreate(
+            ['kode' => 'KABID'],
+            ['nama' => 'Kabid']
+        );
+
+        $adminPegawai = Pegawai::create([
+            'nip' => fake()->unique()->numerify('198#########'),
+            'nama' => 'Admin Satker Asal',
+            'email_kontak' => null,
+            'jenis_kepegawaian' => 'PNS',
+            'aktif' => true,
+        ]);
+        $adminUser = User::create([
+            'pegawai_id' => $adminPegawai->id,
+            'username' => fake()->unique()->userName(),
+            'email' => fake()->unique()->safeEmail(),
+            'firebase_uid' => fake()->unique()->uuid(),
+            'aktif' => true,
+        ]);
+        PenempatanPegawai::create([
+            'pegawai_id' => $adminPegawai->id,
+            'unit_id' => $fixture['satker']->id,
+            'mulai' => today()->subYear()->toDateString(),
+            'selesai' => null,
+        ]);
+        \App\Models\UserRoleScope::create([
+            'user_id' => $adminUser->id,
+            'role_id' => $adminRole->id,
+            'unit_id' => $fixture['satker']->id,
+            'mulai' => now()->subDay(),
+            'selesai' => null,
+        ]);
+
+        Sanctum::actingAs($adminUser);
+
+        $this->getJson(
+            '/api/v1/pengajuan-pemindahan/unit-options?pegawai_id='.$otherFixture['pegawai']->id
+        )->assertOk()
+            ->assertJsonCount(0, 'data');
+
+        $this->postJson('/api/v1/pengajuan-pemindahan', [
+            'pegawai_id' => $otherFixture['pegawai']->id,
+            'unit_tujuan_id' => $otherFixture['unit_tujuan']->id,
+            'tanggal_efektif' => today()->addMonth()->toDateString(),
+            'dokumen' => UploadedFile::fake()->create('sk-cross.pdf', 100, 'application/pdf'),
+        ])->assertUnprocessable()
+            ->assertJsonFragment([
+                'message' => 'Pegawai yang dipilih berada di luar cakupan Satuan Kerja Anda.',
+            ]);
+
+        $selfSubmission = $this->postJson('/api/v1/pengajuan-pemindahan', [
+            'pegawai_id' => $adminPegawai->id,
+            'unit_tujuan_id' => $fixture['unit_tujuan']->id,
+            'tanggal_efektif' => today()->addMonth()->toDateString(),
+            'dokumen' => UploadedFile::fake()->create('sk-self.pdf', 100, 'application/pdf'),
+        ])->assertCreated();
+
+        $selfSubmissionId = (int) $selfSubmission->json('data.id');
+
+        $this->postJson('/api/v1/administrasi/pengajuan-pemindahan/'.$selfSubmissionId.'/setujui', [
+            'role_code' => 'KABID',
+            'unit_scope_id' => $fixture['unit_tujuan']->id,
+        ])->assertUnprocessable()
+            ->assertJsonFragment([
+                'message' => 'Admin Satker tidak diperbolehkan menyetujui pengajuan pemindahan milik sendiri.',
+            ]);
+    }
 }

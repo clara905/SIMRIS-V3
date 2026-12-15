@@ -19,10 +19,18 @@ class ProgresPenangananController extends Controller
         RencanaPenanganan $rencana,
     ): JsonResponse {
         try {
+            $payload = $request->validated();
+            if ($request->hasFile('file')) {
+                $payload['file'] = $request->file('file');
+            }
+            if ($request->hasFile('bukti_files')) {
+                $payload['bukti_files'] = $request->file('bukti_files');
+            }
+
             $progress = $this->service->create(
                 $rencana,
                 $request->user(),
-                $request->validated(),
+                $payload,
             );
 
             return response()->json([

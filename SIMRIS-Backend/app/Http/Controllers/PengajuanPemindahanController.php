@@ -29,7 +29,30 @@ class PengajuanPemindahanController extends Controller
     {
         Gate::authorize('viewAny', PengajuanPemindahan::class);
 
-        $pegawaiId = $request->user()->pegawai_id;
+        $user = $request->user();
+        $pegawaiId = $user->pegawai_id;
+        $isAdminSatker = Gate::allows('viewAdminList', PengajuanPemindahan::class);
+
+        $dueQuery = PengajuanPemindahan::query()
+            ->where('status', PengajuanPemindahan::STATUS_DISETUJUI)
+            ->whereNull('diaktifkan_pada')
+            ->whereDate('tanggal_efektif', '<=', today()->toDateString())
+            ->where(function ($builder) use ($pegawaiId, $user, $isAdminSatker) {
+                if ($pegawaiId) {
+                    $builder->where('pegawai_id', $pegawaiId);
+                    if ($isAdminSatker) {
+                        $builder->orWhere('diajukan_oleh', $user->id);
+                    }
+                } elseif ($isAdminSatker) {
+                    $builder->where('diajukan_oleh', $user->id);
+                } else {
+                    $builder->whereRaw('1 = 0');
+                }
+            });
+
+        if ($dueQuery->exists()) {
+            app(\App\Services\PengajuanPemindahanActivationService::class)->activateDue();
+        }
 
         $pengajuan = PengajuanPemindahan::query()
             ->with([
@@ -40,7 +63,18 @@ class PengajuanPemindahanController extends Controller
                 'pengaju',
                 'pemroses',
             ])
-            ->where('pegawai_id', $pegawaiId)
+            ->where(function ($builder) use ($pegawaiId, $user, $isAdminSatker) {
+                if ($pegawaiId) {
+                    $builder->where('pegawai_id', $pegawaiId);
+                    if ($isAdminSatker) {
+                        $builder->orWhere('diajukan_oleh', $user->id);
+                    }
+                } elseif ($isAdminSatker) {
+                    $builder->where('diajukan_oleh', $user->id);
+                } else {
+                    $builder->whereRaw('1 = 0');
+                }
+            })
             ->orderByDesc('diajukan_pada')
             ->paginate(15);
 
@@ -51,7 +85,11 @@ class PengajuanPemindahanController extends Controller
     {
         Gate::authorize('viewAny', PengajuanPemindahan::class);
 
-        $units = $this->service->getInternalUnitOptions($request->user());
+        $targetPegawaiId = $request->filled('pegawai_id')
+            ? (int) $request->input('pegawai_id')
+            : null;
+
+        $units = $this->service->getInternalUnitOptions($request->user(), $targetPegawaiId);
 
         return UnitOrganisasiResource::collection($units);
     }
@@ -178,12 +216,17 @@ class PengajuanPemindahanController extends Controller
         Gate::authorize('create', PengajuanPemindahan::class);
 
         try {
+            $targetPegawaiId = $request->filled('pegawai_id')
+                ? (int) $request->validated('pegawai_id')
+                : null;
+
             $pengajuan = $this->service->create(
                 $request->user(),
                 (int) $request->validated('unit_tujuan_id'),
                 $request->validated('tanggal_efektif'),
                 $request->file('dokumen'),
                 $request->validated('catatan'),
+                $targetPegawaiId,
             );
 
             return (new PengajuanPemindahanResource($pengajuan))

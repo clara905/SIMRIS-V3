@@ -629,4 +629,69 @@ class DokumenApiTest extends TestCase
             ->assertOk()
             ->assertJsonCount(2, 'data');
     }
+
+    public function test_super_admin_and_leadership_can_examine_documents_while_staff_and_kasub_are_forbidden(): void
+    {
+        $satker = $this->createUnit('SATKER');
+        $bidang = $this->createUnit('BIDANG', $satker->id);
+        $subbidang = $this->createUnit('SUBBIDANG', $bidang->id);
+        $otherSatker = $this->createUnit('SATKER');
+        $otherSub = $this->createUnit('SUBBIDANG', $otherSatker->id);
+
+        $superAdmin = $this->createUserWithRole('SUPER_ADMIN', null);
+        $kabid = $this->createUserWithRole('KABID', $bidang);
+        $kasub = $this->createUserWithRole('KASUB', $subbidang);
+        $staff = $this->createUserWithRole('STAFF', $subbidang);
+
+        $docSub = $this->createDocument($subbidang, $kasub);
+        $docOther = $this->createDocument($otherSub, $kasub);
+
+        // STAFF dan KASUB dilarang memeriksa/ACC dokumen
+        Sanctum::actingAs($staff);
+        $this->patchJson("/api/v1/dokumen/{$docSub->id}/pemeriksaan", [
+            'status_pemeriksaan' => 'DITERIMA',
+        ])->assertForbidden();
+
+        Sanctum::actingAs($kasub);
+        $this->patchJson("/api/v1/dokumen/{$docSub->id}/pemeriksaan", [
+            'status_pemeriksaan' => 'DITERIMA',
+        ])->assertForbidden();
+
+        // KABID ditolak saat menolak tanpa catatan, dan dilarang memeriksa dokumen unit lain
+        Sanctum::actingAs($kabid);
+        $this->patchJson("/api/v1/dokumen/{$docSub->id}/pemeriksaan", [
+            'status_pemeriksaan' => 'DITOLAK',
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('catatan');
+
+        $this->patchJson("/api/v1/dokumen/{$docOther->id}/pemeriksaan", [
+            'status_pemeriksaan' => 'DITERIMA',
+        ])->assertForbidden();
+
+        // KABID bisa menolak dengan catatan
+        $this->patchJson("/api/v1/dokumen/{$docSub->id}/pemeriksaan", [
+            'status_pemeriksaan' => 'DITOLAK',
+            'catatan' => 'Scan dokumen tidak terbaca.',
+        ])->assertOk()
+            ->assertJsonPath('data.status_pemeriksaan', 'DITOLAK');
+
+        // SUPER_ADMIN dapat menerima dokumen unit mana pun dan filter status_pemeriksaan bekerja
+        Sanctum::actingAs($superAdmin);
+        $this->patchJson("/api/v1/dokumen/{$docOther->id}/pemeriksaan", [
+            'status_pemeriksaan' => 'DITERIMA',
+            'catatan' => 'Dokumen valid.',
+        ])->assertOk()
+            ->assertJsonPath('data.status_pemeriksaan', 'DITERIMA');
+
+        $this->getJson('/api/v1/dokumen?status_pemeriksaan=DITERIMA')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $docOther->id);
+
+        $this->assertDatabaseHas('log_audit', [
+            'aksi' => 'PERIKSA_DOKUMEN',
+            'entitas' => 'dokumen',
+            'entitas_id' => $docOther->id,
+        ]);
+    }
 }

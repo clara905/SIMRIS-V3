@@ -314,6 +314,31 @@ class DokumenService
         return $updated;
     }
 
+    public function examine(Dokumen $dokumen, string $statusPemeriksaan, ?string $catatan = null): Dokumen
+    {
+        return DB::transaction(function () use ($dokumen, $statusPemeriksaan, $catatan): Dokumen {
+            $locked = Dokumen::query()->lockForUpdate()->findOrFail($dokumen->id);
+            $oldStatus = $locked->status_pemeriksaan;
+
+            $locked->update([
+                'status_pemeriksaan' => $statusPemeriksaan,
+            ]);
+
+            $fresh = $locked->fresh(['unitPemilik', 'pembuat']);
+
+            app(AuditService::class)->record(
+                'PERIKSA_DOKUMEN',
+                'dokumen',
+                (int) $fresh->id,
+                ['status_pemeriksaan' => $oldStatus],
+                ['status_pemeriksaan' => $statusPemeriksaan],
+                $catatan ? trim($catatan) : "Pemeriksaan dokumen: {$statusPemeriksaan}."
+            );
+
+            return $fresh;
+        });
+    }
+
     public function delete(Dokumen $dokumen): void
     {
         $inUse = DB::table('sop_versi')->where('dokumen_id', $dokumen->id)->exists()

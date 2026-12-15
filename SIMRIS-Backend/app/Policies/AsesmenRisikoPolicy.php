@@ -28,7 +28,18 @@ class AsesmenRisikoPolicy
                 return true;
             }
 
-            return in_array((int) $asesmen->unit_id, $unitIds, true);
+            if (! in_array((int) $asesmen->unit_id, $unitIds, true)) {
+                return false;
+            }
+
+            if (
+                $this->isActiveRoleStaff($user)
+                && (int) $asesmen->dibuat_oleh !== (int) $user->id
+            ) {
+                return false;
+            }
+
+            return true;
         } catch (LogicException) {
             return false;
         }
@@ -65,7 +76,18 @@ class AsesmenRisikoPolicy
                 return true;
             }
 
-            return in_array((int) $asesmen->unit_id, $unitIds, true);
+            if (! in_array((int) $asesmen->unit_id, $unitIds, true)) {
+                return false;
+            }
+
+            if (
+                $this->isActiveRoleStaff($user)
+                && (int) $asesmen->dibuat_oleh !== (int) $user->id
+            ) {
+                return false;
+            }
+
+            return true;
         } catch (LogicException) {
             return false;
         }
@@ -74,5 +96,14 @@ class AsesmenRisikoPolicy
     public function revise(User $user, AsesmenRisiko $asesmen): bool
     {
         return $this->update($user, $asesmen);
+    }
+
+    private function isActiveRoleStaff(User $user): bool
+    {
+        try {
+            return $this->roleScopeService->getActiveRoleCode($user) === 'STAFF';
+        } catch (LogicException) {
+            return false;
+        }
     }
 }

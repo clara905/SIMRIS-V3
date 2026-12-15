@@ -141,7 +141,7 @@ export const StaffReferensiPage: React.FC = () => {
           }`}
         >
           <ShieldCheck className="w-4 h-4" />
-          Kontrol Keamanan & SOP
+          SOP Kontrol Keamanan
         </button>
       </div>
 
@@ -304,124 +304,120 @@ export const StaffReferensiPage: React.FC = () => {
         </Card>
       )}
 
-      {/* TAB 3: KONTROL & SOP */}
+      {/* TAB 3: SOP KONTROL KEAMANAN (TERPADU) */}
       {activeTab === 'kontrol' && (
         <div className="space-y-6">
-          {/* Kontrol Keamanan */}
           <Card className="border border-gray-200 shadow-2xs">
             <CardHeader className="py-3 px-4 border-b">
-              <CardTitle className="text-sm font-bold text-gray-900">Daftar Kontrol Keamanan Terpasang</CardTitle>
+              <CardTitle className="text-sm font-bold text-gray-900">SOP Kontrol Keamanan Unit</CardTitle>
               <CardDescription className="text-xs">
-                Mitigasi keamanan informasi yang aktif diterapkan di unit kerja.
+                Pedoman operasional standar dan klausul kontrol keamanan informasi yang aktif di unit kerja.
               </CardDescription>
             </CardHeader>
             <div className="overflow-x-auto">
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="w-32">Kode Kontrol</TableHead>
-                    <TableHead>Nama Kontrol</TableHead>
-                    <TableHead className="w-32">Tipe</TableHead>
+                    <TableHead className="w-32">Kode</TableHead>
+                    <TableHead>Judul SOP Kontrol Keamanan</TableHead>
+                    <TableHead className="w-32">Jenis</TableHead>
                     <TableHead className="w-28 text-center">Status</TableHead>
-                    <TableHead>Standar Acuan</TableHead>
+                    <TableHead className="w-52">Standar / Versi</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {isKontrolLoading ? (
+                  {isSopLoading || isKontrolLoading ? (
                     <TableRow><TableCell colSpan={5}><Skeleton className="h-20 w-full" /></TableCell></TableRow>
-                  ) : kontrolList.length === 0 ? (
-                    <TableRow><TableCell colSpan={5} className="text-center py-6 text-gray-500">Belum ada kontrol terdaftar</TableCell></TableRow>
-                  ) : (
-                    kontrolList.map((k: any) => (
-                      <TableRow key={k.id}>
-                        <TableCell className="font-mono text-xs font-semibold">{k.kode || k.kode_kontrol || '-'}</TableCell>
-                        <TableCell>
-                          <div className="font-medium text-xs text-gray-900">{k.nama}</div>
-                          {k.deskripsi && <div className="text-[11px] text-gray-500 line-clamp-1">{k.deskripsi}</div>}
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant="outline" className="text-[10px] bg-slate-50 text-slate-700">
-                            {k.jenis || k.tipe_kontrol || '-'}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="text-center">
-                          <Badge
-                            variant="outline"
-                            className={`text-[10px] ${
-                              k.aktif !== false
-                                ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
-                                : 'bg-slate-100 text-slate-600 border-slate-300'
-                            }`}
-                          >
-                            {k.aktif !== false ? 'AKTIF' : 'NONAKTIF'}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="text-xs text-gray-600">
-                          {k.standar?.nama || k.standar_kontrol?.nama || '-'}
-                        </TableCell>
-                      </TableRow>
-                    ))
-                  )}
-                </TableBody>
-              </Table>
-            </div>
-          </Card>
+                  ) : (() => {
+                    const qLower = searchQuery.trim().toLowerCase()
+                    const merged = sopList
+                      .map((s: any) => ({
+                        id: `sop-${s.id}`,
+                        kode: s.kode || '-',
+                        judul: s.judul,
+                        deskripsi: s.deskripsi,
+                        jenis: s.kontrol?.jenis || s.versi?.[0]?.controls?.[0]?.jenis || 'PREVENTIF',
+                        standar: s.kontrol?.standar?.nama || s.versi?.[0]?.controls?.[0]?.standar?.nama || null,
+                        latestVersi: Array.isArray(s.versi) && s.versi.length > 0 ? s.versi[s.versi.length - 1] : null,
+                        aktif: s.aktif !== false,
+                      }))
+                      .concat(
+                        kontrolList
+                          .filter(
+                            (k: any) =>
+                              !sopList.some(
+                                (s: any) =>
+                                  String(s.kode || '').toLowerCase() === String(k.kode || '').toLowerCase() &&
+                                  Number(s.unit_pemilik_id) === Number(k.unit_pemilik_id)
+                              )
+                          )
+                          .map((k: any) => ({
+                            id: `ctrl-${k.id}`,
+                            kode: k.kode || k.kode_kontrol || '-',
+                            judul: k.nama,
+                            deskripsi: k.deskripsi,
+                            jenis: k.jenis || k.tipe_kontrol || 'PREVENTIF',
+                            standar: k.standar?.nama || k.standar_kontrol?.nama || null,
+                            latestVersi: null,
+                            aktif: k.aktif !== false,
+                          }))
+                      )
+                      .filter(
+                        (item: any) =>
+                          !qLower ||
+                          String(item.kode).toLowerCase().includes(qLower) ||
+                          String(item.judul).toLowerCase().includes(qLower) ||
+                          String(item.deskripsi || '').toLowerCase().includes(qLower)
+                      )
 
-          {/* Standar Operasional Prosedur (SOP) */}
-          <Card className="border border-gray-200 shadow-2xs">
-            <CardHeader className="py-3 px-4 border-b">
-              <CardTitle className="text-sm font-bold text-gray-900">Standar Operasional Prosedur (SOP)</CardTitle>
-              <CardDescription className="text-xs">
-                Pedoman operasional standar penanganan insiden dan keamanan sistem.
-              </CardDescription>
-            </CardHeader>
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="w-32">Nomor SOP</TableHead>
-                    <TableHead>Judul SOP</TableHead>
-                    <TableHead className="w-24 text-center">Status</TableHead>
-                    <TableHead className="w-48">Kategori</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {isSopLoading ? (
-                    <TableRow><TableCell colSpan={4}><Skeleton className="h-20 w-full" /></TableCell></TableRow>
-                  ) : sopList.length === 0 ? (
-                    <TableRow><TableCell colSpan={4} className="text-center py-6 text-gray-500">Belum ada SOP aktif</TableCell></TableRow>
-                  ) : (
-                    sopList.map((s: any) => {
-                      const latestVersi = Array.isArray(s.versi) && s.versi.length > 0 ? s.versi[s.versi.length - 1] : null
-                      const sopStatus = latestVersi?.status || (s.aktif !== false ? 'AKTIF' : 'NONAKTIF')
+                    if (merged.length === 0) {
                       return (
-                        <TableRow key={s.id}>
-                          <TableCell className="font-mono text-xs font-semibold">{s.kode || s.nomor_sop || '-'}</TableCell>
+                        <TableRow>
+                          <TableCell colSpan={5} className="text-center py-6 text-gray-500">
+                            Belum ada SOP kontrol keamanan terdaftar
+                          </TableCell>
+                        </TableRow>
+                      )
+                    }
+
+                    return merged.map((item: any) => {
+                      const statusLabel = item.latestVersi?.status || (item.aktif ? 'AKTIF' : 'NONAKTIF')
+                      return (
+                        <TableRow key={item.id}>
+                          <TableCell className="font-mono text-xs font-semibold">{item.kode}</TableCell>
                           <TableCell>
-                            <div className="font-medium text-xs text-gray-900">{s.judul}</div>
-                            {(s.deskripsi || s.tujuan) && (
-                              <div className="text-[11px] text-gray-500 line-clamp-1">{s.deskripsi || s.tujuan}</div>
+                            <div className="font-medium text-xs text-gray-900">{item.judul}</div>
+                            {item.deskripsi && (
+                              <div className="text-[11px] text-gray-500 line-clamp-1">{item.deskripsi}</div>
                             )}
+                          </TableCell>
+                          <TableCell>
+                            <Badge variant="outline" className="text-[10px] bg-slate-50 text-slate-700">
+                              {item.jenis}
+                            </Badge>
                           </TableCell>
                           <TableCell className="text-center">
                             <Badge
                               variant="outline"
                               className={`text-[10px] ${
-                                sopStatus === 'AKTIF'
+                                statusLabel === 'AKTIF'
                                   ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
                                   : 'bg-gray-50 text-gray-600 border-gray-300'
                               }`}
                             >
-                              {sopStatus}
+                              {statusLabel}
                             </Badge>
                           </TableCell>
                           <TableCell className="text-xs text-gray-600">
-                            {latestVersi ? `Versi ${latestVersi.nomor_versi}` : s.unit?.nama || 'Operasional'}
+                            <div>{item.standar || 'Standar Unit'}</div>
+                            {item.latestVersi && (
+                              <div className="text-[11px] text-gray-400">Versi {item.latestVersi.nomor_versi}</div>
+                            )}
                           </TableCell>
                         </TableRow>
                       )
                     })
-                  )}
+                  })()}
                 </TableBody>
               </Table>
             </div>

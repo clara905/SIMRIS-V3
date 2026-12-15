@@ -81,6 +81,30 @@ class DokumenPolicy
         return $this->canManageDocument($user, $dokumen);
     }
 
+    public function examine(User $user, Dokumen $dokumen): bool
+    {
+        try {
+            $role = $this->roleScopeService->getActiveRoleCode($user);
+
+            if (! in_array($role, ['SUPER_ADMIN', 'KASATKER', 'KABID'], true)) {
+                return false;
+            }
+
+            $unit = $dokumen->unitPemilik;
+            if (! $unit || ! $unit->aktif) {
+                return false;
+            }
+
+            $visibleIds = $this->unitAccessService
+                ->getGovernanceReadableUnitIds($user);
+
+            return $visibleIds === null
+                || in_array((int) $dokumen->unit_pemilik_id, $visibleIds, true);
+        } catch (LogicException) {
+            return false;
+        }
+    }
+
     private function canManageDocument(User $user, Dokumen $dokumen): bool
     {
         try {

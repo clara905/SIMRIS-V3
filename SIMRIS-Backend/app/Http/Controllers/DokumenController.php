@@ -34,6 +34,7 @@ class DokumenController extends Controller
         $validated = $request->validate([
             'unit_id' => ['sometimes', 'integer'],
             'jenis' => ['sometimes', 'nullable', 'string', 'max:100'],
+            'status_pemeriksaan' => ['sometimes', 'nullable', 'string', 'in:MENUNGGU_PEMERIKSAAN,DITERIMA,DITOLAK'],
             'q' => ['sometimes', 'nullable', 'string', 'max:255'],
             'search' => ['sometimes', 'nullable', 'string', 'max:255'],
         ]);
@@ -75,6 +76,11 @@ class DokumenController extends Controller
         $jenisFilter = trim((string) ($validated['jenis'] ?? ''));
         if ($jenisFilter !== '' && strtoupper($jenisFilter) !== 'ALL') {
             $query->whereRaw('UPPER(jenis) = ?', [strtoupper($jenisFilter)]);
+        }
+
+        $statusFilter = trim((string) ($validated['status_pemeriksaan'] ?? ''));
+        if ($statusFilter !== '' && strtoupper($statusFilter) !== 'ALL') {
+            $query->where('status_pemeriksaan', strtoupper($statusFilter));
         }
 
         $searchKeyword = trim((string) ($validated['q'] ?? $validated['search'] ?? ''));
@@ -211,6 +217,31 @@ class DokumenController extends Controller
         }
 
         return new DokumenResource($updated);
+    }
+
+    public function examine(Request $request, Dokumen $dokumen)
+    {
+        Gate::authorize('examine', $dokumen);
+
+        $validated = $request->validate([
+            'status_pemeriksaan' => ['required', 'string', 'in:DITERIMA,DITOLAK'],
+            'catatan' => ['nullable', 'string', 'max:1000', 'required_if:status_pemeriksaan,DITOLAK'],
+        ], [
+            'catatan.required_if' => 'Catatan alasan wajib diisi jika dokumen ditolak.',
+        ]);
+
+        $updated = $this->dokumenService->examine(
+            $dokumen,
+            $validated['status_pemeriksaan'],
+            $validated['catatan'] ?? null
+        );
+
+        return response()->json([
+            'message' => $validated['status_pemeriksaan'] === 'DITERIMA'
+                ? 'Dokumen berhasil diperiksa dan dinyatakan DITERIMA.'
+                : 'Dokumen dinyatakan DITOLAK.',
+            'data' => new DokumenResource($updated),
+        ]);
     }
 
     public function destroy(Dokumen $dokumen)

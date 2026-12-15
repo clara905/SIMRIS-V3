@@ -41,8 +41,21 @@ class RisikoPolicy
 
             $unitId = $risiko->asesmen?->unit_id;
 
-            return $unitId !== null
-                && in_array((int) $unitId, $unitIds, true);
+            if (
+                $unitId === null
+                || ! in_array((int) $unitId, $unitIds, true)
+            ) {
+                return false;
+            }
+
+            if (
+                $role === 'STAFF'
+                && (int) $risiko->asesmen?->dibuat_oleh !== (int) $user->id
+            ) {
+                return false;
+            }
+
+            return true;
         } catch (LogicException) {
             return false;
         }
@@ -51,9 +64,11 @@ class RisikoPolicy
     public function createPenilaian(User $user, Risiko $risiko): bool
     {
         try {
+            $role = $this->roleScopeService->getActiveRoleCode($user);
+
             if (
                 ! in_array(
-                    $this->roleScopeService->getActiveRoleCode($user),
+                    $role,
                     ['STAFF', 'KASUB'],
                     true
                 )
@@ -65,9 +80,22 @@ class RisikoPolicy
                 ->getAccessibleUnitIds($user);
             $unitId = $risiko->asesmen?->unit_id;
 
-            return $unitIds !== null
-                && $unitId !== null
-                && in_array((int) $unitId, $unitIds, true);
+            if (
+                $unitIds === null
+                || $unitId === null
+                || ! in_array((int) $unitId, $unitIds, true)
+            ) {
+                return false;
+            }
+
+            if (
+                $role === 'STAFF'
+                && (int) $risiko->asesmen?->dibuat_oleh !== (int) $user->id
+            ) {
+                return false;
+            }
+
+            return true;
         } catch (LogicException) {
             return false;
         }
@@ -78,9 +106,11 @@ class RisikoPolicy
         AsesmenRisiko $asesmen
     ): bool {
         try {
+            $role = $this->roleScopeService->getActiveRoleCode($user);
+
             if (
                 ! in_array(
-                    $this->roleScopeService->getActiveRoleCode($user),
+                    $role,
                     ['STAFF', 'KASUB'],
                     true
                 )
@@ -91,8 +121,21 @@ class RisikoPolicy
             $unitIds = $this->unitAccessService
                 ->getAccessibleUnitIds($user);
 
-            return $unitIds !== null
-                && in_array((int) $asesmen->unit_id, $unitIds, true);
+            if (
+                $unitIds === null
+                || ! in_array((int) $asesmen->unit_id, $unitIds, true)
+            ) {
+                return false;
+            }
+
+            if (
+                $role === 'STAFF'
+                && (int) $asesmen->dibuat_oleh !== (int) $user->id
+            ) {
+                return false;
+            }
+
+            return true;
         } catch (LogicException) {
             return false;
         }

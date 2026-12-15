@@ -140,59 +140,54 @@ export const MitigasiPusatPage: React.FC<MitigasiPusatPageProps> = ({
     },
   })
 
-  // 5. Fetch Dokumen Unit untuk Lampiran Bukti
-  const { data: dokumenUnitList = [] } = useQuery({
-    queryKey: ['dokumen-unit-mitigasi'],
-    enabled: laporModalOpen,
-    queryFn: async () => {
-      const res = await api.get<ApiResponse<any[]>>('/dokumen', { params: { per_page: 100 } })
-      return res.data.data
-    },
-  })
-
   // Form Lapor Progres
   const [progresForm, setProgresForm] = useState({
     uraian: '',
     hasil: '',
     kendala: '',
     status: 'SEDANG_DILAKSANAKAN',
-    dokumen_id: '',
     keterangan_bukti: '',
   })
+  const [progresFile, setProgresFile] = useState<File | null>(null)
 
   // Form Alih PIC
   const [alihPicForm, setAlihPicForm] = useState({ pic_id: '' })
 
-  // Mutasi: Lapor Progres
+  // Mutasi: Lapor Progres (mendukung unggah file dokumen langsung oleh Staff)
   const laporProgresMutation = useMutation({
-    mutationFn: async ({ rencanaId, payload }: { rencanaId: number; payload: typeof progresForm }) => {
-      const body: any = {
-        uraian: payload.uraian,
-        hasil: payload.hasil,
-        kendala: payload.kendala,
-        status: payload.status,
+    mutationFn: async ({
+      rencanaId,
+      payload,
+      file,
+    }: {
+      rencanaId: number
+      payload: typeof progresForm
+      file: File | null
+    }) => {
+      const fd = new FormData()
+      fd.append('uraian', payload.uraian)
+      fd.append('hasil', payload.hasil)
+      fd.append('kendala', payload.kendala)
+      fd.append('status', payload.status)
+      if (file) {
+        fd.append('file', file)
+        if (payload.keterangan_bukti.trim()) {
+          fd.append('keterangan_bukti', payload.keterangan_bukti.trim())
+        }
       }
-      if (payload.dokumen_id && payload.keterangan_bukti) {
-        body.bukti = [
-          {
-            dokumen_id: Number(payload.dokumen_id),
-            keterangan: payload.keterangan_bukti,
-          },
-        ]
-      }
-      const res = await api.post(`/rencana-penanganan/${rencanaId}/progres`, body)
+      const res = await api.post(`/rencana-penanganan/${rencanaId}/progres`, fd)
       return res.data
     },
     onSuccess: () => {
       toast.success('Laporan progres mitigasi berhasil dicatat.')
       setLaporModalOpen(false)
       setSelectedRencana(null)
+      setProgresFile(null)
       setProgresForm({
         uraian: '',
         hasil: '',
         kendala: '',
         status: 'SEDANG_DILAKSANAKAN',
-        dokumen_id: '',
         keterangan_bukti: '',
       })
       invalidateSimrisDomains(queryClient, ['rencana-penanganan', 'asesmen', 'dashboard'])
@@ -380,12 +375,12 @@ export const MitigasiPusatPage: React.FC<MitigasiPusatPageProps> = ({
                                   size="sm"
                                   onClick={() => {
                                     setSelectedRencana(renc)
+                                    setProgresFile(null)
                                     setProgresForm({
                                       uraian: '',
                                       hasil: '',
                                       kendala: '',
                                       status: 'SEDANG_DILAKSANAKAN',
-                                      dokumen_id: '',
                                       keterangan_bukti: '',
                                     })
                                     setLaporModalOpen(true)
@@ -507,23 +502,33 @@ export const MitigasiPusatPage: React.FC<MitigasiPusatPageProps> = ({
                             {p.bukti && p.bukti.length > 0 && (
                               <div className="pt-2 border-t border-slate-200 mt-2 space-y-1">
                                 <span className="text-[10px] font-bold uppercase text-slate-500">Bukti Lampiran:</span>
-                                {p.bukti.map((b: any) => (
-                                  <div key={b.id} className="flex items-center justify-between bg-white p-1.5 rounded border border-slate-100">
-                                    <span className="text-[11px] text-slate-700 truncate max-w-[280px]">
-                                      {b.keterangan || b.dokumen?.judul || 'Dokumen Bukti'}
-                                    </span>
-                                    {b.dokumen_id && (
-                                      <Button
-                                        size="sm"
-                                        variant="ghost"
-                                        onClick={() => downloadAuthenticatedFile(`/dokumen/${b.dokumen_id}/download`, `Bukti-${b.dokumen_id}`)}
-                                        className="h-6 text-[10px] text-[#88131B]"
-                                      >
-                                        <Download className="w-3 h-3 mr-1" /> Unduh
-                                      </Button>
-                                    )}
-                                  </div>
-                                ))}
+                                {p.bukti.map((b: any, bIdx: number) => {
+                                  const docId = b.dokumen_id ?? b.id
+                                  const docLabel =
+                                    b.pivot?.keterangan ||
+                                    b.keterangan ||
+                                    b.nama_file_asli ||
+                                    b.dokumen?.judul ||
+                                    b.judul ||
+                                    'Dokumen Bukti'
+                                  return (
+                                    <div key={docId ?? bIdx} className="flex items-center justify-between bg-white p-1.5 rounded border border-slate-100">
+                                      <span className="text-[11px] text-slate-700 truncate max-w-[280px]">
+                                        {docLabel}
+                                      </span>
+                                      {docId && (
+                                        <Button
+                                          size="sm"
+                                          variant="ghost"
+                                          onClick={() => downloadAuthenticatedFile(`/dokumen/${docId}/download`, b.nama_file_asli || `Bukti-${docId}`)}
+                                          className="h-6 text-[10px] text-[#88131B]"
+                                        >
+                                          <Download className="w-3 h-3 mr-1" /> Unduh
+                                        </Button>
+                                      )}
+                                    </div>
+                                  )
+                                })}
                               </div>
                             )}
                           </div>
@@ -604,31 +609,24 @@ export const MitigasiPusatPage: React.FC<MitigasiPusatPageProps> = ({
               )}
             </div>
 
-            {/* Lampiran Dokumen Bukti (Opsional) */}
+            {/* Unggah Dokumen Bukti Langsung oleh Staff (Opsional) */}
             <div className="pt-2 border-t border-slate-100 space-y-2">
-              <span className="font-semibold text-slate-700 block">Lampirkan Dokumen Bukti (Opsional)</span>
-              <div>
-                <Select
-                  value={progresForm.dokumen_id}
-                  onValueChange={(val) => setProgresForm((prev) => ({ ...prev, dokumen_id: val }))}
-                >
-                  <SelectTrigger className="h-8 text-xs">
-                    <SelectValue placeholder="Pilih Dokumen Bukti Unit..." />
-                  </SelectTrigger>
-                  <SelectContent className="max-h-44">
-                    {dokumenUnitList.map((d: any) => (
-                      <SelectItem key={d.id} value={String(d.id)}>
-                        {d.kode || d.nomor_dokumen || `#${d.id}`} — {d.judul}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {progresForm.dokumen_id && (
+              <span className="font-semibold text-slate-700 block">
+                Unggah Dokumen Bukti Pelaksanaan (Opsional)
+              </span>
+              <p className="text-[11px] text-slate-500">
+                Format yang didukung: PDF, JPG, PNG, WEBP (maks. 10 MB).
+              </p>
+              <Input
+                type="file"
+                accept=".pdf,.jpg,.jpeg,.png,.webp"
+                onChange={(e) => setProgresFile(e.target.files?.[0] ?? null)}
+                className="h-9 text-xs cursor-pointer"
+              />
+              {progresFile && (
                 <div>
                   <Input
-                    placeholder="Keterangan dokumen bukti mitigasi..."
+                    placeholder="Keterangan dokumen bukti mitigasi (opsional)..."
                     value={progresForm.keterangan_bukti}
                     onChange={(e) => setProgresForm((prev) => ({ ...prev, keterangan_bukti: e.target.value }))}
                     className="h-8 text-xs"
@@ -647,6 +645,7 @@ export const MitigasiPusatPage: React.FC<MitigasiPusatPageProps> = ({
                   laporProgresMutation.mutate({
                     rencanaId: selectedRencana.id,
                     payload: progresForm,
+                    file: progresFile,
                   })
                 }
               }}

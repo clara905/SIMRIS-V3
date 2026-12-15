@@ -32,7 +32,10 @@ const RisikoPenilaianPage = lazy(() => import('@/pages/asesmen/RisikoPenilaianPa
 const RisikoKeputusanPage = lazy(() => import('@/pages/asesmen/RisikoKeputusanPage').then(m => ({ default: m.RisikoKeputusanPage })))
 const KasubPengajuanListPage = lazy(() => import('@/pages/kasub/KasubPengajuanListPage').then(m => ({ default: m.KasubPengajuanListPage })))
 const KasubPengajuanDetailPage = lazy(() => import('@/pages/kasub/KasubPengajuanDetailPage').then(m => ({ default: m.KasubPengajuanDetailPage })))
-const AntreanReviewPage = lazy(() => import('@/pages/asesmen/AntreanReviewPage').then(m => ({ default: m.AntreanReviewPage })))
+const ReviewAntreanPage = lazy(() => import('@/pages/review/ReviewAntreanPage').then(m => ({ default: m.ReviewAntreanPage })))
+const ReviewAsesmenDetailPage = lazy(() => import('@/pages/review/ReviewAsesmenDetailPage').then(m => ({ default: m.ReviewAsesmenDetailPage })))
+const StaffAsesmenListPage = lazy(() => import('@/pages/staff/StaffAsesmenListPage').then(m => ({ default: m.StaffAsesmenListPage })))
+const StaffAsesmenDetailPage = lazy(() => import('@/pages/staff/StaffAsesmenDetailPage').then(m => ({ default: m.StaffAsesmenDetailPage })))
 const MitigasiPusatPage = lazy(() => import('@/pages/mitigasi/MitigasiPusatPage').then(m => ({ default: m.MitigasiPusatPage })))
 const NotFoundPage = lazy(() => import('@/pages/common/NotFoundPage').then(m => ({ default: m.NotFoundPage })))
 
@@ -91,7 +94,7 @@ export const AppRoutes: React.FC = () => {
             path="/asesmen/antrean-review"
             element={
               role === 'KASUB' || role === 'KABID' || role === 'KASATKER' ? (
-                <AntreanReviewPage />
+                <ReviewAntreanPage />
               ) : (
                 <Navigate to="/dashboard" replace />
               )
@@ -101,7 +104,37 @@ export const AppRoutes: React.FC = () => {
             path="/antrean-review"
             element={
               role === 'KASUB' || role === 'KABID' || role === 'KASATKER' ? (
-                <AntreanReviewPage />
+                <ReviewAntreanPage />
+              ) : (
+                <Navigate to="/dashboard" replace />
+              )
+            }
+          />
+          <Route
+            path="/review/asesmen/:id"
+            element={
+              role === 'KASUB' || role === 'KABID' || role === 'KASATKER' ? (
+                <ReviewAsesmenDetailPage />
+              ) : (
+                <Navigate to="/dashboard" replace />
+              )
+            }
+          />
+          <Route
+            path="/review/asesmen/:id/risiko/:risikoId"
+            element={
+              role === 'KASUB' || role === 'KABID' || role === 'KASATKER' ? (
+                <RisikoDetailPage isStaffWorkspace={false} />
+              ) : (
+                <Navigate to="/dashboard" replace />
+              )
+            }
+          />
+          <Route
+            path="/review/asesmen/:id/risiko/:risikoId/keputusan"
+            element={
+              role === 'KASUB' || role === 'KABID' || role === 'KASATKER' ? (
+                <RisikoKeputusanPage isStaffWorkspace={false} />
               ) : (
                 <Navigate to="/dashboard" replace />
               )
@@ -147,6 +180,7 @@ export const AppRoutes: React.FC = () => {
             }
           />
           <Route path="/rencana-penanganan" element={<MitigasiPusatPage isStaffWorkspace={false} />} />
+          <Route path="/penanganan/:id" element={<Navigate to="/rencana-penanganan" replace />} />
 
           {/* Metode & Master Risiko (SUPER_ADMIN) */}
           <Route
@@ -247,7 +281,7 @@ export const AppRoutes: React.FC = () => {
           <Route
             path="/mutasi"
             element={
-              role === 'ADMIN_SATKER' ? (
+              role !== 'SUPER_ADMIN' ? (
                 <MutasiPage />
               ) : (
                 <Navigate to="/dashboard" replace />
@@ -257,7 +291,7 @@ export const AppRoutes: React.FC = () => {
           <Route
             path="/pengajuan-pemindahan"
             element={
-              role === 'ADMIN_SATKER' ? (
+              role !== 'SUPER_ADMIN' ? (
                 <MutasiPage />
               ) : (
                 <Navigate to="/dashboard" replace />
@@ -302,11 +336,11 @@ export const AppRoutes: React.FC = () => {
           }
         >
           <Route path="/staff/beranda" element={<StaffBerandaPage />} />
-          <Route path="/staff/asesmen" element={<AsesmenListPage isStaffWorkspace={true} />} />
-          <Route path="/staff/asesmen/:id" element={<AsesmenDetailPage isStaffWorkspace={true} />} />
+          <Route path="/staff/asesmen" element={<StaffAsesmenListPage />} />
+          <Route path="/staff/asesmen/:id" element={<StaffAsesmenDetailPage />} />
           <Route path="/staff/asesmen/:id/risiko/:risikoId" element={<RisikoDetailPage isStaffWorkspace={true} />} />
           <Route path="/staff/asesmen/:id/risiko/:risikoId/penilaian" element={<RisikoPenilaianPage isStaffWorkspace={true} />} />
-          <Route path="/staff/asesmen/:id/risiko/:risikoId/keputusan" element={<RisikoKeputusanPage isStaffWorkspace={true} />} />
+          <Route path="/staff/asesmen/:id/risiko/:risikoId/keputusan" element={<Navigate to="/staff/asesmen" replace />} />
           <Route path="/staff/mitigasi" element={<MitigasiPusatPage isStaffWorkspace={true} />} />
           <Route path="/staff/referensi" element={<StaffReferensiPage />} />
           <Route path="/staff/mutasi" element={<StaffMutasiPage />} />

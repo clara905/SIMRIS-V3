@@ -1,3 +1,5 @@
+import { getSpbeRawScore } from '@/lib/spbeMatrix'
+
 export interface NormalizedPenilaianItem {
   raw: any
   kemungkinan: number
@@ -54,7 +56,7 @@ function normalizePenilaianItem(p: any): NormalizedPenilaianItem | null {
   const kemungkinan = toSafeNumber(rawK)
   const dampak = toSafeNumber(rawD)
   const rawSkor = toSafeNumber(matriks?.skor ?? matriks?.skor_risiko ?? p.skor_risiko ?? p.skor ?? 0)
-  const skor = rawSkor > 0 ? rawSkor : kemungkinan > 0 && dampak > 0 ? kemungkinan * dampak : 0
+  const skor = rawSkor > 0 ? rawSkor : kemungkinan > 0 && dampak > 0 ? getSpbeRawScore(kemungkinan, dampak) : 0
 
   return {
     raw: p,

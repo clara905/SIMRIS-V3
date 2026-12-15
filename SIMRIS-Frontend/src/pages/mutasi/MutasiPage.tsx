@@ -51,7 +51,7 @@ import {
   Inbox,
   Send,
 } from 'lucide-react'
-import type { ApiResponse, PaginatedResponse, UnitOrganisasi } from '@/types/simris'
+import type { ApiResponse, PaginatedResponse, Pegawai, UnitOrganisasi } from '@/types/simris'
 import { sortUnitsHierarchically, formatUnitOptionLabel } from '@/lib/unitSort'
 
 export const MutasiPage: React.FC = () => {
@@ -79,6 +79,7 @@ export const MutasiPage: React.FC = () => {
   const [targetPengajuan, setTargetPengajuan] = useState<any | null>(null)
 
   // Form Ajukan Mutasi
+  const [formPegawaiId, setFormPegawaiId] = useState('')
   const [formUnitTujuan, setFormUnitTujuan] = useState('')
   const [formTanggalEfektif, setFormTanggalEfektif] = useState('')
   const [formCatatan, setFormCatatan] = useState('')
@@ -92,19 +93,90 @@ export const MutasiPage: React.FC = () => {
   const [approveCatatan, setApproveCatatan] = useState<string>('')
   const [rejectCatatan, setRejectCatatan] = useState<string>('')
 
-  // 1. Fetch Units untuk Pilihan Tujuan (Internal Satker)
-  const { data: rawUnits = [] } = useQuery({
-    queryKey: ['mutasi-unit-options'],
+  // 0. Fetch Daftar Pegawai Satker untuk Pilihan User yang Dipindahkan (ADMIN_SATKER)
+  const { data: pegawaiResponse } = useQuery({
+    queryKey: ['mutasi-pegawai-options'],
+    enabled: isAdminSatker,
     queryFn: async () => {
-      const res = await api.get<ApiResponse<UnitOrganisasi[]>>('/pengajuan-pemindahan/unit-options')
+      const res = await api.get<PaginatedResponse<Pegawai>>('/pegawai', {
+        params: { aktif: true, per_page: 100 },
+      })
+      return res.data
+    },
+  })
+
+  const eligiblePegawai = React.useMemo(
+    () => (pegawaiResponse?.data ?? []).filter((p) => p.aktif && p.penempatan?.unit_id),
+    [pegawaiResponse]
+  )
+
+  const selectedPegawai = React.useMemo(
+    () => eligiblePegawai.find((p) => String(p.id) === formPegawaiId) ?? null,
+    [eligiblePegawai, formPegawaiId]
+  )
+
+  // 1. Fetch Units untuk Pilihan Tujuan (Internal Satker)
+  const unitOptionsTargetId = isAdminSatker ? formPegawaiId : 'self'
+  const { data: rawUnits = [], isLoading: isUnitOptionsLoading } = useQuery({
+    queryKey: ['mutasi-unit-options', unitOptionsTargetId],
+    enabled: !isAdminSatker || Boolean(formPegawaiId),
+    queryFn: async () => {
+      const res = await api.get<ApiResponse<UnitOrganisasi[]>>('/pengajuan-pemindahan/unit-options', {
+        params: isAdminSatker && formPegawaiId ? { pegawai_id: formPegawaiId } : undefined,
+      })
+      return res.data.data
+    },
+  })
+
+  const { data: allOrgUnitsRaw = [] } = useQuery({
+    queryKey: ['mutasi-all-org-units'],
+    enabled: isAdminSatker,
+    queryFn: async () => {
+      const res = await api.get<ApiResponse<UnitOrganisasi[]>>('/unit-organisasi')
       return res.data.data
     },
   })
 
   const units = React.useMemo(() => sortUnitsHierarchically(rawUnits), [rawUnits])
+  const allOrgUnits = React.useMemo(
+    () => sortUnitsHierarchically(allOrgUnitsRaw.filter((u) => u.aktif !== false)),
+    [allOrgUnitsRaw]
+  )
+
+  const expectedScopeJenis = React.useMemo(() => {
+    switch (approveRoleCode) {
+      case 'KASATKER':
+        return 'SATKER'
+      case 'KABID':
+        return 'BIDANG'
+      case 'KASUB':
+      case 'STAFF':
+      default:
+        return 'SUBBIDANG'
+    }
+  }, [approveRoleCode])
+
+  const approveScopeUnits = React.useMemo(() => {
+    const source = allOrgUnits.length > 0 ? allOrgUnits : units
+    const filtered = source.filter((u) => u.jenis === expectedScopeJenis)
+    return filtered.length > 0 ? filtered : source
+  }, [allOrgUnits, units, expectedScopeJenis])
 
   useEffect(() => {
-    if (isAjukanOpen && units.length > 0 && !formUnitTujuan) {
+    if (!isSetujuiOpen) return
+    if (approveScopeUnits.length === 0) return
+    if (!approveScopeUnits.some((u) => String(u.id) === approveUnitScopeId)) {
+      setApproveUnitScopeId(String(approveScopeUnits[0].id))
+    }
+  }, [isSetujuiOpen, approveScopeUnits, approveUnitScopeId])
+
+  useEffect(() => {
+    if (!isAjukanOpen) return
+    if (units.length === 0) {
+      if (formUnitTujuan) setFormUnitTujuan('')
+      return
+    }
+    if (!units.some((u) => String(u.id) === formUnitTujuan)) {
       setFormUnitTujuan(String(units[0].id))
     }
   }, [isAjukanOpen, units, formUnitTujuan])
@@ -149,9 +221,7 @@ export const MutasiPage: React.FC = () => {
   // 5. Mutations
   const ajukanMutation = useMutation({
     mutationFn: async (formData: FormData) => {
-      return await api.post('/pengajuan-pemindahan', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-      })
+      return await api.post('/pengajuan-pemindahan', formData)
     },
     onSuccess: () => {
       toast.success('Permohonan mutasi internal Satker berhasil diajukan.')
@@ -226,6 +296,7 @@ export const MutasiPage: React.FC = () => {
   })
 
   const resetAjukanForm = () => {
+    setFormPegawaiId('')
     setFormUnitTujuan('')
     setFormTanggalEfektif('')
     setFormCatatan('')
@@ -237,17 +308,26 @@ export const MutasiPage: React.FC = () => {
     resetAjukanForm()
     const tomorrow = new Date(Date.now() + 86400000).toISOString().split('T')[0]
     setFormTanggalEfektif(tomorrow)
-    if (units.length > 0) setFormUnitTujuan(String(units[0].id))
+    if (!isAdminSatker && units.length > 0) setFormUnitTujuan(String(units[0].id))
     setIsAjukanOpen(true)
   }
 
   const handleSubmitAjukan = (e: React.FormEvent) => {
     e.preventDefault()
+    if (isAdminSatker && !formPegawaiId) {
+      toast.error('User / pegawai yang akan dipindahkan wajib dipilih.')
+      return
+    }
+    if (!formUnitTujuan) {
+      toast.error('Unit kerja tujuan wajib dipilih.')
+      return
+    }
     if (!formFile) {
       toast.error('Surat Keputusan (SK) mutasi wajib diunggah.')
       return
     }
     const fd = new FormData()
+    if (isAdminSatker && formPegawaiId) fd.append('pegawai_id', formPegawaiId)
     fd.append('unit_tujuan_id', formUnitTujuan)
     fd.append('tanggal_efektif', formTanggalEfektif)
     if (formCatatan) fd.append('catatan', formCatatan)
@@ -381,6 +461,12 @@ export const MutasiPage: React.FC = () => {
                           })()}
                         </TableCell>
                         <TableCell className="text-xs">
+                          {m.pegawai && (
+                            <div className="text-[11px] font-medium text-slate-600 mb-0.5">
+                              {m.pegawai.nama}
+                              {m.pegawai.nip ? ` (${m.pegawai.nip})` : ''}
+                            </div>
+                          )}
                           <div className="font-semibold text-slate-800">
                             {m.unit_asal?.nama || `Unit #${m.unit_asal_id}`} &rarr;{' '}
                             <span className="text-[#88131B]">{m.unit_tujuan?.nama || `Unit #${m.unit_tujuan_id}`}</span>
@@ -556,11 +642,75 @@ export const MutasiPage: React.FC = () => {
           </DialogHeader>
 
           <form onSubmit={handleSubmitAjukan} className="space-y-3.5 pt-2">
+            {isAdminSatker ? (
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-slate-700">
+                  User / Pegawai yang Dipindahkan <span className="text-red-600">*</span>
+                </label>
+                <Select
+                  value={formPegawaiId}
+                  onValueChange={(val) => {
+                    setFormPegawaiId(val)
+                    setFormUnitTujuan('')
+                  }}
+                >
+                  <SelectTrigger className="h-9 text-xs">
+                    <SelectValue placeholder="Pilih user / pegawai yang akan dipindahkan" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {eligiblePegawai.map((p) => (
+                      <SelectItem key={p.id} value={String(p.id)}>
+                        {p.nama} ({p.nip}){p.penempatan?.unit ? ` — ${p.penempatan.unit.nama}` : ''}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {selectedPegawai?.penempatan?.unit && (
+                  <p className="text-[11px] text-slate-500">
+                    Unit saat ini:{' '}
+                    <span className="font-medium text-slate-700">
+                      {selectedPegawai.penempatan.unit.kode} — {selectedPegawai.penempatan.unit.nama}
+                    </span>
+                  </p>
+                )}
+                {formErrors.pegawai_id && <p className="text-[11px] text-red-600">{formErrors.pegawai_id}</p>}
+              </div>
+            ) : (
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-slate-700">Pegawai yang Dipindahkan</label>
+                <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
+                  <div className="font-semibold text-slate-900">
+                    {session?.pegawai?.nama || session?.user?.username || '-'}
+                    {session?.pegawai?.nip ? ` (${session.pegawai.nip})` : ''}
+                  </div>
+                  {session?.pegawai?.penempatan?.unit && (
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      Unit saat ini: {session.pegawai.penempatan.unit.kode} — {session.pegawai.penempatan.unit.nama}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
             <div className="space-y-1">
               <label className="text-xs font-semibold text-slate-700">Unit Kerja Tujuan</label>
-              <Select value={formUnitTujuan} onValueChange={setFormUnitTujuan}>
+              <Select
+                value={formUnitTujuan}
+                onValueChange={setFormUnitTujuan}
+                disabled={isAdminSatker && !formPegawaiId}
+              >
                 <SelectTrigger className="h-9 text-xs">
-                  <SelectValue placeholder="Pilih unit tujuan" />
+                  <SelectValue
+                    placeholder={
+                      isAdminSatker && !formPegawaiId
+                        ? 'Pilih pegawai terlebih dahulu'
+                        : isUnitOptionsLoading
+                          ? 'Memuat daftar unit tujuan...'
+                          : units.length === 0
+                            ? 'Tidak ada unit tujuan lain dalam Satker'
+                            : 'Pilih unit tujuan'
+                    }
+                  />
                 </SelectTrigger>
                 <SelectContent>
                   {units.map((u) => (
@@ -664,7 +814,7 @@ export const MutasiPage: React.FC = () => {
                   <SelectValue placeholder="Pilih unit penugasan" />
                 </SelectTrigger>
                 <SelectContent>
-                  {units.map((u) => (
+                  {approveScopeUnits.map((u) => (
                     <SelectItem key={u.id} value={String(u.id)}>
                       {formatUnitOptionLabel(u, true)}
                     </SelectItem>
@@ -687,7 +837,7 @@ export const MutasiPage: React.FC = () => {
             <div className="space-y-1">
               <label className="text-xs font-semibold text-slate-700">Catatan Penerimaan (Opsional)</label>
               <Input
-                placeholder="Penugasan subseksi atau ruangan kerja"
+                placeholder="Penugasan subbidang atau ruangan kerja"
                 value={approveCatatan}
                 onChange={(e) => setApproveCatatan(e.target.value)}
                 className="h-9 text-xs"

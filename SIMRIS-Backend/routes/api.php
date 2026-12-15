@@ -42,8 +42,10 @@ Route::prefix('v1')->group(function () {
         ->middleware('throttle:10,1');
     Route::post('/auth/register', [AuthController::class, 'register'])
         ->middleware('throttle:10,1');
-    Route::post('/auth/firebase', [AuthController::class, 'firebaseLogin']);
-    Route::post('/auth/dev-login', [AuthController::class, 'devLogin']);
+    Route::post('/auth/firebase', [AuthController::class, 'firebaseLogin'])
+        ->middleware('throttle:15,1');
+    Route::post('/auth/dev-login', [AuthController::class, 'devLogin'])
+        ->middleware('throttle:60,1');
 
     Route::middleware([
         'auth:sanctum',
@@ -372,6 +374,7 @@ Route::prefix('v1')
         Route::post('/dokumen', [DokumenController::class, 'store']);
         Route::get('/dokumen/{dokumen}', [DokumenController::class, 'show']);
         Route::put('/dokumen/{dokumen}', [DokumenController::class, 'update']);
+        Route::patch('/dokumen/{dokumen}/pemeriksaan', [DokumenController::class, 'examine']);
         Route::delete('/dokumen/{dokumen}', [DokumenController::class, 'destroy']);
         Route::get('/dokumen/{dokumen}/preview', [
             DokumenController::class,
@@ -472,8 +475,11 @@ Route::prefix('v1')
         Route::get('/asesmen/{asesmen}/rencana-penanganan', [RencanaPenangananController::class, 'index']);
         Route::get('/rencana-penanganan/{rencana}', [RencanaPenangananController::class, 'show']);
 
-        // --- FASE 3B: Master Risiko (Sumber Ancaman read-only, Jenis Ancaman, Ancaman, Jenis Kerentanan, Kerentanan, Standar Kontrol tanpa hard-delete) ---
+        // --- FASE 3B: Master Risiko (Sumber Ancaman, Jenis Ancaman, Ancaman, Jenis Kerentanan, Kerentanan, Standar Kontrol) ---
         Route::get('/sumber-ancaman', [MasterRiskController::class, 'sumberAncaman']);
+        Route::post('/sumber-ancaman', [MasterRiskController::class, 'sumberAncamanStore']);
+        Route::put('/sumber-ancaman/{sumberAncaman}', [MasterRiskController::class, 'sumberAncamanUpdate']);
+        Route::delete('/sumber-ancaman/{sumberAncaman}', [MasterRiskController::class, 'sumberAncamanDestroy']);
 
         Route::get('/jenis-ancaman', [MasterRiskController::class, 'jenisAncamanIndex']);
         Route::post('/jenis-ancaman', [MasterRiskController::class, 'jenisAncamanStore']);
@@ -514,8 +520,10 @@ Route::prefix('v1')
         Route::post('/sop', [SopController::class, 'store']);
         Route::get('/sop/{sop}', [SopController::class, 'show']);
         Route::put('/sop/{sop}', [SopController::class, 'update']);
+        Route::delete('/sop/{sop}', [SopController::class, 'destroy']);
 
         Route::get('/sop-versi', [SopController::class, 'versiIndex']);
         Route::post('/sop-versi', [SopController::class, 'versiStore']);
         Route::patch('/sop-versi/{versi}/status', [SopController::class, 'versiUpdateStatus']);
+        Route::delete('/sop-versi/{versi}', [SopController::class, 'versiDestroy']);
     });

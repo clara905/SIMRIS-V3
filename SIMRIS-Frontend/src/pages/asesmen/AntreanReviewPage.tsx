@@ -1,23 +1,16 @@
 import React, { useState } from 'react'
-import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query'
-import { Link, useNavigate } from 'react-router-dom'
+import { useQuery, keepPreviousData } from '@tanstack/react-query'
+import { useNavigate } from 'react-router-dom'
 import { api } from '@/lib/api'
 import { useAuth } from '@/context/AuthContext'
-import { LIVE_POLL_FAST, invalidateSimrisDomains } from '@/lib/realtime'
+import { LIVE_POLL_FAST } from '@/lib/realtime'
 import { StatusBadge } from '@/components/shared/StatusBadge'
 import { PaginationBar } from '@/components/shared/PaginationBar'
+import { ReviewAsesmenModal } from '@/components/asesmen/ReviewAsesmenModal'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
+import { Card } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
 import {
   Table,
   TableBody,
@@ -26,24 +19,16 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { toast } from 'sonner'
 import {
   Inbox,
-  CheckCircle2,
-  RotateCcw,
-  XCircle,
   ArrowRight,
-  ShieldAlert,
   Building2,
-  Calendar,
-  AlertCircle,
   User,
 } from 'lucide-react'
 import type { PaginatedResponse, AsesmenRisiko } from '@/types/simris'
 
 export const AntreanReviewPage: React.FC = () => {
   const { session } = useAuth()
-  const queryClient = useQueryClient()
   const navigate = useNavigate()
   const role = session?.active_role || 'STAFF'
   const isReviewer = ['KASUB', 'KABID', 'KASATKER'].includes(role)
@@ -51,13 +36,6 @@ export const AntreanReviewPage: React.FC = () => {
   const [page, setPage] = useState<number>(1)
   const [selectedAsesmen, setSelectedAsesmen] = useState<AsesmenRisiko | null>(null)
   const [reviewModalOpen, setReviewModalOpen] = useState(false)
-  const [reviewForm, setReviewForm] = useState<{
-    keputusan: 'DISETUJUI' | 'DIKEMBALIKAN' | 'DIPENOLAKAN'
-    catatan: string
-  }>({
-    keputusan: 'DISETUJUI',
-    catatan: '',
-  })
 
   // Fetch Antrean Review Berjenjang
   const {
@@ -77,36 +55,8 @@ export const AntreanReviewPage: React.FC = () => {
     },
   })
 
-  // Mutation: Proses Review
-  const reviewMutation = useMutation({
-    mutationFn: async ({
-      asesmenId,
-      payload,
-    }: {
-      asesmenId: number
-      payload: typeof reviewForm
-    }) => {
-      const res = await api.post(`/asesmen/${asesmenId}/review`, payload)
-      return res.data
-    },
-    onSuccess: (_, vars) => {
-      toast.success(`Keputusan review (${vars.payload.keputusan}) berhasil dicatat.`)
-      setReviewModalOpen(false)
-      setSelectedAsesmen(null)
-      setReviewForm({ keputusan: 'DISETUJUI', catatan: '' })
-      invalidateSimrisDomains(queryClient, ['antrean-review', 'asesmen', 'dashboard', 'log-audit'])
-    },
-    onError: (err: any) => {
-      toast.error(err.response?.data?.message || 'Gagal memproses review asesmen.')
-    },
-  })
-
   const handleOpenReview = (item: AsesmenRisiko) => {
     setSelectedAsesmen(item)
-    setReviewForm({
-      keputusan: 'DISETUJUI',
-      catatan: '',
-    })
     setReviewModalOpen(true)
   }
 
@@ -210,7 +160,7 @@ export const AntreanReviewPage: React.FC = () => {
                         <Button
                           size="sm"
                           variant="outline"
-                          onClick={() => navigate(`/asesmen/${item.id}`)}
+                          onClick={() => navigate(`/review/asesmen/${item.id}`)}
                           className="h-7 text-xs px-2 text-slate-600 hover:text-slate-900"
                         >
                           Tinjau
@@ -243,115 +193,19 @@ export const AntreanReviewPage: React.FC = () => {
       </Card>
 
       {/* MODAL: PROSES KEPUTUSAN REVIEW */}
-      <Dialog open={reviewModalOpen} onOpenChange={setReviewModalOpen}>
-        <DialogContent className="sm:max-w-md bg-white">
-          <DialogHeader>
-            <DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <ShieldAlert className="w-5 h-5 text-[#88131B]" />
-              Form Keputusan Review Asesmen
-            </DialogTitle>
-            <DialogDescription className="text-xs text-slate-500">
-              Menelaah berkas {selectedAsesmen?.seri?.kode} v{selectedAsesmen?.nomor_versi} dari unit {selectedAsesmen?.unit?.nama}.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-4 py-2">
-            <div>
-              <label className="text-xs font-semibold text-slate-700 block mb-2">
-                Pilih Keputusan Review *
-              </label>
-              <div className="grid grid-cols-3 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setReviewForm((prev) => ({ ...prev, keputusan: 'DISETUJUI' }))}
-                  className={`p-2.5 rounded-lg border text-xs font-bold flex flex-col items-center justify-center gap-1 transition-all ${
-                    reviewForm.keputusan === 'DISETUJUI'
-                      ? 'border-emerald-600 bg-emerald-50 text-emerald-800 ring-1 ring-emerald-600'
-                      : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                  }`}
-                >
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                  Setujui
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setReviewForm((prev) => ({ ...prev, keputusan: 'DIKEMBALIKAN' }))}
-                  className={`p-2.5 rounded-lg border text-xs font-bold flex flex-col items-center justify-center gap-1 transition-all ${
-                    reviewForm.keputusan === 'DIKEMBALIKAN'
-                      ? 'border-amber-600 bg-amber-50 text-amber-800 ring-1 ring-amber-600'
-                      : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                  }`}
-                >
-                  <RotateCcw className="w-4 h-4 text-amber-600" />
-                  Kembalikan
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setReviewForm((prev) => ({ ...prev, keputusan: 'DIPENOLAKAN' }))}
-                  className={`p-2.5 rounded-lg border text-xs font-bold flex flex-col items-center justify-center gap-1 transition-all ${
-                    reviewForm.keputusan === 'DIPENOLAKAN'
-                      ? 'border-rose-600 bg-rose-50 text-rose-800 ring-1 ring-rose-600'
-                      : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                  }`}
-                >
-                  <XCircle className="w-4 h-4 text-rose-600" />
-                  Tolak
-                </button>
-              </div>
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between">
-                <label className="text-xs font-semibold text-slate-700">
-                  Catatan Evaluasi / Rekomendasi Review *
-                </label>
-                {reviewForm.keputusan !== 'DISETUJUI' && (
-                  <span className="text-[10px] text-red-600 font-bold uppercase tracking-wider">
-                    Wajib Diisi
-                  </span>
-                )}
-              </div>
-              <textarea
-                rows={4}
-                value={reviewForm.catatan}
-                onChange={(e) => setReviewForm((prev) => ({ ...prev, catatan: e.target.value }))}
-                placeholder={
-                  reviewForm.keputusan === 'DISETUJUI'
-                    ? 'Catatan pengesahan atau arahan pimpinan (opsional)...'
-                    : 'Uraikan alasan pengembalian/penolakan dan perbaikan yang harus dilakukan oleh Staf...'
-                }
-                className="mt-1 w-full text-xs p-2.5 border border-slate-300 rounded-md focus:outline-none focus:ring-1 focus:ring-[#88131B]"
-              />
-            </div>
-          </div>
-
-          <DialogFooter className="gap-2 sm:gap-0">
-            <Button variant="outline" size="sm" onClick={() => setReviewModalOpen(false)}>
-              Batal
-            </Button>
-            <Button
-              size="sm"
-              onClick={() => {
-                if (selectedAsesmen) {
-                  reviewMutation.mutate({
-                    asesmenId: selectedAsesmen.id,
-                    payload: reviewForm,
-                  })
-                }
-              }}
-              disabled={
-                reviewMutation.isPending ||
-                (reviewForm.keputusan !== 'DISETUJUI' && !reviewForm.catatan.trim())
-              }
-              className="bg-[#88131B] hover:bg-[#701016] text-white"
-            >
-              {reviewMutation.isPending ? 'Menyimpan Keputusan...' : 'Kirim Keputusan'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ReviewAsesmenModal
+        open={reviewModalOpen}
+        onOpenChange={(open) => {
+          setReviewModalOpen(open)
+          if (!open) setSelectedAsesmen(null)
+        }}
+        asesmenId={selectedAsesmen?.id}
+        titleContext={
+          selectedAsesmen
+            ? `Menelaah berkas ${selectedAsesmen.seri?.kode || ''} v${selectedAsesmen.nomor_versi ?? 1} dari unit ${selectedAsesmen.unit?.nama || '-'}.`
+            : undefined
+        }
+      />
     </div>
   )
 }

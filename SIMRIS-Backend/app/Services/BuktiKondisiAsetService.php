@@ -43,9 +43,9 @@ class BuktiKondisiAsetService
                 );
             }
 
-            if ($role === 'KASUB' && (int) $lockedRisk->asesmen->dibuat_oleh !== (int) $user->id) {
+            if (in_array($role, ['STAFF', 'KASUB'], true) && (int) $lockedRisk->asesmen->dibuat_oleh !== (int) $user->id) {
                 throw new LogicException(
-                    'Kasub hanya dapat melampirkan bukti kondisi aset pada asesmen yang dibuatnya sendiri.'
+                    'Anda hanya dapat melampirkan bukti kondisi aset pada asesmen yang dibuat sendiri.'
                 );
             }
 

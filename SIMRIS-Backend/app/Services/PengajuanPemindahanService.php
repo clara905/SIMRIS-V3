@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Exceptions\ActivePicConflictException;
+use App\Models\Dokumen;
 use App\Models\Pegawai;
 use App\Models\PenempatanPegawai;
 use App\Models\PengajuanPemindahan;
@@ -35,6 +36,7 @@ class PengajuanPemindahanService
         string $tanggalEfektif,
         UploadedFile $dokumen,
         ?string $catatan = null,
+        ?int $targetPegawaiId = null,
     ): PengajuanPemindahan {
         return DB::transaction(function () use (
             $actor,
@@ -42,24 +44,45 @@ class PengajuanPemindahanService
             $tanggalEfektif,
             $dokumen,
             $catatan,
+            $targetPegawaiId,
         ): PengajuanPemindahan {
             $lockedActor = User::query()
                 ->with('pegawai')
                 ->lockForUpdate()
                 ->findOrFail($actor->id);
 
-            if (
-                ! $lockedActor->aktif
-                || ! $lockedActor->pegawai_id
-                || ! $lockedActor->pegawai
-                || ! $lockedActor->pegawai->aktif
-            ) {
+            if (! $lockedActor->aktif) {
                 throw new LogicException(
                     'Pegawai pemohon harus aktif dan terhubung dengan akun.'
                 );
             }
 
-            $pegawai = $lockedActor->pegawai;
+            $isAdminSatkerSubmission = $targetPegawaiId !== null
+                && $this->isAdminSatker($lockedActor);
+
+            if ($isAdminSatkerSubmission) {
+                $pegawai = Pegawai::query()
+                    ->lockForUpdate()
+                    ->find($targetPegawaiId);
+
+                if (! $pegawai || ! $pegawai->aktif) {
+                    throw new LogicException(
+                        'Pegawai yang dipilih tidak ditemukan atau tidak aktif.'
+                    );
+                }
+            } else {
+                if (
+                    ! $lockedActor->pegawai_id
+                    || ! $lockedActor->pegawai
+                    || ! $lockedActor->pegawai->aktif
+                ) {
+                    throw new LogicException(
+                        'Pegawai pemohon harus aktif dan terhubung dengan akun.'
+                    );
+                }
+
+                $pegawai = $lockedActor->pegawai;
+            }
 
             $placements = PenempatanPegawai::query()
                 ->with('unit')
@@ -88,6 +111,20 @@ class PengajuanPemindahanService
                 throw new LogicException(
                     'Unit asal penempatan pegawai tidak valid.'
                 );
+            }
+
+            if ($isAdminSatkerSubmission) {
+                $accessibleUnitIds = $this->unitAccessService
+                    ->getAccessibleUnitIds($lockedActor);
+
+                if (
+                    $accessibleUnitIds !== null
+                    && ! in_array((int) $unitAsal->id, $accessibleUnitIds, true)
+                ) {
+                    throw new LogicException(
+                        'Pegawai yang dipilih berada di luar cakupan Satuan Kerja Anda.'
+                    );
+                }
             }
 
             $unitTujuan = UnitOrganisasi::query()
@@ -150,6 +187,17 @@ class PengajuanPemindahanService
             }
 
             $activeKey = 'pegawai:'.$pegawai->id;
+
+            $hasDueApprovedSubmission = PengajuanPemindahan::query()
+                ->where('aktif_key', $activeKey)
+                ->where('status', PengajuanPemindahan::STATUS_DISETUJUI)
+                ->whereNull('diaktifkan_pada')
+                ->whereDate('tanggal_efektif', '<=', today()->toDateString())
+                ->exists();
+
+            if ($hasDueApprovedSubmission) {
+                app(PengajuanPemindahanActivationService::class)->activateDue();
+            }
 
             $activeSubmission = PengajuanPemindahan::query()
                 ->where('aktif_key', $activeKey)
@@ -304,8 +352,8 @@ class PengajuanPemindahanService
             }
 
             if (
-                ($admin->pegawai_id !== null && (int) $locked->pegawai_id === (int) $admin->pegawai_id)
-                || (int) $locked->diajukan_oleh === (int) $admin->id
+                $admin->pegawai_id !== null
+                && (int) $locked->pegawai_id === (int) $admin->pegawai_id
             ) {
                 throw new LogicException(
                     'Admin Satker tidak diperbolehkan menyetujui pengajuan pemindahan milik sendiri.'
@@ -431,6 +479,12 @@ class PengajuanPemindahanService
                 'diproses_pada' => now(),
             ]);
 
+            if ($locked->dokumen_id) {
+                Dokumen::query()
+                    ->whereKey($locked->dokumen_id)
+                    ->update(['status_pemeriksaan' => 'DITERIMA']);
+            }
+
             $this->auditService->record(
                 aksi: 'SETUJUI_PENGAJUAN_PEMINDAHAN',
                 entitas: 'pengajuan_pemindahan',
@@ -502,11 +556,11 @@ class PengajuanPemindahanService
             }
 
             if (
-                ($admin->pegawai_id !== null && (int) $locked->pegawai_id === (int) $admin->pegawai_id)
-                || (int) $locked->diajukan_oleh === (int) $admin->id
+                $admin->pegawai_id !== null
+                && (int) $locked->pegawai_id === (int) $admin->pegawai_id
             ) {
                 throw new LogicException(
-                    'Admin Satker tidak diperbolehkan menyetujui pengajuan pemindahan milik sendiri.'
+                    'Admin Satker tidak diperbolehkan menolak pengajuan pemindahan milik sendiri.'
                 );
             }
 
@@ -535,6 +589,12 @@ class PengajuanPemindahanService
                 'aktif_key' => null,
                 'catatan' => trim($catatan),
             ]);
+
+            if ($locked->dokumen_id) {
+                Dokumen::query()
+                    ->whereKey($locked->dokumen_id)
+                    ->update(['status_pemeriksaan' => 'DITOLAK']);
+            }
 
             $this->auditService->record(
                 aksi: 'TOLAK_PENGAJUAN_PEMINDAHAN',
@@ -738,15 +798,18 @@ class PengajuanPemindahanService
      *
      * @return Collection<int, UnitOrganisasi>
      */
-    public function getInternalUnitOptions(User $actor): Collection
+    public function getInternalUnitOptions(User $actor, ?int $targetPegawaiId = null): Collection
     {
-        if (! $actor->pegawai_id) {
+        $isAdminSatkerTarget = $targetPegawaiId !== null && $this->isAdminSatker($actor);
+        $pegawaiId = $isAdminSatkerTarget ? $targetPegawaiId : $actor->pegawai_id;
+
+        if (! $pegawaiId) {
             return collect();
         }
 
         $activePlacement = PenempatanPegawai::query()
             ->with('unit')
-            ->where('pegawai_id', $actor->pegawai_id)
+            ->where('pegawai_id', $pegawaiId)
             ->whereDate('mulai', '<=', today())
             ->where(function ($query): void {
                 $query
@@ -759,6 +822,17 @@ class PengajuanPemindahanService
 
         if (! $activeUnit || ! $activeUnit->aktif) {
             return collect();
+        }
+
+        if ($isAdminSatkerTarget) {
+            $accessibleUnitIds = $this->unitAccessService->getAccessibleUnitIds($actor);
+
+            if (
+                $accessibleUnitIds !== null
+                && ! in_array((int) $activeUnit->id, $accessibleUnitIds, true)
+            ) {
+                return collect();
+            }
         }
 
         $rootSatker = $this->resolveRootSatker($activeUnit);
@@ -795,6 +869,15 @@ class PengajuanPemindahanService
         $walk($rootSatker);
 
         return $ordered;
+    }
+
+    private function isAdminSatker(User $actor): bool
+    {
+        try {
+            return $this->roleScopeService->getActiveRoleCode($actor) === 'ADMIN_SATKER';
+        } catch (LogicException) {
+            return false;
+        }
     }
 
     private function resolveRootSatker(UnitOrganisasi $unit): ?UnitOrganisasi

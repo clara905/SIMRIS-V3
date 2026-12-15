@@ -97,11 +97,13 @@ export const AsesmenListPage: React.FC<AsesmenListPageProps> = ({ isStaffWorkspa
     ruang_lingkup: '',
   })
 
-  // 1. Fetch Seri Asesmen
+  // 1. Fetch Seri Asesmen (Hanya yang belum memiliki berkas asesmen saat membuat draf baru)
   const { data: seriList = [] } = useQuery({
-    queryKey: ['seri-asesmen-list'],
+    queryKey: ['seri-asesmen-list', canCreateAsesmen ? 'available' : 'all'],
     queryFn: async () => {
-      const res = await api.get<ApiResponse<any[]>>('/seri-asesmen')
+      const res = await api.get<ApiResponse<any[]>>('/seri-asesmen', {
+        params: canCreateAsesmen ? { available_for_create: 1, per_page: 100 } : { per_page: 100 },
+      })
       return res.data.data
     },
   })
@@ -183,7 +185,7 @@ export const AsesmenListPage: React.FC<AsesmenListPageProps> = ({ isStaffWorkspa
       if (searchQuery) params.q = searchQuery
       if (selectedUnit !== 'ALL') params.unit_id = selectedUnit
       if (selectedPeriode !== 'ALL') params.periode_id = selectedPeriode
-      if (selectedStatus !== 'ALL' && selectedStatus !== 'TINDAK_LANJUT') {
+      if (selectedStatus !== 'ALL') {
         params.status = selectedStatus
       }
       const res = await api.get<PaginatedResponse<AsesmenRisiko>>('/asesmen', { params })
@@ -200,6 +202,7 @@ export const AsesmenListPage: React.FC<AsesmenListPageProps> = ({ isStaffWorkspa
     onSuccess: (res) => {
       toast.success('Seri asesmen baru berhasil dibuat.')
       invalidateSimrisDomains(queryClient, ['asesmen'])
+      queryClient.invalidateQueries({ queryKey: ['seri-asesmen-list'] })
       if (res?.data?.id) {
         setFormData((prev) => ({ ...prev, seri_asesmen_id: String(res.data.id) }))
       }
@@ -227,10 +230,18 @@ export const AsesmenListPage: React.FC<AsesmenListPageProps> = ({ isStaffWorkspa
     onSuccess: (res) => {
       toast.success('Draft asesmen risiko berhasil dibuat.')
       setCreateModalOpen(false)
+      setFormData((prev) => ({ ...prev, seri_asesmen_id: '', tujuan: '', ruang_lingkup: '' }))
       invalidateSimrisDomains(queryClient, ['asesmen', 'dashboard', 'antrean-review'])
+      queryClient.invalidateQueries({ queryKey: ['seri-asesmen-list'] })
       const newId = res?.data?.id
       if (newId) {
-        navigate(isStaffWorkspace ? `/staff/asesmen/${newId}` : `/asesmen/${newId}`)
+        navigate(
+          isStaffWorkspace
+            ? `/staff/asesmen/${newId}`
+            : role === 'KASUB'
+              ? `/kasub/pengajuan-risiko/${newId}`
+              : `/asesmen/${newId}`
+        )
       }
     },
     onError: (err: any) => {
@@ -240,11 +251,7 @@ export const AsesmenListPage: React.FC<AsesmenListPageProps> = ({ isStaffWorkspa
     },
   })
 
-  const rawList = asesmenResponse?.data || []
-  const dataList =
-    selectedStatus === 'TINDAK_LANJUT'
-      ? rawList.filter((item) => item.status === 'DRAFT' || item.status === 'DIKEMBALIKAN')
-      : rawList
+  const dataList = asesmenResponse?.data || []
   const activePeriodeList = periodeList.filter((p) => p.status === 'AKTIF')
   const frozenMetodeList = metodeList.filter((m) => m.dibekukan === true || m.dibekukan === 1)
 
@@ -378,13 +385,17 @@ export const AsesmenListPage: React.FC<AsesmenListPageProps> = ({ isStaffWorkspa
             dataList.map((item) => {
               const isReturned = item.status === 'DIKEMBALIKAN'
               const isDraft = item.status === 'DRAFT'
+              const latestRev = Array.isArray((item as any).review) ? (item as any).review[0] : null
+              const isRejected = isReturned && String(latestRev?.keputusan ?? '').toUpperCase() === 'DIPENOLAKAN'
 
               return (
                 <Card
                   key={item.id}
                   className={`border transition-all hover:shadow-xs bg-white ${
-                    isReturned
-                      ? 'border-red-300 bg-red-50/20'
+                    isRejected
+                      ? 'border-rose-300 bg-rose-50/20'
+                      : isReturned
+                      ? 'border-amber-300 bg-amber-50/20'
                       : isDraft
                       ? 'border-amber-200'
                       : 'border-slate-200'
@@ -399,8 +410,15 @@ export const AsesmenListPage: React.FC<AsesmenListPageProps> = ({ isStaffWorkspa
                           </span>
                           <StatusBadge status={item.status} />
                           {isReturned && (
-                            <Badge variant="destructive" className="text-[10px] bg-red-600 text-white animate-pulse">
-                              Perlu Perbaikan
+                            <Badge
+                              variant={isRejected ? 'destructive' : 'outline'}
+                              className={
+                                isRejected
+                                  ? 'text-[10px] bg-rose-600 text-white'
+                                  : 'text-[10px] bg-amber-100 text-amber-900 border-amber-300'
+                              }
+                            >
+                              {isRejected ? 'Ditolak — Perbaikan Data' : 'Menunggu Mitigasi & Residual'}
                             </Badge>
                           )}
                         </div>
@@ -644,11 +662,17 @@ export const AsesmenListPage: React.FC<AsesmenListPageProps> = ({ isStaffWorkspa
                     <SelectValue placeholder="Pilih Seri Asesmen..." />
                   </SelectTrigger>
                   <SelectContent>
-                    {seriList.map((s: any) => (
-                      <SelectItem key={s.id} value={String(s.id)}>
-                        {s.kode} — {s.nama}
+                    {seriList.length === 0 ? (
+                      <SelectItem value="EMPTY_SERI" disabled>
+                        Belum ada seri tersedia — klik &ldquo;Buat Seri Baru&rdquo;
                       </SelectItem>
-                    ))}
+                    ) : (
+                      seriList.map((s: any) => (
+                        <SelectItem key={s.id} value={String(s.id)}>
+                          {s.kode} — {s.nama}
+                        </SelectItem>
+                      ))
+                    )}
                   </SelectContent>
                 </Select>
               )}

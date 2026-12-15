@@ -17,6 +17,7 @@ use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Kreait\Firebase\Exception\Auth\UserNotFound;
 use LogicException;
 use RuntimeException;
@@ -103,18 +104,22 @@ class AuthController extends Controller
         } catch (RuntimeException $e) {
             if ($e->getCode() === 503) {
                 return response()->json([
-                    'message' => $e->getMessage(),
+                    'message' => 'Layanan autentikasi belum dikonfigurasi pada server.',
                     'code' => 'FIREBASE_NOT_CONFIGURED',
                 ], 503);
             }
 
+            Log::warning('Firebase init failed during prepareEmailVerification', ['error' => $e->getMessage()]);
+
             return response()->json([
-                'message' => 'Autentikasi Firebase gagal: '.$e->getMessage(),
+                'message' => 'Autentikasi Firebase gagal. Silakan periksa sesi atau coba lagi.',
                 'code' => 'FIREBASE_TOKEN_INVALID',
             ], 401);
         } catch (Throwable $e) {
+            Log::warning('Unexpected Firebase error during prepareEmailVerification', ['error' => $e->getMessage()]);
+
             return response()->json([
-                'message' => 'Autentikasi Firebase gagal: '.$e->getMessage(),
+                'message' => 'Autentikasi Firebase gagal. Silakan periksa sesi atau coba lagi.',
                 'code' => 'FIREBASE_TOKEN_INVALID',
             ], 401);
         }
@@ -136,8 +141,10 @@ class AuthController extends Controller
                 $alreadyVerified = false;
             }
         } catch (Throwable $e) {
+            Log::warning('Failed to prepare Firebase email verification', ['error' => $e->getMessage()]);
+
             return response()->json([
-                'message' => 'Gagal menyiapkan verifikasi email Firebase: '.$e->getMessage(),
+                'message' => 'Gagal menyiapkan verifikasi email. Silakan coba lagi.',
             ], 502);
         }
 
@@ -411,18 +418,22 @@ class AuthController extends Controller
         } catch (RuntimeException $e) {
             if ($e->getCode() === 503) {
                 throw new HttpResponseException(response()->json([
-                    'message' => $e->getMessage(),
+                    'message' => 'Layanan autentikasi belum dikonfigurasi pada server.',
                     'code' => 'FIREBASE_NOT_CONFIGURED',
                 ], 503));
             }
 
+            Log::warning('Firebase token verification runtime error', ['error' => $e->getMessage()]);
+
             throw new HttpResponseException(response()->json([
-                'message' => 'Autentikasi Firebase gagal: '.$e->getMessage(),
+                'message' => 'Autentikasi Firebase gagal. Silakan periksa sesi atau coba masuk kembali.',
                 'code' => 'FIREBASE_TOKEN_INVALID',
             ], 401));
         } catch (Exception $e) {
+            Log::warning('Firebase token verification failed', ['error' => $e->getMessage()]);
+
             throw new HttpResponseException(response()->json([
-                'message' => 'Autentikasi Firebase gagal: '.$e->getMessage(),
+                'message' => 'Autentikasi Firebase gagal. Silakan periksa sesi atau coba masuk kembali.',
                 'code' => 'FIREBASE_TOKEN_INVALID',
             ], 401));
         }

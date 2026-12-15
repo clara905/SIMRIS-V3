@@ -1,10 +1,11 @@
 import React, { useMemo, useState } from 'react'
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query'
 import axios from 'axios'
+import { useAuth } from '@/context/AuthContext'
 import { api, getApiErrorMessage, parseValidationErrors } from '@/lib/api'
 import { downloadAuthenticatedFile } from '@/lib/download'
 import { LIVE_POLL_FAST, invalidateSimrisDomains } from '@/lib/realtime'
-import { getRiskLevelStyle } from '@/lib/riskColor'
+import { extractMatrixAxes, getSpbeMatrixScore, getSpbeScoreLevel } from '@/lib/spbeMatrix'
 import { StatusBadge } from '@/components/shared/StatusBadge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -132,10 +133,14 @@ export const RisikoDetailDrawer: React.FC<RisikoDetailDrawerProps> = ({
     },
   })
 
-  // 3. Fetch Evaluasi & Rekomendasi
+  // 3. Fetch Evaluasi & Rekomendasi (hanya jika INHEREN dan RESIDUAL sudah tersedia)
+  const hasInherenPenilaian = penilaianList.some((p: any) => p.jenis_penilaian === 'INHEREN')
+  const hasResidualPenilaian = penilaianList.some((p: any) => p.jenis_penilaian === 'RESIDUAL')
+
   const { data: evaluasiData } = useQuery({
     queryKey: ['risiko-evaluasi', risikoId],
-    enabled: !!risikoId && activeTab === 'evaluasi',
+    enabled: Boolean(risikoId && activeTab === 'evaluasi' && hasInherenPenilaian && hasResidualPenilaian),
+    retry: false,
     queryFn: async () => {
       const res = await api.get<ApiResponse<any>>(`/risiko/${risikoId}/evaluasi`)
       return res.data.data
@@ -228,6 +233,9 @@ export const RisikoDetailDrawer: React.FC<RisikoDetailDrawerProps> = ({
   const {
     skalaKemungkinan,
     skalaDampak,
+    tingkatRisikoList,
+    matriksList,
+    axes,
     selectedKemungkinan,
     selectedDampak,
     matchedMatriksCell,
@@ -294,6 +302,9 @@ export const RisikoDetailDrawer: React.FC<RisikoDetailDrawerProps> = ({
     return {
       skalaKemungkinan: rawKemungkinan,
       skalaDampak: rawDampak,
+      tingkatRisikoList: rawTingkat,
+      matriksList: normMatriks,
+      axes: extractMatrixAxes(rawKemungkinan, rawDampak, normMatriks),
       selectedKemungkinan: selK,
       selectedDampak: selD,
       matchedMatriksCell: matched,
@@ -304,6 +315,11 @@ export const RisikoDetailDrawer: React.FC<RisikoDetailDrawerProps> = ({
   const handleSelectDampak = (value: number) => setSelectedD(value)
 
   // Form Keputusan
+  const { session } = useAuth()
+  const activeRole = session?.active_role || 'STAFF'
+  const isKasubRole = activeRole === 'KASUB'
+  const canSubmitDecisionInDrawer = activeRole === 'KASUB'
+
   const [keputusanForm, setKeputusanForm] = useState<{
     keputusan: 'TERIMA' | 'MODIFIKASI'
     alasan: string
@@ -311,7 +327,7 @@ export const RisikoDetailDrawer: React.FC<RisikoDetailDrawerProps> = ({
   }>({
     keputusan: 'MODIFIKASI',
     alasan: '',
-    usulkan: isStaff,
+    usulkan: false,
   })
 
   // Form Kontrol
@@ -710,7 +726,7 @@ export const RisikoDetailDrawer: React.FC<RisikoDetailDrawerProps> = ({
                                   K{inh.matriks?.kemungkinan?.nilai ?? '-'} &times; D{inh.matriks?.dampak?.nilai ?? '-'} = Skor {inh.matriks?.skor ?? '-'}
                                 </span>
                                 {inh.matriks?.tingkat_risiko ? (
-                                  <Badge className={`text-[10px] font-semibold border whitespace-nowrap ${getRiskLevelStyle(inh.matriks.tingkat_risiko, inh.matriks.skor).badgeClass}`}>
+                                  <Badge className={`text-[10px] font-semibold border whitespace-nowrap ${getSpbeScoreLevel(inh.matriks.skor, inh.matriks.tingkat_risiko).badgeClass}`}>
                                     {inh.matriks.tingkat_risiko.nama}
                                   </Badge>
                                 ) : (
@@ -760,7 +776,7 @@ export const RisikoDetailDrawer: React.FC<RisikoDetailDrawerProps> = ({
                                   K{res.matriks?.kemungkinan?.nilai ?? '-'} &times; D{res.matriks?.dampak?.nilai ?? '-'} = Skor {res.matriks?.skor ?? '-'}
                                 </span>
                                 {res.matriks?.tingkat_risiko ? (
-                                  <Badge className={`text-[10px] font-semibold border whitespace-nowrap ${getRiskLevelStyle(res.matriks.tingkat_risiko, res.matriks.skor).badgeClass}`}>
+                                  <Badge className={`text-[10px] font-semibold border whitespace-nowrap ${getSpbeScoreLevel(res.matriks.skor, res.matriks.tingkat_risiko).badgeClass}`}>
                                     {res.matriks.tingkat_risiko.nama}
                                   </Badge>
                                 ) : (
@@ -811,13 +827,13 @@ export const RisikoDetailDrawer: React.FC<RisikoDetailDrawerProps> = ({
                     </p>
                   </div>
 
-                  {isEditable && (
+                  {canSubmitDecisionInDrawer && !isEditable && (
                     <Button
                       size="sm"
                       onClick={() => setKeputusanModalOpen(true)}
                       className="bg-[#88131B] text-white text-xs shrink-0"
                     >
-                      {isStaff ? 'Ajukan Usulan Keputusan' : 'Tetapkan Keputusan Final'}
+                      Tetapkan Keputusan Risiko
                     </Button>
                   )}
                 </div>
@@ -952,8 +968,13 @@ export const RisikoDetailDrawer: React.FC<RisikoDetailDrawerProps> = ({
               {/* Pemilih Kemungkinan (K) */}
               <div className="space-y-1.5">
                 <label className="text-xs font-semibold text-slate-700">Kemungkinan (K) *</label>
-                <div className="grid grid-cols-5 gap-1.5">
-                  {[1, 2, 3, 4, 5].map((nilai) => {
+                <div
+                  className="grid gap-1.5"
+                  style={{
+                    gridTemplateColumns: `repeat(${axes.kValuesAsc.length}, minmax(0, 1fr))`,
+                  }}
+                >
+                  {axes.kValuesAsc.map((nilai) => {
                     const skala = skalaKemungkinan.find((item: any) => Number(item.nilai) === nilai)
                     const nama = skala?.nama ?? `Skala Kemungkinan ${nilai}`
                     const isActive = selectedK === nilai
@@ -985,7 +1006,7 @@ export const RisikoDetailDrawer: React.FC<RisikoDetailDrawerProps> = ({
                     )}
                   </div>
                 ) : (
-                  <p className="text-[11px] text-slate-400">Pilih tingkat kemungkinan (1–5).</p>
+                  <p className="text-[11px] text-slate-400">Pilih tingkat kemungkinan (1–{axes.kMax}).</p>
                 )}
               </div>
 
@@ -996,8 +1017,13 @@ export const RisikoDetailDrawer: React.FC<RisikoDetailDrawerProps> = ({
               {/* Pemilih Dampak (D) */}
               <div className="space-y-1.5">
                 <label className="text-xs font-semibold text-slate-700">Dampak (D) *</label>
-                <div className="grid grid-cols-5 gap-1.5">
-                  {[1, 2, 3, 4, 5].map((nilai) => {
+                <div
+                  className="grid gap-1.5"
+                  style={{
+                    gridTemplateColumns: `repeat(${axes.dValuesAsc.length}, minmax(0, 1fr))`,
+                  }}
+                >
+                  {axes.dValuesAsc.map((nilai) => {
                     const skala = skalaDampak.find((item: any) => Number(item.nilai) === nilai)
                     const nama = skala?.nama ?? `Skala Dampak ${nilai}`
                     const isActive = selectedD === nilai
@@ -1029,7 +1055,7 @@ export const RisikoDetailDrawer: React.FC<RisikoDetailDrawerProps> = ({
                     )}
                   </div>
                 ) : (
-                  <p className="text-[11px] text-slate-400">Pilih tingkat dampak (1–5).</p>
+                  <p className="text-[11px] text-slate-400">Pilih tingkat dampak (1–{axes.dMax}).</p>
                 )}
               </div>
             </div>
@@ -1039,11 +1065,16 @@ export const RisikoDetailDrawer: React.FC<RisikoDetailDrawerProps> = ({
               <div className="rounded-lg border border-slate-200 bg-slate-50/80 p-3 space-y-2">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <span className="text-xs font-bold text-slate-900">
-                    K{selectedK} ({selectedKemungkinan?.nama ?? `Skala Kemungkinan ${selectedK}`}) &times; D{selectedD} ({selectedDampak?.nama ?? `Skala Dampak ${selectedD}`}) = Skor {matchedMatriksCell?.skor ?? selectedK * selectedD}
+                    K{selectedK} ({selectedKemungkinan?.nama ?? `Skala Kemungkinan ${selectedK}`}) &times; D{selectedD} ({selectedDampak?.nama ?? `Skala Dampak ${selectedD}`}) = Skor {getSpbeMatrixScore(selectedK, selectedD, matriksList, axes.kMax, axes.dMax)}
                   </span>
                   {(() => {
-                    const score = matchedMatriksCell?.skor ?? selectedK * selectedD
-                    const riskStyle = getRiskLevelStyle(matchedMatriksCell?.tingkat_risiko, score)
+                    const score = getSpbeMatrixScore(selectedK, selectedD, matriksList, axes.kMax, axes.dMax)
+                    const riskStyle = getSpbeScoreLevel(
+                      score,
+                      matchedMatriksCell?.tingkat_risiko,
+                      axes.maxScore,
+                      tingkatRisikoList.length || undefined
+                    )
                     return (
                       <Badge variant="outline" className={`text-xs font-semibold border whitespace-nowrap ${riskStyle.badgeClass}`}>
                         {matchedMatriksCell?.tingkat_risiko?.nama || riskStyle.label}
@@ -1124,7 +1155,7 @@ export const RisikoDetailDrawer: React.FC<RisikoDetailDrawerProps> = ({
         <DialogContent className="sm:max-w-md bg-white">
           <DialogHeader>
             <DialogTitle className="text-base font-bold text-slate-900">
-              {isStaff ? 'Ajukan Usulan Keputusan Risiko' : 'Tetapkan Keputusan Risiko'}
+              Tetapkan Keputusan Risiko
             </DialogTitle>
           </DialogHeader>
 
@@ -1145,7 +1176,7 @@ export const RisikoDetailDrawer: React.FC<RisikoDetailDrawerProps> = ({
               </Select>
             </div>
 
-            {!isStaff && (
+            {isKasubRole && (
               <div className="flex items-center gap-2">
                 <input
                   type="checkbox"
@@ -1155,7 +1186,7 @@ export const RisikoDetailDrawer: React.FC<RisikoDetailDrawerProps> = ({
                   className="rounded text-[#88131B]"
                 />
                 <label htmlFor="usulkanCheckbox" className="text-xs text-slate-700 font-medium cursor-pointer">
-                  Hanya simpan sebagai usulan (bukan penetapan final)
+                  Hanya simpan sebagai usulan Kasub (bukan penetapan final)
                 </label>
               </div>
             )}

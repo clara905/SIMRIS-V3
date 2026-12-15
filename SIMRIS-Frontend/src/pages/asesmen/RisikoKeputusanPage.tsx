@@ -5,7 +5,8 @@ import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
 import { useAuth } from '@/context/AuthContext'
 import { invalidateSimrisDomains } from '@/lib/realtime'
-import { getRiskLevelStyle } from '@/lib/riskColor'
+import { SpbeMatrixGrid } from '@/components/risk/SpbeMatrixGrid'
+import { extractMatrixAxes, getSpbeMatrixScore, getSpbeScoreLevel } from '@/lib/spbeMatrix'
 import { extractPenilaianRisiko, findMatrixCell } from '@/lib/risikoNormalize'
 import { getAsesmenReviewCycleState, isKasubReviewReady } from '@/lib/reviewCycle'
 import type { ApiResponse } from '@/types/simris'
@@ -75,14 +76,7 @@ function getValidVersiId(value: unknown): number | undefined {
   return Number.isSafeInteger(id) && id > 0 ? id : undefined
 }
 
-const MATRIX_ROWS = [5, 4, 3, 2, 1]
-const MATRIX_COLS = [1, 2, 3, 4, 5]
 
-function getMatrixCellColor(score: number): string {
-  if (score <= 4) return 'bg-[#2E7D32] text-white border-[#256628]'
-  if (score <= 12) return 'bg-[#FFC107] text-slate-900 border-[#E0A800]'
-  return 'bg-[#D32F2F] text-white border-[#B71C1C]'
-}
 
 export const RisikoKeputusanPage: React.FC<RisikoKeputusanPageProps> = ({
   isStaffWorkspace = false,
@@ -97,8 +91,9 @@ export const RisikoKeputusanPage: React.FC<RisikoKeputusanPageProps> = ({
   const isKasub = role === 'KASUB'
   const isKabid = role === 'KABID'
   const isKasatker = role === 'KASATKER'
-  const isFinalOnlyReviewer = isKabid || isKasatker
-  const canShowDecisionSection = isStaff || isKasub || isKabid || isKasatker
+  const canChooseDecisionMode = isKasub
+  const isFinalOnlyReviewer = false
+  const canShowDecisionSection = isKasub
 
   const [penilaianForm, setPenilaianForm] = useState({
     jenis_penilaian: 'INHEREN',
@@ -173,17 +168,17 @@ export const RisikoKeputusanPage: React.FC<RisikoKeputusanPageProps> = ({
   const activePenilaian =
     penilaianForm.jenis_penilaian === 'INHEREN' ? normalized.inheren : normalized.residual
 
-  // 4. Fetch Evaluasi Risiko
+  // 4. Fetch Evaluasi Risiko (hanya jika INHEREN dan RESIDUAL sudah tersedia agar tidak memicu 409)
+  const hasInherenPenilaian = Boolean(normalized.inheren && normalized.inheren.skor > 0)
+  const hasResidualPenilaian = Boolean(normalized.residual && normalized.residual.skor > 0)
+
   const { data: evaluasi } = useQuery({
     queryKey: ['risiko-evaluasi', risikoId],
-    enabled: !!risikoId,
+    enabled: Boolean(risikoId && hasInherenPenilaian && hasResidualPenilaian),
+    retry: false,
     queryFn: async () => {
-      try {
-        const res = await api.get<ApiResponse<any>>(`/risiko/${risikoId}/evaluasi`)
-        return res.data.data
-      } catch {
-        return null
-      }
+      const res = await api.get<ApiResponse<any>>(`/risiko/${risikoId}/evaluasi`)
+      return res.data.data
     },
   })
 
@@ -293,7 +288,7 @@ export const RisikoKeputusanPage: React.FC<RisikoKeputusanPageProps> = ({
     }
   }, [hasActivePenilaian, activeK, activeD, activeAlasanK, activeAlasanD, activeKesimpulan, penilaianForm.jenis_penilaian])
 
-  const { skalaKemungkinan, skalaDampak, selectedSkalaK, selectedSkalaD, selectedCell } = useMemo(() => {
+  const { skalaKemungkinan, skalaDampak, matriksList, tingkatRisikoList, axes, selectedSkalaK, selectedSkalaD, selectedCell } = useMemo(() => {
     const rawKemungkinan = Array.isArray(metodeConfig?.skala_kemungkinan)
       ? metodeConfig.skala_kemungkinan
       : []
@@ -305,10 +300,16 @@ export const RisikoKeputusanPage: React.FC<RisikoKeputusanPageProps> = ({
       : Array.isArray(metodeConfig?.matriks)
         ? metodeConfig.matriks
         : []
+    const rawTingkat = Array.isArray(metodeConfig?.tingkat_risiko)
+      ? metodeConfig.tingkat_risiko
+      : []
 
     return {
       skalaKemungkinan: rawKemungkinan,
       skalaDampak: rawDampak,
+      matriksList: rawMatriks,
+      tingkatRisikoList: rawTingkat,
+      axes: extractMatrixAxes(rawKemungkinan, rawDampak, rawMatriks),
       selectedSkalaK:
         selectedK === null
           ? null
@@ -323,9 +324,14 @@ export const RisikoKeputusanPage: React.FC<RisikoKeputusanPageProps> = ({
 
   const selectedScore =
     selectedK !== null && selectedD !== null
-      ? selectedK * selectedD
+      ? getSpbeMatrixScore(selectedK, selectedD, matriksList, axes.kMax, axes.dMax)
       : null
-  const selectedRiskStyle = getRiskLevelStyle(selectedCell?.tingkat_risiko, selectedScore)
+  const selectedRiskStyle = getSpbeScoreLevel(
+    selectedScore,
+    selectedCell?.tingkat_risiko,
+    axes.maxScore,
+    tingkatRisikoList.length || undefined
+  )
 
   const inherenPenilaian = normalized.inheren?.raw
   const residualPenilaian = normalized.residual?.raw
@@ -357,9 +363,8 @@ export const RisikoKeputusanPage: React.FC<RisikoKeputusanPageProps> = ({
     })
   const isKabidReviewStage = isKabid && reviewCycle.isKabidTurn && !isCreator
   const isKasatkerReviewStage = isKasatker && reviewCycle.isKasatkerTurn && !isCreator
-  const isStaffProposalStage = isStaff && ['DRAFT', 'DIKEMBALIKAN'].includes(statusAsesmen || '')
   const isActiveReviewerStage =
-    isStaffProposalStage || isKasubReviewStage || isKabidReviewStage || isKasatkerReviewStage
+    isKasubReviewStage || isKabidReviewStage || isKasatkerReviewStage
   const hasFinalDecision = Boolean(risiko?.keputusan_risiko)
   const canSubmitFinalDecision =
     !isStaff && isActiveReviewerStage && skorInheren > 0 && skorResidual > 0 && !hasFinalDecision
@@ -372,10 +377,9 @@ export const RisikoKeputusanPage: React.FC<RisikoKeputusanPageProps> = ({
       alasan: string
       kembalikan_ke_staff: boolean
     }) => {
-      // Sesuai DecisionWorkflowService.php & Probis Opsi 1 (Hal. 13):
-      // STAFF mengajukan usulan_keputusan (usulkan: true); KASUB dapat usulan atau final;
-      // KABID & KASATKER menetapkan keputusan_risiko final (usulkan: false).
-      const isProposal = isStaff || (isKasub && payload.mode === 'USULAN')
+      // Sesuai aturan bisnis: usulan_keputusan (usulkan: true) HANYA dapat dilakukan oleh KASUB;
+      // KABID dan KASATKER hanya menetapkan keputusan_risiko final (usulkan: false).
+      const isProposal = isKasub && payload.mode === 'USULAN'
       return await api.post(`/risiko/${risikoId}/keputusan`, {
         keputusan: payload.keputusan,
         alasan: payload.alasan,
@@ -388,7 +392,7 @@ export const RisikoKeputusanPage: React.FC<RisikoKeputusanPageProps> = ({
       toast.success(
         isFinalSubmitted
           ? `Keputusan final (${vars.keputusan}) berhasil ditetapkan pada risiko ini.`
-          : isKasub && (vars.kembalikan_ke_staff || (vars.keputusan === 'MODIFIKASI' && skorResidual === 0))
+          : isKasub && vars.kembalikan_ke_staff
             ? 'Usulan keputusan disimpan dan asesmen dikembalikan ke Staff untuk mitigasi.'
             : 'Usulan keputusan risiko berhasil diajukan.'
       )
@@ -450,13 +454,11 @@ export const RisikoKeputusanPage: React.FC<RisikoKeputusanPageProps> = ({
               {risiko.kode || risiko.kode_risiko || `R-${risiko.id}`}
             </Badge>
             <h1 className="text-xl font-bold text-slate-900 tracking-tight">
-              {isFinalOnlyReviewer
-                ? 'Penilaian & Penetapan Keputusan Risiko Final'
-                : isStaff
-                  ? 'Penilaian & Usulan Keputusan Risiko (Staff)'
-                  : canShowDecisionSection
-                    ? 'Penilaian & Keputusan Perlakuan Risiko'
-                    : 'Input Penilaian Risiko'}
+              {canShowDecisionSection
+                ? 'Penilaian & Penetapan Keputusan Perlakuan Risiko (Kasub)'
+                : isKabid || isKasatker
+                  ? 'Tinjauan Penilaian & Keputusan Risiko (Baca Saja)'
+                  : 'Ringkasan Penilaian Risiko (Baca Saja)'}
             </h1>
             <Badge variant="outline" className="text-[11px] bg-white text-slate-600 border-slate-200 rounded-full">
               Aset: {firstAsetName}
@@ -497,7 +499,7 @@ export const RisikoKeputusanPage: React.FC<RisikoKeputusanPageProps> = ({
                   {inherenPenilaian?.matriks?.tingkat_risiko && (
                     <Badge
                       variant="outline"
-                      className={`mt-1 text-[10px] font-semibold border ${getRiskLevelStyle(inherenPenilaian.matriks.tingkat_risiko, skorInheren).badgeClass}`}
+                      className={`mt-1 text-[10px] font-semibold border ${getSpbeScoreLevel(skorInheren, inherenPenilaian.matriks.tingkat_risiko).badgeClass}`}
                     >
                       {inherenPenilaian.matriks.tingkat_risiko.nama || inherenPenilaian.matriks.tingkat_risiko.kode}
                     </Badge>
@@ -512,7 +514,7 @@ export const RisikoKeputusanPage: React.FC<RisikoKeputusanPageProps> = ({
                   {residualPenilaian?.matriks?.tingkat_risiko && (
                     <Badge
                       variant="outline"
-                      className={`mt-1 text-[10px] font-semibold border ${getRiskLevelStyle(residualPenilaian.matriks.tingkat_risiko, skorResidual).badgeClass}`}
+                      className={`mt-1 text-[10px] font-semibold border ${getSpbeScoreLevel(skorResidual, residualPenilaian.matriks.tingkat_risiko).badgeClass}`}
                     >
                       {residualPenilaian.matriks.tingkat_risiko.nama || residualPenilaian.matriks.tingkat_risiko.kode}
                     </Badge>
@@ -563,47 +565,19 @@ export const RisikoKeputusanPage: React.FC<RisikoKeputusanPageProps> = ({
                 </div>
               </div>
 
-              {/* Mini Matriks 5x5 */}
-              <div className="space-y-2 pt-1">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-700">Posisi Matriks 5×5</span>
-                  <span className="text-[11px] text-slate-500">I = Inheren • R = Residual</span>
-                </div>
-                <div className="grid grid-cols-5 gap-1">
-                  {MATRIX_ROWS.map((row) =>
-                    MATRIX_COLS.map((col) => {
-                      const score = row * col
-                      const hasInheren = inherenK === row && inherenD === col
-                      const hasResidual = residualK === row && residualD === col
-                      return (
-                        <div
-                          key={`${row}-${col}`}
-                          className={`relative h-10 rounded-md border flex items-center justify-center text-xs font-bold tabular-nums ${getMatrixCellColor(score)}`}
-                          title={`K=${row}, D=${col} (Skor ${score})`}
-                        >
-                          <span>{score}</span>
-                          {(hasInheren || hasResidual) && (
-                            <span className="absolute -top-1 -right-1 px-1 py-0.5 rounded bg-slate-900 text-white text-[9px] font-extrabold leading-none shadow">
-                              {hasInheren && hasResidual ? 'I/R' : hasInheren ? 'I' : 'R'}
-                            </span>
-                          )}
-                        </div>
-                      )
-                    })
-                  )}
-                </div>
-                <div className="flex flex-wrap items-center gap-3 pt-1 text-[11px] text-slate-500">
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-xs bg-[#2E7D32]" /> Low (1–4)
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-xs bg-[#FFC107]" /> Middle (5–12)
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-xs bg-[#D32F2F]" /> High (13–25)
-                  </span>
-                </div>
-              </div>
+              {/* Matriks Risiko Fleksibel */}
+              <SpbeMatrixGrid
+                matriksList={matriksList}
+                skalaKemungkinan={skalaKemungkinan}
+                skalaDampak={skalaDampak}
+                tingkatRisikoList={tingkatRisikoList}
+                inherenK={inherenK}
+                inherenD={inherenD}
+                residualK={residualK}
+                residualD={residualD}
+                selectedK={selectedK}
+                selectedD={selectedD}
+              />
 
               {/* Ringkasan Rencana Penanganan & Kontrol/SOA (Dasar Pertimbangan Reviewer) */}
               <div className="space-y-2.5 pt-2 border-t border-slate-100">
@@ -714,8 +688,13 @@ export const RisikoKeputusanPage: React.FC<RisikoKeputusanPageProps> = ({
                   {/* Kemungkinan */}
                   <div className="space-y-1.5">
                     <label className="text-xs font-semibold text-slate-700">Kemungkinan (L) *</label>
-                    <div className="grid grid-cols-5 gap-1.5">
-                      {[1, 2, 3, 4, 5].map((nilai) => {
+                    <div
+                      className="grid gap-1.5"
+                      style={{
+                        gridTemplateColumns: `repeat(${axes.kValuesAsc.length}, minmax(0, 1fr))`,
+                      }}
+                    >
+                      {axes.kValuesAsc.map((nilai) => {
                         const skala = skalaKemungkinan.find((item: any) => Number(item.nilai) === nilai)
                         const nama = skala?.nama ?? `Skala ${nilai}`
                         return (
@@ -747,8 +726,13 @@ export const RisikoKeputusanPage: React.FC<RisikoKeputusanPageProps> = ({
                   {/* Dampak */}
                   <div className="space-y-1.5">
                     <label className="text-xs font-semibold text-slate-700">Dampak (C) *</label>
-                    <div className="grid grid-cols-5 gap-1.5">
-                      {[1, 2, 3, 4, 5].map((nilai) => {
+                    <div
+                      className="grid gap-1.5"
+                      style={{
+                        gridTemplateColumns: `repeat(${axes.dValuesAsc.length}, minmax(0, 1fr))`,
+                      }}
+                    >
+                      {axes.dValuesAsc.map((nilai) => {
                         const skala = skalaDampak.find((item: any) => Number(item.nilai) === nilai)
                         const nama = skala?.nama ?? `Skala ${nilai}`
                         return (
@@ -781,7 +765,7 @@ export const RisikoKeputusanPage: React.FC<RisikoKeputusanPageProps> = ({
                 {selectedScore !== null && selectedK !== null && selectedD !== null && (
                   <div className="rounded-xl border border-slate-200 bg-slate-50/80 px-3.5 py-2.5 flex items-center justify-between gap-2 flex-wrap text-xs">
                     <span className="font-semibold text-slate-700">
-                      Kalkulasi Skor ({selectedK} × {selectedD}) = {selectedScore}
+                      Skor Matriks {axes.kValuesAsc.length}×{axes.dValuesAsc.length} (K={selectedK}, D={selectedD}) = {selectedScore}
                     </span>
                     <Badge
                       variant="outline"
@@ -829,7 +813,45 @@ export const RisikoKeputusanPage: React.FC<RisikoKeputusanPageProps> = ({
             </CardContent>
           </Card>
 
-          {/* BAGIAN 2: KEPUTUSAN PERLAKUAN RISIKO (STAFF, KASUB, KABID & KASATKER) */}
+          {/* BAGIAN 2: KEPUTUSAN PERLAKUAN RISIKO (KHUSUS KASUB) */}
+          {!canShowDecisionSection && (
+            <Card className="border-slate-200 shadow-xs bg-white rounded-2xl">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                  Bagian 2 — Keputusan Perlakuan Risiko (Baca Saja)
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="p-5 pt-2 space-y-4 text-xs text-slate-600">
+                {risiko?.keputusan_risiko && (
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 text-xs space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-emerald-950">Keputusan Risiko Final Tercatat</span>
+                      <Badge className="bg-emerald-700 text-white text-[11px] font-bold">
+                        {risiko.keputusan_risiko.keputusan}
+                      </Badge>
+                    </div>
+                    <p className="text-emerald-900 leading-relaxed">
+                      <strong>Alasan:</strong> {risiko.keputusan_risiko.alasan || '-'}
+                    </p>
+                  </div>
+                )}
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <span>
+                    Pengajuan usulan dan penetapan keputusan perlakuan risiko final (Bagian 2) hanya dapat dilakukan oleh <strong>Kepala Subbidang (KASUB)</strong>. Role <strong>KABID</strong> dan <strong>KASATKER</strong> menelaah hasil asesmen secara baca-saja serta memberikan persetujuan/pengembalian review berjenjang di halaman Detail Asesmen / Antrean Review.
+                  </span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => navigate(backDetailUrl)}
+                    className="btn-pill-secondary text-xs shrink-0"
+                  >
+                    Kembali ke Detail Risiko
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          )}
           {canShowDecisionSection && (
             <Card className="border-[#7A0C12]/25 shadow-xs bg-white rounded-2xl">
               <CardHeader className="pb-3">
@@ -839,18 +861,14 @@ export const RisikoKeputusanPage: React.FC<RisikoKeputusanPageProps> = ({
                     ? 'Bagian 2 — Penetapan Keputusan Risiko Final (Kasatker)'
                     : isKabid
                       ? 'Bagian 2 — Penetapan Keputusan Risiko Final (Kabid)'
-                      : isStaff
-                        ? 'Bagian 2 — Usulan Keputusan Perlakuan Risiko (Staff)'
-                        : 'Bagian 2 — Keputusan Perlakuan Risiko (Kasub)'}
+                      : 'Bagian 2 — Keputusan Perlakuan Risiko (Kasub)'}
                 </CardTitle>
                 <CardDescription className="text-xs text-slate-500">
                   {isKasatker
                     ? 'Tetapkan keputusan risiko final (TERIMA / MODIFIKASI) tingkat Satker setelah persetujuan Kabid berdasarkan hasil evaluasi, mitigasi, dan kontrol/SOA.'
                     : isKabid
                       ? 'Tetapkan keputusan risiko final (TERIMA / MODIFIKASI) pada lingkup Bidang berdasarkan hasil evaluasi, mitigasi, dan kontrol/SOA.'
-                      : isStaff
-                        ? 'Ajukan usulan perlakuan risiko (TERIMA / MODIFIKASI) sebagai bahan pertimbangan review berjenjang.'
-                        : 'Tetapkan keputusan perlakuan risiko (TERIMA / MODIFIKASI) atau kirim usulan untuk mengembalikan asesmen ke Staff bila mitigasi diperlukan.'}
+                      : 'Tetapkan keputusan perlakuan risiko (TERIMA / MODIFIKASI) atau kirim usulan untuk mengembalikan asesmen ke Staff bila mitigasi diperlukan.'}
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
@@ -907,15 +925,23 @@ export const RisikoKeputusanPage: React.FC<RisikoKeputusanPageProps> = ({
                     </span>
                   </div>
                 ) : isFinalOnlyReviewer && hasFinalDecision ? (
-                  <div className="flex justify-end pt-1">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => navigate(backDetailUrl)}
-                      className="btn-pill-secondary text-xs"
-                    >
-                      Kembali ke Detail Risiko
-                    </Button>
+                  <div className="space-y-3">
+                    <div className="flex items-start gap-2 rounded-xl border border-blue-200 bg-blue-50/70 px-3.5 py-3 text-xs text-blue-900">
+                      <AlertTriangle className="w-4 h-4 shrink-0 text-blue-600 mt-0.5" />
+                      <span>
+                        Keputusan risiko final (1:1) telah tercatat pada jenjang sebelumnya. Anda tetap dapat menelaah dan mengesahkan atau mengembalikan asesmen secara keseluruhan melalui halaman Detail Asesmen / Antrean Review.
+                      </span>
+                    </div>
+                    <div className="flex justify-end pt-1">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => navigate(backDetailUrl)}
+                        className="btn-pill-secondary text-xs"
+                      >
+                        Kembali ke Detail Risiko
+                      </Button>
+                    </div>
                   </div>
                 ) : (
                   <form
@@ -925,8 +951,8 @@ export const RisikoKeputusanPage: React.FC<RisikoKeputusanPageProps> = ({
                     }}
                     className="space-y-4"
                   >
-                    {/* Pilih Mode: Khusus KASUB (Usulan vs Final). KABID selalu menetapkan Keputusan Final (keputusan_risiko). */}
-                    {isKasub && (
+                    {/* Pilih Mode: Khusus KASUB (Usulan vs Final). KABID & KASATKER hanya menetapkan Keputusan Final (keputusan_risiko). */}
+                    {canChooseDecisionMode && (
                       <div className="space-y-1.5">
                         <label className="text-xs font-semibold text-slate-700">Jenis Tindakan Keputusan *</label>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -943,7 +969,7 @@ export const RisikoKeputusanPage: React.FC<RisikoKeputusanPageProps> = ({
                           >
                             <div className="text-xs font-bold">Usulan Keputusan (Historis)</div>
                             <div className="text-[11px] opacity-80 mt-0.5">
-                              Catat usulan / kembalikan ke Staff untuk mitigasi.
+                              Catat usulan Kasub / kembalikan ke Staff untuk mitigasi.
                             </div>
                           </button>
 

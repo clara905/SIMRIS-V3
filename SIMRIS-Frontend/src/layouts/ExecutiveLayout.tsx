@@ -3,7 +3,6 @@ import { Outlet, NavLink, Link, useNavigate, useLocation } from 'react-router-do
 import { useAuth } from '@/context/AuthContext'
 import { ROLE_PERMISSIONS, isReviewerRole } from '@/lib/permissions'
 import { BrandLogo } from '@/components/brand/BrandLogo'
-import { LiveSyncBadge } from '@/components/shared/LiveSyncBadge'
 import { NotificationBell } from '@/components/shared/NotificationBell'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent } from '@/components/ui/sheet'
@@ -106,6 +105,9 @@ export const ExecutiveLayout: React.FC = () => {
     if (path.startsWith('/kasub/pengajuan-risiko')) {
       return [homeSegment, { label: 'Manajemen Risiko', to: '/kasub/pengajuan-risiko' }, { label: 'Pengajuan Risiko Saya' }]
     }
+    if (path.startsWith('/review/asesmen')) {
+      return [homeSegment, { label: 'Antrean Review', to: '/asesmen/antrean-review' }, { label: 'Telaah Berkas Asesmen' }]
+    }
     if (path.startsWith('/asesmen/antrean-review')) {
       return [homeSegment, { label: 'Manajemen Risiko', to: '/asesmen' }, { label: 'Antrean Review' }]
     }
@@ -141,7 +143,7 @@ export const ExecutiveLayout: React.FC = () => {
       return [
         homeSegment,
         { label: 'Aset & Kepatuhan', to: canAccessAset ? '/aset' : '/kontrol-keamanan' },
-        { label: 'Kontrol & SOP' },
+        { label: 'SOP Kontrol Keamanan' },
       ]
     }
     if (path.startsWith('/unit-organisasi')) {
@@ -301,11 +303,11 @@ export const ExecutiveLayout: React.FC = () => {
               </NavLink>
             )}
             {canAccessKontrolSop && (
-              <NavLink to="/kontrol-keamanan" className={subNavItemClass} title="Kontrol & SOP">
+              <NavLink to="/kontrol-keamanan" className={subNavItemClass} title="SOP Kontrol Keamanan">
                 {({ isActive }) => (
                   <>
                     <FileCheck2 className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-[#E8C96A]' : 'text-slate-400'}`} />
-                    {!collapsed && <span>Kontrol & SOP</span>}
+                    {!collapsed && <span>SOP Kontrol Keamanan</span>}
                   </>
                 )}
               </NavLink>
@@ -329,26 +331,24 @@ export const ExecutiveLayout: React.FC = () => {
             )}
           </NavLink>
           {permissions.canManagePegawai && (
-            <>
-              <NavLink to="/pegawai" className={subNavItemClass} title="Pegawai & Penempatan">
-                {({ isActive }) => (
-                  <>
-                    <Users className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-[#E8C96A]' : 'text-slate-400'}`} />
-                    {!collapsed && <span>Pegawai & Penempatan</span>}
-                  </>
-                )}
-              </NavLink>
-              {role === 'ADMIN_SATKER' && (
-                <NavLink to="/mutasi" className={subNavItemClass} title="Pengajuan Mutasi">
-                  {({ isActive }) => (
-                    <>
-                      <UserCheck className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-[#E8C96A]' : 'text-slate-400'}`} />
-                      {!collapsed && <span>Pengajuan Mutasi</span>}
-                    </>
-                  )}
-                </NavLink>
+            <NavLink to="/pegawai" className={subNavItemClass} title="Pegawai & Penempatan">
+              {({ isActive }) => (
+                <>
+                  <Users className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-[#E8C96A]' : 'text-slate-400'}`} />
+                  {!collapsed && <span>Pegawai & Penempatan</span>}
+                </>
               )}
-            </>
+            </NavLink>
+          )}
+          {(role === 'ADMIN_SATKER' || (role !== 'SUPER_ADMIN' && Boolean(session?.pegawai))) && (
+            <NavLink to="/mutasi" className={subNavItemClass} title={role === 'ADMIN_SATKER' ? 'Pengajuan Mutasi' : 'Mutasi Saya'}>
+              {({ isActive }) => (
+                <>
+                  <UserCheck className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-[#E8C96A]' : 'text-slate-400'}`} />
+                  {!collapsed && <span>{role === 'ADMIN_SATKER' ? 'Pengajuan Mutasi' : 'Mutasi Saya'}</span>}
+                </>
+              )}
+            </NavLink>
           )}
           {permissions.canManageAkun && (
             <NavLink to="/administrasi/pengguna" className={subNavItemClass} title="Pengguna & Akun">
@@ -535,12 +535,8 @@ export const ExecutiveLayout: React.FC = () => {
             </nav>
           </div>
 
-          {/* Sisi Kanan: Kapsul LiveSync + Lonceng Notifikasi + Shortcut Kontekstual */}
+          {/* Sisi Kanan: Lonceng Notifikasi + Shortcut Kontekstual */}
           <div className="flex items-center gap-2.5">
-            <div className="rounded-full bg-white border border-slate-200/80 px-3 py-1 shadow-2xs flex items-center gap-2">
-              <LiveSyncBadge />
-            </div>
-
             <NotificationBell />
 
             {isReviewer && (

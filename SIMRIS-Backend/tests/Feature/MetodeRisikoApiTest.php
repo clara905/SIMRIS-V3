@@ -257,8 +257,54 @@ class MetodeRisikoApiTest extends TestCase
             ->assertStatus(409)
             ->assertJsonPath(
                 'message',
-                'Metode harus memiliki tepat 5 skala kemungkinan dan 5 skala dampak.'
+                'Metode harus memiliki minimal 2 dan maksimal 10 skala kemungkinan serta skala dampak.'
             );
+    }
+
+    public function test_super_admin_can_configure_and_freeze_flexible_matrix_dimensions(): void
+    {
+        $user = $this->createUserWithRole('SUPER_ADMIN');
+        $service = $this->app->make(MetodeRisikoService::class);
+
+        Sanctum::actingAs($user);
+
+        // Uji dimensi 3x3
+        $draft3x3 = $service->createDraft([
+            'kode_versi' => 'METODE-3X3',
+            'nama' => 'Metode Risiko 3x3',
+        ]);
+
+        $this->putJson(
+            "/api/v1/metode-risiko/{$draft3x3->id}/konfigurasi",
+            $this->validConfigurationForDimension(3, 3)
+        )
+            ->assertOk()
+            ->assertJsonCount(3, 'data.skala_kemungkinan')
+            ->assertJsonCount(3, 'data.skala_dampak')
+            ->assertJsonCount(9, 'data.matriks');
+
+        $this->postJson("/api/v1/metode-risiko/{$draft3x3->id}/bekukan")
+            ->assertOk()
+            ->assertJsonPath('data.dibekukan', true);
+
+        // Uji dimensi 4x4
+        $draft4x4 = $service->createDraft([
+            'kode_versi' => 'METODE-4X4',
+            'nama' => 'Metode Risiko 4x4',
+        ]);
+
+        $this->putJson(
+            "/api/v1/metode-risiko/{$draft4x4->id}/konfigurasi",
+            $this->validConfigurationForDimension(4, 4)
+        )
+            ->assertOk()
+            ->assertJsonCount(4, 'data.skala_kemungkinan')
+            ->assertJsonCount(4, 'data.skala_dampak')
+            ->assertJsonCount(16, 'data.matriks');
+
+        $this->postJson("/api/v1/metode-risiko/{$draft4x4->id}/bekukan")
+            ->assertOk()
+            ->assertJsonPath('data.dibekukan', true);
     }
 
     public function test_invalid_matrix_configuration_returns_validation_error(): void
@@ -405,16 +451,23 @@ class MetodeRisikoApiTest extends TestCase
 
     private function validConfiguration(): array
     {
+        return $this->validConfigurationForDimension(5, 5);
+    }
+
+    private function validConfigurationForDimension(int $kSize, int $dSize): array
+    {
         $kemungkinan = [];
         $dampak = [];
 
-        for ($nilai = 1; $nilai <= 5; $nilai++) {
+        for ($nilai = 1; $nilai <= $kSize; $nilai++) {
             $kemungkinan[] = [
                 'nilai' => $nilai,
                 'nama' => 'Kemungkinan '.$nilai,
                 'deskripsi' => 'Deskripsi kemungkinan '.$nilai,
             ];
+        }
 
+        for ($nilai = 1; $nilai <= $dSize; $nilai++) {
             $dampak[] = [
                 'nilai' => $nilai,
                 'nama' => 'Dampak '.$nilai,
@@ -424,13 +477,13 @@ class MetodeRisikoApiTest extends TestCase
 
         $matriks = [];
 
-        for ($k = 1; $k <= 5; $k++) {
-            for ($d = 1; $d <= 5; $d++) {
+        for ($k = 1; $k <= $kSize; $k++) {
+            for ($d = 1; $d <= $dSize; $d++) {
                 $matriks[] = [
                     'kemungkinan_nilai' => $k,
                     'dampak_nilai' => $d,
                     'tingkat_risiko_kode' => $this->levelCode($k + $d),
-                    'skor' => ($k * 10) + $d,
+                    'skor' => $k * $d,
                     'rekomendasi_keputusan' => 'Rekomendasi '.$k.'-'.$d,
                 ];
             }

@@ -528,7 +528,8 @@ class AuthApiTest extends TestCase
         ]);
 
         $response->assertStatus(401)
-            ->assertJsonPath('message', 'Autentikasi Firebase gagal: Token expired');
+            ->assertJsonPath('code', 'FIREBASE_TOKEN_INVALID')
+            ->assertJsonPath('message', 'Autentikasi Firebase gagal. Silakan periksa sesi atau coba masuk kembali.');
     }
 
     public function test_firebase_login_returns_404_when_account_not_found(): void
@@ -685,10 +686,11 @@ class AuthApiTest extends TestCase
         ]);
 
         $response->assertStatus(401)
-            ->assertJsonPath('code', 'FIREBASE_TOKEN_INVALID');
+            ->assertJsonPath('code', 'FIREBASE_TOKEN_INVALID')
+            ->assertJsonPath('message', 'Autentikasi Firebase gagal. Silakan periksa sesi atau coba masuk kembali.');
 
-        $this->assertStringContainsString(
-            'Autentikasi Firebase gagal: File credential Firebase tidak ditemukan di:',
+        $this->assertStringNotContainsString(
+            'non-existent-firebase.json',
             (string) $response->json('message')
         );
     }
@@ -706,12 +708,8 @@ class AuthApiTest extends TestCase
         ]);
 
         $response->assertStatus(401)
-            ->assertJsonPath('code', 'FIREBASE_TOKEN_INVALID');
-
-        $this->assertStringStartsWith(
-            'Autentikasi Firebase gagal: ',
-            (string) $response->json('message')
-        );
+            ->assertJsonPath('code', 'FIREBASE_TOKEN_INVALID')
+            ->assertJsonPath('message', 'Autentikasi Firebase gagal. Silakan periksa sesi atau coba masuk kembali.');
 
         $this->assertFalse(
             $this->app->resolved(\Kreait\Firebase\Contract\Auth::class),
@@ -733,12 +731,23 @@ class AuthApiTest extends TestCase
         ]);
 
         $response->assertStatus(401)
-            ->assertJsonPath('code', 'FIREBASE_TOKEN_INVALID');
+            ->assertJsonPath('code', 'FIREBASE_TOKEN_INVALID')
+            ->assertJsonPath('message', 'Autentikasi Firebase gagal. Silakan periksa sesi atau coba masuk kembali.');
+    }
 
-        $this->assertSame(
-            'Autentikasi Firebase gagal: The token is expired.',
-            (string) $response->json('message')
-        );
+    public function test_api_responses_include_security_headers_and_sanctum_expiration(): void
+    {
+        $response = $this->postJson('/api/v1/auth/firebase', [
+            'id_token' => 'invalid-token-header-check',
+        ]);
+
+        $response->assertHeader('X-Frame-Options', 'DENY')
+            ->assertHeader('X-Content-Type-Options', 'nosniff')
+            ->assertHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
+            ->assertHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'");
+
+        $this->assertNotNull(config('sanctum.expiration'));
+        $this->assertGreaterThan(0, (int) config('sanctum.expiration'));
     }
 
     public function test_dev_login_does_not_resolve_firebase_auth(): void

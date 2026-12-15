@@ -36,7 +36,20 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { toast } from 'sonner'
-import { FileText, Plus, Download, Eye, Pencil, Trash2, Loader2, Search, X } from 'lucide-react'
+import {
+  FileText,
+  Plus,
+  Download,
+  Eye,
+  Pencil,
+  Trash2,
+  Loader2,
+  Search,
+  X,
+  CheckCircle2,
+  XCircle,
+  ShieldCheck,
+} from 'lucide-react'
 import type { ApiResponse, PaginatedResponse, UnitOrganisasi } from '@/types/simris'
 import { sortUnitsHierarchically, formatUnitOptionLabel } from '@/lib/unitSort'
 
@@ -64,6 +77,7 @@ export const DokumenPage: React.FC = () => {
   const queryClient = useQueryClient()
   const role = session?.active_role
   const canUpload = canManageDokumen(role)
+  const canExamine = role === 'SUPER_ADMIN' || role === 'KASATKER' || role === 'KABID'
   const ownedUnitId = session?.role_scope?.unit_id ?? null
 
   const [page, setPage] = useState(1)
@@ -71,6 +85,7 @@ export const DokumenPage: React.FC = () => {
   const [debouncedSearch, setDebouncedSearch] = useState<string>('')
   const [filterUnit, setFilterUnit] = useState<string>('ALL')
   const [filterJenis, setFilterJenis] = useState<string>('')
+  const [filterStatus, setFilterStatus] = useState<string>('ALL')
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -94,11 +109,12 @@ export const DokumenPage: React.FC = () => {
   const [formErrors, setFormErrors] = useState<Record<string, string>>({})
   const fileInputRef = useRef<HTMLInputElement | null>(null)
 
-  // Preview Modal State
+  // Preview & Pemeriksaan Modal State
   const [previewDoc, setPreviewDoc] = useState<any | null>(null)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [isPreviewLoading, setIsPreviewLoading] = useState(false)
   const [previewError, setPreviewError] = useState<string | null>(null)
+  const [examineCatatan, setExamineCatatan] = useState('')
 
   // Edit Modal State
   const [editingDoc, setEditingDoc] = useState<any | null>(null)
@@ -153,7 +169,7 @@ export const DokumenPage: React.FC = () => {
 
   // 2. Fetch Dokumen List
   const { data: dokumenData, isLoading } = useQuery({
-    queryKey: ['dokumen', { q: debouncedSearch, unit_id: filterUnit, jenis: filterJenis, page }],
+    queryKey: ['dokumen', { q: debouncedSearch, unit_id: filterUnit, jenis: filterJenis, status_pemeriksaan: filterStatus, page }],
     placeholderData: keepPreviousData,
     refetchInterval: LIVE_POLL_NORMAL,
     queryFn: async () => {
@@ -161,6 +177,7 @@ export const DokumenPage: React.FC = () => {
       if (debouncedSearch) params.q = debouncedSearch
       if (filterUnit !== 'ALL') params.unit_id = filterUnit
       if (filterJenis) params.jenis = filterJenis
+      if (filterStatus !== 'ALL') params.status_pemeriksaan = filterStatus
       const res = await api.get<PaginatedResponse<any> & { jenis_options?: string[] }>('/dokumen', { params })
       return res.data
     },
@@ -176,13 +193,14 @@ export const DokumenPage: React.FC = () => {
       .sort((a, b) => a.localeCompare(b))
   }, [dokumenData?.jenis_options])
 
-  const hasActiveFilters = Boolean(searchInput.trim() || filterUnit !== 'ALL' || filterJenis)
+  const hasActiveFilters = Boolean(searchInput.trim() || filterUnit !== 'ALL' || filterJenis || filterStatus !== 'ALL')
 
   const handleResetFilters = () => {
     setSearchInput('')
     setDebouncedSearch('')
     setFilterUnit('ALL')
     setFilterJenis('')
+    setFilterStatus('ALL')
     setPage(1)
   }
 
@@ -259,8 +277,43 @@ export const DokumenPage: React.FC = () => {
     },
   })
 
+  // 5b. Examine Mutation (ACC / Tolak Dokumen)
+  const examineMutation = useMutation({
+    mutationFn: async ({
+      id,
+      status_pemeriksaan,
+      catatan,
+    }: {
+      id: number
+      status_pemeriksaan: 'DITERIMA' | 'DITOLAK'
+      catatan?: string
+    }) => {
+      return await api.patch(`/dokumen/${id}/pemeriksaan`, {
+        status_pemeriksaan,
+        catatan: catatan?.trim() || undefined,
+      })
+    },
+    onSuccess: (res, vars) => {
+      toast.success(
+        vars.status_pemeriksaan === 'DITERIMA'
+          ? 'Dokumen berhasil diperiksa dan dinyatakan DITERIMA.'
+          : 'Dokumen dinyatakan DITOLAK.'
+      )
+      invalidateSimrisDomains(queryClient, ['dokumen'])
+      queryClient.invalidateQueries({ queryKey: ['dokumen'] })
+      if (res?.data?.data) {
+        setPreviewDoc(res.data.data)
+      }
+      setExamineCatatan('')
+    },
+    onError: (err: any) => {
+      toast.error(extractDokumenErrorMessage(err, 'Gagal memperbarui status pemeriksaan dokumen.'))
+    },
+  })
+
   const handleOpenPreview = async (doc: any) => {
     setPreviewDoc(doc)
+    setExamineCatatan('')
     setPreviewError(null)
     setPreviewUrl((prev) => {
       if (prev) URL.revokeObjectURL(prev)
@@ -285,6 +338,7 @@ export const DokumenPage: React.FC = () => {
 
   const closePreviewModal = () => {
     setPreviewDoc(null)
+    setExamineCatatan('')
     setPreviewError(null)
     setIsPreviewLoading(false)
     setPreviewUrl((prev) => {
@@ -474,6 +528,24 @@ export const DokumenPage: React.FC = () => {
           </Select>
         </div>
 
+        <div className="w-full sm:w-52">
+          <Select
+            value={filterStatus}
+            onValueChange={(v) => {
+              setFilterStatus(v)
+              setPage(1)
+            }}
+          >
+            <SelectTrigger className="h-9 text-xs"><SelectValue placeholder="Semua Status Periksa" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ALL">Semua Status Periksa</SelectItem>
+              <SelectItem value="MENUNGGU_PEMERIKSAAN">Menunggu Pemeriksaan</SelectItem>
+              <SelectItem value="DITERIMA">Diterima</SelectItem>
+              <SelectItem value="DITOLAK">Ditolak</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+
         {hasActiveFilters && (
           <Button
             type="button"
@@ -532,6 +604,22 @@ export const DokumenPage: React.FC = () => {
                   </TableCell>
                   <TableCell className="text-right">
                     <div className="flex items-center justify-end gap-1">
+                      {canExamine && (
+                        <Button
+                          size="sm"
+                          variant={doc.status_pemeriksaan === 'MENUNGGU_PEMERIKSAAN' ? 'outline' : 'ghost'}
+                          onClick={() => handleOpenPreview(doc)}
+                          className={
+                            doc.status_pemeriksaan === 'MENUNGGU_PEMERIKSAAN'
+                              ? 'h-7 px-2 text-[11px] gap-1 text-[#88131B] border-[#88131B]/30 hover:bg-rose-50'
+                              : 'h-7 w-7 p-0 text-slate-500 hover:text-[#88131B]'
+                          }
+                          title="Periksa & Verifikasi Dokumen"
+                        >
+                          <ShieldCheck className="w-3.5 h-3.5" />
+                          {doc.status_pemeriksaan === 'MENUNGGU_PEMERIKSAAN' && <span>Periksa</span>}
+                        </Button>
+                      )}
                       <Button
                         size="sm"
                         variant="ghost"
@@ -767,6 +855,83 @@ export const DokumenPage: React.FC = () => {
                   />
                 )
               ) : null}
+
+              {canExamine && (
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <ShieldCheck className="w-4 h-4 text-[#88131B]" />
+                      <span className="text-xs font-bold text-slate-900">
+                        Panel Pemeriksaan &amp; Verifikasi Dokumen
+                      </span>
+                    </div>
+                    <Badge
+                      variant={
+                        previewDoc.status_pemeriksaan === 'DITERIMA'
+                          ? 'success'
+                          : previewDoc.status_pemeriksaan === 'DITOLAK'
+                            ? 'destructive'
+                            : 'warning'
+                      }
+                      className="text-[10px]"
+                    >
+                      {previewDoc.status_pemeriksaan || 'MENUNGGU_PEMERIKSAAN'}
+                    </Badge>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-semibold text-slate-700">
+                      Catatan Pemeriksaan (Wajib diisi jika menolak)
+                    </label>
+                    <Input
+                      placeholder="Contoh: Dokumen sesuai / berkas tidak terbaca..."
+                      value={examineCatatan}
+                      onChange={(e) => setExamineCatatan(e.target.value)}
+                      className="h-9 text-xs bg-white"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={examineMutation.isPending}
+                      onClick={() => {
+                        if (!examineCatatan.trim()) {
+                          toast.error('Catatan alasan wajib diisi jika dokumen ditolak.')
+                          return
+                        }
+                        examineMutation.mutate({
+                          id: previewDoc.id,
+                          status_pemeriksaan: 'DITOLAK',
+                          catatan: examineCatatan,
+                        })
+                      }}
+                      className="h-8 text-xs text-red-700 border-red-200 hover:bg-red-50 gap-1.5"
+                    >
+                      <XCircle className="w-3.5 h-3.5" />
+                      Tolak Dokumen
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={examineMutation.isPending}
+                      onClick={() =>
+                        examineMutation.mutate({
+                          id: previewDoc.id,
+                          status_pemeriksaan: 'DITERIMA',
+                          catatan: examineCatatan,
+                        })
+                      }
+                      className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      {examineMutation.isPending ? 'Memproses...' : 'ACC / Terima Dokumen'}
+                    </Button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 

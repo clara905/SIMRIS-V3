@@ -29,8 +29,8 @@ class ControlMappingService
             throw new LogicException('Hanya STAFF atau KASUB pembuat asesmen yang dapat mengelola pemetaan kontrol risiko.');
         }
 
-        if ($role === 'KASUB' && (int) $asesmen->dibuat_oleh !== (int) $actor->id) {
-            throw new LogicException('Kasub hanya dapat memetakan kontrol pada asesmen yang dibuatnya sendiri.');
+        if (in_array($role, ['STAFF', 'KASUB'], true) && (int) $asesmen->dibuat_oleh !== (int) $actor->id) {
+            throw new LogicException('Anda hanya dapat memetakan kontrol pada asesmen yang dibuat sendiri.');
         }
 
         if (! in_array($asesmen->status, ['DRAFT', 'DIKEMBALIKAN'], true)) {
@@ -214,6 +214,7 @@ class ControlMappingService
                 if (
                     $accessible === null
                     || ! in_array($unitId, $accessible, true)
+                    || ($role === 'STAFF' && (int) $risiko->asesmen->dibuat_oleh !== (int) $actor->id)
                 ) {
                     throw new LogicException('Anda tidak memiliki akses ke SOA risiko ini.');
                 }

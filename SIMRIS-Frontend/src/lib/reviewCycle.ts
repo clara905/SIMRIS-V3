@@ -55,11 +55,12 @@ export function getAsesmenReviewCycleState(asesmen: any): ReviewCycleState {
     (r) => String(r?.tahap ?? '').toUpperCase() === 'KASATKER' && String(r?.keputusan ?? '').toUpperCase() === 'DISETUJUI'
   )
 
-  const isKasubTurn = status === 'DIAJUKAN'
+  const creatorIsKasub = Boolean(asesmen?.creator_is_kasub)
+  const isKasubTurn = status === 'DIAJUKAN' && !creatorIsKasub
   const isKabidTurn =
     status === 'DIREVIU' &&
     !hasKabidApproved &&
-    (hasKasubApproved || currentCycleReviews.length === 0)
+    (hasKasubApproved || (creatorIsKasub && currentCycleReviews.length === 0))
   const isKasatkerTurn = status === 'DIREVIU' && hasKabidApproved && !hasKasatkerApproved
 
   return {
@@ -85,6 +86,7 @@ export function hasKasubMitigationGuidance(
 ): boolean {
   const status = String(asesmen?.status ?? '').toUpperCase()
   if (status === 'DIKEMBALIKAN') return true
+  if (!['DRAFT', 'DIKEMBALIKAN'].includes(status)) return false
 
   const reviews: any[] = Array.isArray(asesmen?.review)
     ? asesmen.review
@@ -153,19 +155,80 @@ export function hasMatrixMitigationRecommendation(
 
 /**
  * Menentukan apakah Staff diperbolehkan membuat Rencana Penanganan:
- * - Sudah ada review / arahan / keputusan mitigasi dari Kasub (atau DIKEMBALIKAN), ATAU
- * - Risiko sudah memiliki penilaian yang menghasilkan rekomendasi mitigasi pada matriks.
- * Tetap false untuk DRAFT awal yang belum dinilai atau hanya berrekomendasi TERIMA.
+ * Hanya setelah direview & dikembalikan oleh Kasub ke Staff dengan kebutuhan mitigasi
+ * (bukan DRAFT awal sebelum review, bukan DIPENOLAKAN, dan bukan keputusan TERIMA tanpa mitigasi).
  */
 export function canStaffCreateMitigationPlan(
   asesmen: any,
   risikoOrList?: any | any[],
-  penilaianList?: any[]
+  _penilaianList?: any[]
 ): boolean {
-  return (
-    hasKasubMitigationGuidance(asesmen, risikoOrList) ||
-    hasMatrixMitigationRecommendation(risikoOrList ?? asesmen?.risiko, penilaianList)
+  const status = String(asesmen?.status ?? '').toUpperCase()
+  if (!['DRAFT', 'DIKEMBALIKAN'].includes(status)) {
+    return false
+  }
+
+  const rawReviews: any[] = Array.isArray(asesmen?.review)
+    ? asesmen.review
+    : Array.isArray(asesmen?.review_asesmen)
+      ? asesmen.review_asesmen
+      : []
+
+  const sortedReviews = [...rawReviews].sort(
+    (a, b) => Number(b?.id ?? 0) - Number(a?.id ?? 0)
   )
+  const latestReview = sortedReviews[0] ?? null
+  if (String(latestReview?.keputusan ?? '').toUpperCase() === 'DIPENOLAKAN') {
+    return false
+  }
+
+  const latestKasubReview = sortedReviews.find(
+    (rev) => String(rev?.tahap ?? '').toUpperCase() === 'KASUB'
+  )
+  const kasubReturned =
+    status === 'DIKEMBALIKAN' ||
+    String(latestKasubReview?.keputusan ?? '').toUpperCase() === 'DIKEMBALIKAN'
+
+  const risks: any[] = Array.isArray(risikoOrList)
+    ? risikoOrList
+    : risikoOrList
+      ? [risikoOrList]
+      : Array.isArray(asesmen?.risiko)
+        ? asesmen.risiko
+        : []
+
+  const riskDecisionState = (r: any): 'MITIGATION' | 'TERIMA' | 'NONE' => {
+    const finalDecision = String(r?.keputusan_risiko?.keputusan ?? '').toUpperCase()
+    if (finalDecision) {
+      return MITIGATION_DECISION_CODES.has(finalDecision) ? 'MITIGATION' : 'TERIMA'
+    }
+
+    const usulanList = [...(Array.isArray(r?.usulan_keputusan) ? r.usulan_keputusan : [])].sort(
+      (a: any, b: any) => Number(b?.id ?? 0) - Number(a?.id ?? 0)
+    )
+    const latestUsulan = usulanList[0] ?? null
+    if (!latestUsulan) return 'NONE'
+
+    const code = String(latestUsulan?.keputusan ?? '').toUpperCase()
+    if (MITIGATION_DECISION_CODES.has(code)) return 'MITIGATION'
+    if (code === 'TERIMA' && !latestUsulan?.kembalikan_ke_staff) return 'TERIMA'
+    return latestUsulan?.kembalikan_ke_staff ? 'MITIGATION' : 'NONE'
+  }
+
+  const states = risks.map(riskDecisionState)
+  if (states.some((s) => s === 'MITIGATION')) {
+    return kasubReturned || risks.some((r) =>
+      (Array.isArray(r?.usulan_keputusan) ? r.usulan_ke_putusan : []).some((u: any) => Boolean(u?.kembalikan_ke_staff))
+    )
+  }
+
+  // Jika seluruh risiko yang dicek sudah secara eksplisit diputuskan TERIMA (tidak perlu mitigasi), sembunyikan tombol
+  if (states.length > 0 && states.every((s) => s === 'TERIMA')) {
+    return false
+  }
+
+  // Jika Kasub mengembalikan asesmen ke Staff di level asesmen (DIKEMBALIKAN) tanpa keputusan per risiko eksplisit
+  return status === 'DIKEMBALIKAN' && String(latestKasubReview?.keputusan ?? '').toUpperCase() === 'DIKEMBALIKAN'
 }
 
 /**

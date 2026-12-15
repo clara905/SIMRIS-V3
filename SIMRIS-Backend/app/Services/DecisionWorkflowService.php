@@ -113,8 +113,8 @@ class DecisionWorkflowService
                 throw new LogicException('Anda tidak memiliki akses ke risiko ini.');
             }
 
-            if (! in_array($role, ['STAFF', 'KASUB', 'KABID', 'KASATKER'], true)) {
-                throw new LogicException('Role Anda tidak memiliki wewenang untuk mengusulkan atau menetapkan keputusan risiko.');
+            if ($role !== 'KASUB') {
+                throw new LogicException('Hanya role KASUB yang memiliki wewenang untuk mengusulkan atau menetapkan keputusan risiko.');
             }
 
             $keputusanValue = strtoupper(trim((string) ($data['keputusan'] ?? '')));
@@ -131,8 +131,8 @@ class DecisionWorkflowService
             }
 
             if (! $proposal) {
-                if (! in_array($role, ['KASUB', 'KABID', 'KASATKER'], true)) {
-                    throw new LogicException('Hanya role reviewer (KASUB, KABID, atau KASATKER) yang dapat menetapkan keputusan final.');
+                if ($role !== 'KASUB') {
+                    throw new LogicException('Hanya role KASUB yang dapat menetapkan keputusan final.');
                 }
 
                 if ((int) $asesmenLocked->dibuat_oleh === (int) $actor->id) {
@@ -172,14 +172,18 @@ class DecisionWorkflowService
                 return $decision;
             }
 
-            // Mode usulan_keputusan (historis 1:N): boleh oleh STAFF maupun Reviewer
+            // Mode usulan_keputusan (historis 1:N): HANYA diperbolehkan untuk role KASUB (bukan pembuat asesmen)
+            if ($role !== 'KASUB') {
+                throw new LogicException('Usulan keputusan hanya dapat diajukan oleh role KASUB.');
+            }
+
+            if ((int) $asesmenLocked->dibuat_oleh === (int) $actor->id) {
+                throw new LogicException('Pembuat asesmen tidak boleh mengajukan usulan keputusan atas asesmennya sendiri.');
+            }
+
             $hasInheren = $locked->penilaianRisiko()->where('jenis_penilaian', 'INHEREN')->exists();
             if (! $hasInheren) {
                 throw new LogicException('Risiko harus memiliki penilaian INHEREN sebelum usulan keputusan diajukan.');
-            }
-
-            if ($role === 'STAFF' && ! in_array($asesmenLocked->status, ['DRAFT', 'DIKEMBALIKAN'], true)) {
-                throw new LogicException('Staff hanya dapat mengajukan usulan keputusan saat asesmen berstatus DRAFT atau DIKEMBALIKAN.');
             }
 
             $hasResidual = $locked->penilaianRisiko()->where('jenis_penilaian', 'RESIDUAL')->exists();
@@ -188,10 +192,13 @@ class DecisionWorkflowService
                 && $keputusanValue === 'MODIFIKASI'
                 && ! $hasResidual
                 && in_array($asesmenLocked->status, ['DRAFT', 'DIAJUKAN'], true);
+            $hasExplicitReturnFlag = array_key_exists('kembalikan_ke_staff', $data);
             $kembalikanKeStaff = $isKasubReviewer
+                && in_array($asesmenLocked->status, ['DRAFT', 'DIAJUKAN'], true)
                 && (
-                    ((bool) ($data['kembalikan_ke_staff'] ?? false) && in_array($asesmenLocked->status, ['DRAFT', 'DIAJUKAN'], true))
-                    || $requiresMitigationReturn
+                    $hasExplicitReturnFlag
+                        ? (bool) $data['kembalikan_ke_staff']
+                        : $requiresMitigationReturn
                 );
 
             $proposalRecord = UsulanKeputusan::create([

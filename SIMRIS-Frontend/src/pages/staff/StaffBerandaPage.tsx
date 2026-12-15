@@ -103,7 +103,7 @@ export const StaffBerandaPage: React.FC = () => {
       case 'DRAFT':
         return <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700">DRAFT</span>
       case 'DIKEMBALIKAN':
-        return <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200 animate-pulse">REVISI</span>
+        return <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-300">TINDAK LANJUT</span>
       case 'DIAJUKAN':
         return <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#FDF8E8] text-[#9A7411] border border-[#C59B27]/40">DIAJUKAN</span>
       case 'DIREVIU':
@@ -302,7 +302,7 @@ export const StaffBerandaPage: React.FC = () => {
                 <div
                   key={item.id}
                   className={`p-5 rounded-3xl border bg-white shadow-2xs transition hover:border-[#7A0C12]/40 ${
-                    item.status === 'DIKEMBALIKAN' ? 'border-rose-300 bg-rose-50/20' : 'border-slate-200/60'
+                    item.status === 'DIKEMBALIKAN' ? 'border-amber-300 bg-amber-50/20' : 'border-slate-200/60'
                   }`}
                 >
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -356,7 +356,7 @@ export const StaffBerandaPage: React.FC = () => {
           )}
         </div>
 
-        {/* KOLOM KANAN (5 cols): Compact Heatmap 5x5 Unit Saya */}
+        {/* KOLOM KANAN (5 cols): Heatmap Hasil Penilaian Risiko Unit */}
         <div className="lg:col-span-5">
           <div className="bento-card p-6 space-y-4">
             <div>
@@ -364,7 +364,7 @@ export const StaffBerandaPage: React.FC = () => {
                 Peta Sebaran Risiko Unit
               </h3>
               <p className="text-xs text-slate-500">
-                Heatmap matriks 5&times;5 spesifik Subbidang Anda
+                Heatmap hasil penilaian risiko spesifik Subbidang Anda
               </p>
             </div>
             <div>
@@ -372,7 +372,7 @@ export const StaffBerandaPage: React.FC = () => {
                 <Skeleton className="h-60 w-full rounded-2xl" />
               ) : (
                 <RiskHeatmap
-                  matriks={heatmapData?.matriks || []}
+                  matriks={heatmapData?.grid ?? heatmapData?.matriks ?? []}
                   jenisPenilaian={heatmapJenis}
                   onJenisChange={setHeatmapJenis}
                 />

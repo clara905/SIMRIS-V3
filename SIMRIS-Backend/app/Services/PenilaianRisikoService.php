@@ -44,9 +44,9 @@ class PenilaianRisikoService
                 );
             }
 
-            if ($role === 'KASUB' && (int) $asesmen->dibuat_oleh !== (int) $user->id) {
+            if (in_array($role, ['STAFF', 'KASUB'], true) && (int) $asesmen->dibuat_oleh !== (int) $user->id) {
                 throw new LogicException(
-                    'Kasub hanya dapat mengisi penilaian pada asesmen yang dibuatnya sendiri.'
+                    'Anda hanya dapat mengisi penilaian pada asesmen yang dibuat sendiri.'
                 );
             }
 

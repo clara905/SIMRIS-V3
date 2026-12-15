@@ -89,6 +89,10 @@ class PengajuanPemindahanDecisionApiTest extends TestCase
             'unit_id' => $fixture['subbidang_tujuan']->id,
             'mulai' => $effectiveDate.' 00:00:00',
         ]);
+        $this->assertDatabaseHas('dokumen', [
+            'id' => $fixture['submission']->dokumen_id,
+            'status_pemeriksaan' => 'DITERIMA',
+        ]);
 
         $this->postJson(
             '/api/v1/administrasi/pengajuan-pemindahan/'
@@ -169,6 +173,10 @@ class PengajuanPemindahanDecisionApiTest extends TestCase
         $this->assertDatabaseHas('penempatan_pegawai', [
             'pegawai_id' => $fixture['pegawai']->id,
             'unit_id' => $fixture['satker_asal']->id,
+        ]);
+        $this->assertDatabaseHas('dokumen', [
+            'id' => $fixture['submission']->dokumen_id,
+            'status_pemeriksaan' => 'DITOLAK',
         ]);
     }
 

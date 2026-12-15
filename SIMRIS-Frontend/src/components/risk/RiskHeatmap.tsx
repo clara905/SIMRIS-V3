@@ -8,11 +8,19 @@ import {
 } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 import { getRiskLevelStyle, type RiskTierCode } from '@/lib/riskColor'
+import {
+  buildMatrixLegend,
+  extractMatrixAxes,
+  getSpbeMatrixScore,
+  getSpbeScaleLabel,
+  getSpbeScoreLevel,
+} from '@/lib/spbeMatrix'
 
 interface RiskHeatmapProps {
   matriks: HeatmapMatriksCell[]
   jenisPenilaian: JenisPenilaianRisiko
   onJenisChange?: (jenis: JenisPenilaianRisiko) => void
+  mode?: 'heatmap' | 'matrix'
   readOnlyToggle?: boolean
   compact?: boolean
   className?: string
@@ -73,6 +81,7 @@ export const RiskHeatmap: React.FC<RiskHeatmapProps> = ({
   matriks,
   jenisPenilaian,
   onJenisChange,
+  mode = 'heatmap',
   readOnlyToggle = false,
   compact = false,
   className,
@@ -82,10 +91,21 @@ export const RiskHeatmap: React.FC<RiskHeatmapProps> = ({
   onCellClick,
   onTierClick,
 }) => {
-  // Y-axis: Kemungkinan (5 down to 1)
-  const yValues = [5, 4, 3, 2, 1]
-  // X-axis: Dampak (1 up to 5)
-  const xValues = [1, 2, 3, 4, 5]
+  const isHeatmapMode = mode === 'heatmap'
+  const totalRisikoCount = React.useMemo(
+    () => matriks.reduce((acc, m) => acc + Number(m?.jumlah_risiko ?? 0), 0),
+    [matriks]
+  )
+  const axes = React.useMemo(
+    () => extractMatrixAxes(undefined, undefined, matriks),
+    [matriks]
+  )
+  const yValues = axes.kValuesDesc
+  const xValues = axes.dValuesAsc
+  const dynamicLegend = React.useMemo(
+    () => buildMatrixLegend(matriks, undefined, axes.maxScore),
+    [matriks, axes.maxScore]
+  )
 
   const getCell = (k: number, d: number) => {
     return matriks.find(
@@ -105,10 +125,14 @@ export const RiskHeatmap: React.FC<RiskHeatmapProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h4 className="text-sm font-bold text-slate-900">
-            Matriks Risiko 5&times;5
+            {isHeatmapMode
+              ? 'Heatmap Penilaian Risiko'
+              : `Matriks Risiko ${yValues.length}×${xValues.length}`}
           </h4>
           <p className="text-xs text-slate-500">
-            Kemungkinan (Y) vs Dampak (X){onCellClick ? ' • Klik sel untuk memfilter daftar risiko' : ''}
+            {isHeatmapMode
+              ? `${totalRisikoCount} risiko terpetakan (${jenisPenilaian}) • Kemungkinan (Y) vs Dampak (X)`
+              : `Kemungkinan (Y) vs Dampak (X)${onCellClick ? ' • Klik sel untuk memfilter daftar risiko' : ''}`}
           </p>
         </div>
 
@@ -156,16 +180,51 @@ export const RiskHeatmap: React.FC<RiskHeatmapProps> = ({
               <div className="flex-1 space-y-1.5">
                 {yValues.map((kVal) => (
                   <div key={kVal} className="flex items-center gap-1.5">
-                    <span className="w-5 text-right text-xs font-bold text-slate-500 tabular-nums">
-                      {kVal}
-                    </span>
+                    <div
+                      className={cn(
+                        'text-right shrink-0',
+                        compact ? 'w-5' : 'w-24 pr-1'
+                      )}
+                    >
+                      <span className="text-xs font-bold text-slate-700 tabular-nums">
+                        {kVal}
+                      </span>
+                      {!compact && (
+                        <p className="text-[10px] leading-tight text-slate-500 font-medium truncate">
+                          {getSpbeScaleLabel(undefined, kVal, 'K', yValues.length)}
+                        </p>
+                      )}
+                    </div>
 
-                    <div className="grid grid-cols-5 gap-1.5 flex-1">
+                    <div
+                      className="grid gap-1.5 flex-1"
+                      style={{
+                        gridTemplateColumns: `repeat(${xValues.length}, minmax(0, 1fr))`,
+                      }}
+                    >
                       {xValues.map((dVal) => {
                         const cell = getCell(kVal, dVal)
                         const count = cell?.jumlah_risiko ?? 0
-                        const cellScore = cell?.skor ?? kVal * dVal
-                        const { bgClass, label, tier } = getHeatmapCellColor(cell, cellScore)
+                        const cellScore = getSpbeMatrixScore(
+                          kVal,
+                          dVal,
+                          matriks,
+                          axes.kMax,
+                          axes.dMax
+                        )
+                        const spbeLevel = getSpbeScoreLevel(
+                          cellScore,
+                          cell?.tingkat_risiko,
+                          axes.maxScore,
+                          dynamicLegend.length
+                        )
+                        const bgClass = isHeatmapMode
+                          ? count > 0
+                            ? cn(spbeLevel.cellClass, 'shadow-sm ring-1 ring-inset ring-black/10')
+                            : 'bg-slate-50/90 text-slate-400 border-slate-200/90 hover:bg-slate-100/80'
+                          : spbeLevel.cellClass
+                        const label = cell?.tingkat_risiko?.nama || spbeLevel.label
+                        const tier = spbeLevel.tier3
 
                         const isCellSelected =
                           selectedCell?.kemungkinan === kVal && selectedCell?.dampak === dVal
@@ -192,15 +251,21 @@ export const RiskHeatmap: React.FC<RiskHeatmapProps> = ({
                                   isDimmed && 'opacity-40'
                                 )}
                               >
-                                <span className="tabular-nums text-base leading-none font-bold">
-                                  {count}
+                                <span className="tabular-nums text-base leading-none font-extrabold">
+                                  {isHeatmapMode ? count : cellScore}
                                 </span>
                                 {!compact && (
-                                  <span className="text-xs opacity-90 font-medium tracking-tight mt-0.5 tabular-nums">
-                                    Skor {cellScore}
+                                  <span className="text-[10px] opacity-90 font-semibold tracking-tight mt-0.5 tabular-nums">
+                                    {isHeatmapMode
+                                      ? count > 0
+                                        ? `risiko • Skor ${cellScore}`
+                                        : 'kosong'
+                                      : count > 0
+                                        ? `${count} risiko`
+                                        : label}
                                   </span>
                                 )}
-                                {count > 0 && (
+                                {!isHeatmapMode && count > 0 && (
                                   <span className="absolute top-1 right-1 px-1 min-w-[16px] h-4 rounded-full bg-white text-slate-900 text-[9px] font-bold flex items-center justify-center shadow-xs tabular-nums">
                                     {count}
                                   </span>
@@ -210,15 +275,15 @@ export const RiskHeatmap: React.FC<RiskHeatmapProps> = ({
                             <TooltipContent side="top" className="max-w-xs space-y-1.5 p-3 rounded-xl bg-slate-950 text-white border-slate-800 shadow-xl">
                               <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-1">
                                 <span className="font-extrabold text-xs text-amber-400">
-                                  {label} ({tier})
+                                  {label} ({spbeLevel.range})
                                 </span>
                                 <span className="font-mono text-xs bg-white/10 px-1.5 py-0.5 rounded text-slate-300">
-                                  Skor {cell?.skor ?? kVal * dVal}
+                                  Skor {cellScore}
                                 </span>
                               </div>
                               <div className="text-[11px] text-slate-300 space-y-1">
-                                <p><strong>Kemungkinan:</strong> Tingkat {kVal} ({cell?.kemungkinan?.nama || '-'})</p>
-                                <p><strong>Dampak:</strong> Tingkat {dVal} ({cell?.dampak?.nama || '-'})</p>
+                                <p><strong>Kemungkinan:</strong> Tingkat {kVal} ({cell?.kemungkinan?.nama || getSpbeScaleLabel(undefined, kVal, 'K', yValues.length)})</p>
+                                <p><strong>Dampak:</strong> Tingkat {dVal} ({cell?.dampak?.nama || getSpbeScaleLabel(undefined, dVal, 'D', xValues.length)})</p>
                                 <p className="text-amber-200">
                                   <strong>Jumlah Risiko:</strong>{' '}
                                   <span className="font-bold text-white text-xs">{count} temuan</span>
@@ -239,13 +304,25 @@ export const RiskHeatmap: React.FC<RiskHeatmapProps> = ({
                 ))}
 
                 {/* X scale index */}
-                <div className="flex items-center gap-1.5 pt-1 pb-1">
-                  <span className="w-5" />
-                  <div className="grid grid-cols-5 gap-1.5 flex-1 text-center">
+                <div className="flex items-start gap-1.5 pt-1 pb-1">
+                  <span className={compact ? 'w-5 shrink-0' : 'w-24 pr-1 shrink-0'} />
+                  <div
+                    className="grid gap-1.5 flex-1 text-center"
+                    style={{
+                      gridTemplateColumns: `repeat(${xValues.length}, minmax(0, 1fr))`,
+                    }}
+                  >
                     {xValues.map((dVal) => (
-                      <span key={dVal} className="text-xs font-bold text-slate-500 tabular-nums">
-                        {dVal}
-                      </span>
+                      <div key={dVal} className="leading-tight">
+                        <span className="text-xs font-bold text-slate-700 tabular-nums">
+                          {dVal}
+                        </span>
+                        {!compact && (
+                          <p className="text-[10px] text-slate-500 font-medium truncate">
+                            {getSpbeScaleLabel(undefined, dVal, 'D', xValues.length)}
+                          </p>
+                        )}
+                      </div>
                     ))}
                   </div>
                 </div>
@@ -255,32 +332,39 @@ export const RiskHeatmap: React.FC<RiskHeatmapProps> = ({
         </div>
       </TooltipProvider>
 
-      {/* Legend 3 Tingkatan (Low, Middle, High) */}
+      {/* Legend Tingkatan */}
       <div className="flex flex-wrap items-center justify-end gap-2 text-xs pt-2 border-t border-slate-100">
-        {tierLegend.map((item) => {
-          const isSelected = selectedTier === item.tier
-          const Tag = onTierClick ? 'button' : 'div'
-          return (
-            <Tag
-              key={item.tier}
-              {...(onTierClick
-                ? {
-                    type: 'button' as const,
-                    onClick: () => onTierClick(isSelected ? null : item.tier),
-                  }
-                : {})}
-              className={cn(
-                'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-semibold transition-all',
-                item.swatch,
-                onTierClick && 'cursor-pointer hover:brightness-95',
-                isSelected && item.activeRing
-              )}
-            >
-              <span>{item.label}</span>
-              <span className="opacity-75 font-mono text-[10px]">({item.range})</span>
-            </Tag>
-          )
-        })}
+        {onTierClick
+          ? tierLegend.map((item) => {
+              const isSelected = selectedTier === item.tier
+              return (
+                <button
+                  key={item.tier}
+                  type="button"
+                  onClick={() => onTierClick(isSelected ? null : item.tier)}
+                  className={cn(
+                    'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-semibold transition-all cursor-pointer hover:brightness-95',
+                    item.swatch,
+                    isSelected && item.activeRing
+                  )}
+                >
+                  <span>{item.label}</span>
+                  <span className="opacity-75 font-mono text-[10px]">({item.range})</span>
+                </button>
+              )
+            })
+          : dynamicLegend.map((item) => (
+              <div
+                key={item.key}
+                className={cn(
+                  'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-semibold',
+                  item.swatchClass
+                )}
+              >
+                <span>{item.label}</span>
+                <span className="opacity-75 font-mono text-[10px]">({item.range})</span>
+              </div>
+            ))}
       </div>
     </div>
   )

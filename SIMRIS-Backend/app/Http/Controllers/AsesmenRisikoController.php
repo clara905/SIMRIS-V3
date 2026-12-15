@@ -4,7 +4,9 @@ namespace App\Http\Controllers;
 
 use App\Models\AsesmenRisiko;
 use App\Models\PeriodePenilaian;
+use App\Models\User;
 use App\Models\VersiMetodeRisiko;
+use App\Services\AsesmenReviewQueueService;
 use App\Services\AuditService;
 use App\Services\RoleScopeService;
 use App\Services\UnitAccessService;
@@ -12,6 +14,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use LogicException;
 
 class AsesmenRisikoController extends Controller
 {
@@ -19,6 +22,7 @@ class AsesmenRisikoController extends Controller
         private readonly UnitAccessService $unitAccessService,
         private readonly RoleScopeService $roleScopeService,
         private readonly AuditService $auditService,
+        private readonly AsesmenReviewQueueService $reviewQueueService,
     ) {}
 
     public function index(Request $request): JsonResponse
@@ -33,10 +37,15 @@ class AsesmenRisikoController extends Controller
             'unit',
             'versiMetode',
             'pembuat',
+            'review' => fn ($q) => $q->orderByDesc('id')->limit(1),
         ])->withCount(['risiko', 'rencanaPenanganan']);
 
         if ($accessibleUnitIds !== null) {
             $query->whereIn('unit_id', $accessibleUnitIds);
+        }
+
+        if ($this->isActiveRoleStaff($request->user())) {
+            $query->where('dibuat_oleh', $request->user()->id);
         }
 
         if ($request->filled('unit_id')) {
@@ -54,7 +63,17 @@ class AsesmenRisikoController extends Controller
         }
 
         if ($request->filled('status')) {
-            $query->where('status', $request->query('status'));
+            $rawStatus = strtoupper((string) $request->query('status'));
+            if ($rawStatus === 'TINDAK_LANJUT') {
+                $query->whereIn('status', ['DRAFT', 'DIKEMBALIKAN']);
+            } elseif (str_contains($rawStatus, ',')) {
+                $statuses = array_values(array_filter(array_map('trim', explode(',', $rawStatus))));
+                if ($statuses !== []) {
+                    $query->whereIn('status', $statuses);
+                }
+            } else {
+                $query->where('status', $rawStatus);
+            }
         }
 
         if ($request->filled('q')) {
@@ -68,6 +87,7 @@ class AsesmenRisikoController extends Controller
 
         $perPage = min((int) $request->query('per_page', 15), 100);
         $paginated = $query->orderByDesc('id')->paginate($perPage);
+        $this->reviewQueueService->attachCreatorIsKasub($paginated->getCollection());
 
         return response()->json($paginated);
     }
@@ -90,6 +110,8 @@ class AsesmenRisikoController extends Controller
             'risiko.usulanKeputusan.pengusul.pegawai',
             'risiko.keputusanRisiko.pemutus.pegawai',
         ])->loadCount(['risiko', 'rencanaPenanganan']);
+
+        $this->reviewQueueService->attachCreatorIsKasub([$asesmen]);
 
         return response()->json([
             'data' => $asesmen,
@@ -135,6 +157,20 @@ class AsesmenRisikoController extends Controller
         if (! $metode->dibekukan) {
             return response()->json([
                 'message' => 'Versi metode risiko harus dalam status dibekukan untuk digunakan dalam asesmen.',
+            ], 422);
+        }
+
+        $seriUsed = AsesmenRisiko::query()
+            ->where('seri_asesmen_id', (int) $validated['seri_asesmen_id'])
+            ->where('nomor_versi', 1)
+            ->exists();
+
+        if ($seriUsed) {
+            return response()->json([
+                'message' => 'Seri asesmen ini sudah digunakan pada pengajuan asesmen lain. Silakan klik "Buat Seri Baru" untuk pengajuan Anda.',
+                'errors' => [
+                    'seri_asesmen_id' => ['Seri asesmen sudah digunakan. Silakan buat seri asesmen baru.'],
+                ],
             ], 422);
         }
 
@@ -277,5 +313,14 @@ class AsesmenRisikoController extends Controller
             'message' => 'Versi revisi asesmen berhasil dibuat.',
             'data' => $newVersion->load(['seri', 'periode', 'unit', 'versiMetode', 'pembuat', 'versiSebelumnya']),
         ], 201);
+    }
+
+    private function isActiveRoleStaff(User $user): bool
+    {
+        try {
+            return $this->roleScopeService->getActiveRoleCode($user) === 'STAFF';
+        } catch (LogicException) {
+            return false;
+        }
     }
 }

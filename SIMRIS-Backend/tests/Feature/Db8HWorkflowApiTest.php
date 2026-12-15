@@ -27,6 +27,8 @@ use App\Services\AuditService;
 use Database\Seeders\MetodeRisikoSeeder;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\Sanctum;
 use LogicException;
 use Tests\TestCase;
@@ -501,8 +503,7 @@ class Db8HWorkflowApiTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.inheren.rekomendasi', 'TERIMA');
 
-        // Sesuai Probis Opsi 1 (Hal. 10 & 13): STAFF dapat mengajukan usulan_keputusan (usulkan: true),
-        // tetapi ditolak jika mencoba menetapkan keputusan final (usulkan: false).
+        // Usulan keputusan hanya diperbolehkan untuk KASUB; role lain (STAFF, KABID, KASATKER, ADMIN_SATKER, SUPER_ADMIN) ditolak.
         $this->postJson('/api/v1/risiko/'.$risk->id.'/keputusan', [
             'usulkan' => false,
             'keputusan' => 'TERIMA',
@@ -512,23 +513,71 @@ class Db8HWorkflowApiTest extends TestCase
         $this->postJson('/api/v1/risiko/'.$risk->id.'/keputusan', [
             'usulkan' => true,
             'keputusan' => 'MODIFIKASI',
-            'alasan' => 'Usulan perlakuan risiko dari Staff.',
-        ])->assertCreated()
-            ->assertJsonPath('data.keputusan', 'MODIFIKASI');
+            'alasan' => 'Staff tidak boleh mengajukan usulan keputusan.',
+        ])->assertConflict();
+
+        Sanctum::actingAs($fixture['kabid']);
+        $this->postJson('/api/v1/risiko/'.$risk->id.'/keputusan', [
+            'usulkan' => true,
+            'keputusan' => 'MODIFIKASI',
+            'alasan' => 'Kabid tidak boleh mengajukan usulan keputusan.',
+        ])->assertConflict();
+
+        Sanctum::actingAs($fixture['kasatker']);
+        $this->postJson('/api/v1/risiko/'.$risk->id.'/keputusan', [
+            'usulkan' => true,
+            'keputusan' => 'MODIFIKASI',
+            'alasan' => 'Kasatker tidak boleh mengajukan usulan keputusan.',
+        ])->assertConflict();
+
+        Role::firstOrCreate(['kode' => 'ADMIN_SATKER'], ['nama' => 'Admin Satker']);
+        Role::firstOrCreate(['kode' => 'SUPER_ADMIN'], ['nama' => 'Super Admin']);
+        $satkerUnit = $fixture['unit']->parentUnit?->parentUnit;
+        $this->assertNotNull($satkerUnit);
+        $adminSatker = $this->createRoleUser('ADMIN_SATKER', $satkerUnit);
+        Sanctum::actingAs($adminSatker);
+        $this->postJson('/api/v1/risiko/'.$risk->id.'/keputusan', [
+            'usulkan' => true,
+            'keputusan' => 'MODIFIKASI',
+            'alasan' => 'Admin Satker tidak boleh mengajukan usulan keputusan.',
+        ])->assertConflict();
+
+        $superAdmin = $this->createRoleUser('SUPER_ADMIN', $fixture['unit']);
+        Sanctum::actingAs($superAdmin);
+        $this->postJson('/api/v1/risiko/'.$risk->id.'/keputusan', [
+            'usulkan' => true,
+            'keputusan' => 'MODIFIKASI',
+            'alasan' => 'Super Admin tidak boleh mengajukan usulan keputusan.',
+        ])->assertConflict();
 
         Sanctum::actingAs($fixture['kasub']);
 
         $this->postJson('/api/v1/risiko/'.$risk->id.'/keputusan', [
             'usulkan' => true,
             'keputusan' => 'MODIFIKASI',
-            'alasan' => 'Usulan berdasarkan hasil evaluasi.',
+            'alasan' => 'Usulan berdasarkan hasil evaluasi Kasub.',
         ])->assertCreated()
             ->assertJsonPath('data.keputusan', 'MODIFIKASI');
 
-        $this->assertDatabaseCount('usulan_keputusan', 2);
+        $this->assertDatabaseCount('usulan_keputusan', 1);
         $this->assertDatabaseCount('keputusan_risiko', 0);
 
+        // Keputusan final maupun usulan hanya diperbolehkan untuk KASUB; KABID dan KASATKER ditolak (409).
         Sanctum::actingAs($fixture['kabid']);
+        $this->postJson('/api/v1/risiko/'.$risk->id.'/keputusan', [
+            'usulkan' => false,
+            'keputusan' => 'TERIMA',
+            'alasan' => 'Kabid tidak boleh menetapkan keputusan final.',
+        ])->assertConflict();
+
+        Sanctum::actingAs($fixture['kasatker']);
+        $this->postJson('/api/v1/risiko/'.$risk->id.'/keputusan', [
+            'usulkan' => false,
+            'keputusan' => 'TERIMA',
+            'alasan' => 'Kasatker tidak boleh menetapkan keputusan final.',
+        ])->assertConflict();
+
+        Sanctum::actingAs($fixture['kasub']);
 
         $this->postJson('/api/v1/risiko/'.$risk->id.'/keputusan', [
             'keputusan' => 'ACCEPT',
@@ -551,7 +600,7 @@ class Db8HWorkflowApiTest extends TestCase
             ]);
 
         $this->assertDatabaseCount('keputusan_risiko', 1);
-        $this->assertDatabaseCount('log_audit', 3);
+        $this->assertDatabaseCount('log_audit', 2);
         $this->assertModelExists(UsulanKeputusan::firstOrFail());
         $this->assertModelExists(KeputusanRisiko::firstOrFail());
     }
@@ -760,6 +809,203 @@ class Db8HWorkflowApiTest extends TestCase
             ->assertOk()
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.id', $fixture['assessment']->id);
+    }
+
+    public function test_kasub_self_submitted_assessment_returned_by_kasatker_can_be_reviewed_again_by_kabid_and_kasatker(): void
+    {
+        $fixture = $this->createAssessmentFixture();
+        $kasubSeries = SeriAsesmen::create([
+            'kode' => 'SERI-KASUB-'.fake()->unique()->numerify('####'),
+            'nama' => 'Seri Kasubid Pengujian',
+        ]);
+        $kasubAssessment = AsesmenRisiko::create([
+            'seri_asesmen_id' => $kasubSeries->id,
+            'versi_sebelumnya_id' => null,
+            'periode_id' => $fixture['assessment']->periode_id,
+            'unit_id' => $fixture['unit']->id,
+            'versi_metode_id' => $fixture['method']->id,
+            'dibuat_oleh' => $fixture['kasub']->id,
+            'tujuan' => 'Pengajuan mandiri Kasubid.',
+            'ruang_lingkup' => 'Subbidang uji.',
+            'status' => 'DRAFT',
+            'nomor_versi' => 1,
+            'dibuat_pada' => now(),
+            'dibekukan_pada' => null,
+        ]);
+
+        // Buat risiko pada asesmen Kasubid
+        $source = SumberAncaman::firstOrCreate(['kode' => 'S'], ['nama' => 'Sengaja']);
+        $threatType = JenisAncaman::create(['kode' => fake()->unique()->bothify('JA-####'), 'nama' => 'Jenis Ancaman']);
+        $threat = Ancaman::create(['jenis_ancaman_id' => $threatType->id, 'kode' => fake()->unique()->bothify('ANC-####'), 'nama' => 'Ancaman', 'deskripsi' => 'Desc']);
+        $vulnType = JenisKerentanan::create(['kode' => fake()->unique()->bothify('JK-####'), 'nama' => 'Jenis Kerentanan']);
+        $vuln = Kerentanan::create(['jenis_kerentanan_id' => $vulnType->id, 'kode' => fake()->unique()->bothify('KER-####'), 'nama' => 'Kerentanan', 'deskripsi' => 'Desc']);
+        $risk = Risiko::create([
+            'asesmen_id' => $kasubAssessment->id,
+            'ancaman_id' => $threat->id,
+            'sumber_ancaman_id' => $source->id,
+            'kerentanan_id' => $vuln->id,
+            'pemilik_risiko_id' => $fixture['kasub']->pegawai_id,
+            'dibuat_oleh' => $fixture['kasub']->id,
+            'kode' => 'RSK-KASUB-01',
+            'skenario' => 'Skenario Kasubid.',
+            'uraian_kerentanan' => 'Kerentanan.',
+            'uraian_dampak' => 'Dampak.',
+            'arah_dampak' => true,
+            'dibuat_pada' => now(),
+        ]);
+        $matrix = MatriksRisiko::where('versi_metode_id', $fixture['method']->id)->firstOrFail();
+        PenilaianRisiko::create([
+            'risiko_id' => $risk->id,
+            'matriks_id' => $matrix->id,
+            'dinilai_oleh' => $fixture['kasub']->id,
+            'jenis_penilaian' => 'INHEREN',
+            'alasan_kemungkinan' => 'Alasan',
+            'alasan_dampak' => 'Alasan',
+            'kesimpulan' => 'Kesimpulan',
+            'dinilai_pada' => now(),
+        ]);
+
+        // 1. Kasub submit -> langsung DIREVIU
+        Sanctum::actingAs($fixture['kasub']);
+        $this->postJson('/api/v1/asesmen/'.$kasubAssessment->id.'/submit')
+            ->assertOk()
+            ->assertJsonPath('data.status', 'DIREVIU');
+
+        // 2. Kabid setujui siklus 1
+        Sanctum::actingAs($fixture['kabid']);
+        $this->getJson('/api/v1/asesmen/antrean-review')
+            ->assertOk()
+            ->assertJsonPath('data.0.id', $kasubAssessment->id);
+        $this->postJson('/api/v1/asesmen/'.$kasubAssessment->id.'/review', [
+            'keputusan' => 'DISETUJUI',
+            'catatan' => 'Kabid setuju siklus 1.',
+        ])->assertOk();
+
+        // 3. Kasatker kembalikan
+        Sanctum::actingAs($fixture['kasatker']);
+        $this->getJson('/api/v1/asesmen/antrean-review')
+            ->assertOk()
+            ->assertJsonPath('data.0.id', $kasubAssessment->id);
+        $this->postJson('/api/v1/asesmen/'.$kasubAssessment->id.'/review', [
+            'keputusan' => 'DIKEMBALIKAN',
+            'catatan' => 'Perlu perbaikan dari Kasub.',
+        ])->assertOk()
+            ->assertJsonPath('data.status', 'DIKEMBALIKAN');
+
+        // 4. Kasub submit ulang -> DIREVIU, wajib muncul kembali di antrean Kabid (tidak deadlock)
+        Sanctum::actingAs($fixture['kasub']);
+        $this->postJson('/api/v1/asesmen/'.$kasubAssessment->id.'/submit')
+            ->assertOk()
+            ->assertJsonPath('data.status', 'DIREVIU');
+
+        Sanctum::actingAs($fixture['kabid']);
+        $this->getJson('/api/v1/asesmen/antrean-review')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $kasubAssessment->id);
+
+        // Kasatker tidak boleh melihatnya sebelum Kabid menyetujui ulang
+        Sanctum::actingAs($fixture['kasatker']);
+        $this->getJson('/api/v1/asesmen/antrean-review')
+            ->assertOk()
+            ->assertJsonCount(0, 'data');
+
+        // 5. Kabid setujui siklus 2 -> Kasatker bisa mengesahkan
+        Sanctum::actingAs($fixture['kabid']);
+        $this->postJson('/api/v1/asesmen/'.$kasubAssessment->id.'/review', [
+            'keputusan' => 'DISETUJUI',
+            'catatan' => 'Kabid setuju siklus 2.',
+        ])->assertOk();
+
+        Sanctum::actingAs($fixture['kasatker']);
+        $this->getJson('/api/v1/asesmen/antrean-review')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $kasubAssessment->id);
+
+        $this->postJson('/api/v1/asesmen/'.$kasubAssessment->id.'/review', [
+            'keputusan' => 'DISETUJUI',
+            'catatan' => 'Disahkan Kasatker siklus 2.',
+        ])->assertOk()
+            ->assertJsonPath('data.status', 'DISAHKAN');
+    }
+
+    public function test_kasub_multi_risk_modification_proposal_with_explicit_false_does_not_force_return(): void
+    {
+        $fixture = $this->createAssessmentFixture();
+        $risk = $this->createRisk($fixture, ['INHEREN']);
+        $fixture['assessment']->update(['status' => 'DIAJUKAN']);
+
+        Sanctum::actingAs($fixture['kasub']);
+
+        $this->postJson('/api/v1/risiko/'.$risk->id.'/keputusan', [
+            'usulkan' => true,
+            'keputusan' => 'MODIFIKASI',
+            'alasan' => 'Perlu mitigasi tapi lanjut telaah risiko lainnya dulu.',
+            'kembalikan_ke_staff' => false,
+        ])->assertCreated()
+            ->assertJsonPath('data.kembalikan_ke_staff', false);
+
+        $this->assertDatabaseHas('asesmen_risiko', [
+            'id' => $fixture['assessment']->id,
+            'status' => 'DIAJUKAN',
+        ]);
+    }
+
+    public function test_staff_can_upload_evidence_file_directly_when_reporting_progress_and_kabid_can_view_it(): void
+    {
+        Storage::fake('local');
+
+        $fixture = $this->createAssessmentFixture();
+        $risk = $this->createRisk($fixture, ['INHEREN']);
+        $fixture['assessment']->update(['status' => 'DIKEMBALIKAN']);
+
+        $plan = RencanaPenanganan::create([
+            'asesmen_id' => $fixture['assessment']->id,
+            'pic_id' => $fixture['staff']->pegawai_id,
+            'kode' => 'RP-UPLOAD-01',
+            'uraian' => 'Implementasi kontrol pemeliharaan.',
+            'target_selesai' => now()->addDays(7)->toDateString(),
+            'kategori_penanganan' => 'MITIGASI',
+            'status' => 'SEDANG_DILAKSANAKAN',
+            'dibuat_pada' => now(),
+        ]);
+
+        Sanctum::actingAs($fixture['staff']);
+
+        $file = UploadedFile::fake()->create('laporan_mitigasi.pdf', 120, 'application/pdf');
+
+        $progressRes = $this->post('/api/v1/rencana-penanganan/'.$plan->id.'/progres', [
+            'uraian' => 'Sudah dilakukan pemeliharaan berkala.',
+            'hasil' => 'Perangkat berfungsi normal.',
+            'kendala' => 'Tidak ada kendala.',
+            'status' => 'SELESAI',
+            'file' => $file,
+            'keterangan_bukti' => 'Berita acara pemeliharaan drone.',
+        ], ['Accept' => 'application/json'])
+            ->assertCreated()
+            ->assertJsonPath('data.status', 'SELESAI');
+
+        $dokumenId = $progressRes->json('data.bukti.0.id');
+        $this->assertNotNull($dokumenId);
+
+        $this->assertDatabaseHas('dokumen', [
+            'id' => $dokumenId,
+            'jenis' => 'BUKTI_PENANGANAN',
+            'unit_pemilik_id' => $fixture['unit']->id,
+            'dibuat_oleh' => $fixture['staff']->id,
+        ]);
+
+        // KABID dapat melihat rencana beserta progres_count dan dokumen bukti milik Staff
+        Sanctum::actingAs($fixture['kabid']);
+        $this->getJson('/api/v1/asesmen/'.$fixture['assessment']->id.'/rencana-penanganan')
+            ->assertOk()
+            ->assertJsonPath('data.0.progres_count', 1)
+            ->assertJsonPath('data.0.progres.0.bukti.0.id', $dokumenId);
+
+        $this->getJson('/api/v1/rencana-penanganan/'.$plan->id)
+            ->assertOk()
+            ->assertJsonPath('data.progres.0.bukti.0.id', $dokumenId);
     }
 
     private function createUnit(string $type, ?UnitOrganisasi $parent): UnitOrganisasi

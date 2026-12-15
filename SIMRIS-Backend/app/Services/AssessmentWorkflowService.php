@@ -207,6 +207,7 @@ class AssessmentWorkflowService
                 }
             } elseif ($role === 'KABID') {
                 $latestKasubReview = $this->latestReview($locked, 'KASUB');
+                $latestReturnReview = $this->latestReturnReview($locked);
 
                 if (! $creatorIsKasub && (! $latestKasubReview || $latestKasubReview->keputusan !== 'DISETUJUI')) {
                     throw new LogicException('Review KASUB harus disetujui sebelum review KABID.');
@@ -218,22 +219,27 @@ class AssessmentWorkflowService
 
                 $latestKabidReview = $this->latestReview($locked, 'KABID');
 
-                if (
-                    $latestKabidReview
-                    && (
-                        ($latestKasubReview && $latestKabidReview->id > $latestKasubReview->id)
-                        || ($creatorIsKasub && $latestKabidReview->keputusan === 'DISETUJUI')
+                $kabidAlreadyReviewedInCycle = $latestKabidReview !== null && (
+                    (! $creatorIsKasub && $latestKasubReview && $latestKabidReview->id > $latestKasubReview->id)
+                    || (
+                        $creatorIsKasub
+                        && $latestKabidReview->keputusan === 'DISETUJUI'
+                        && (! $latestReturnReview || $latestKabidReview->id > $latestReturnReview->id)
                     )
-                ) {
+                );
+
+                if ($kabidAlreadyReviewedInCycle) {
                     throw new LogicException('Review KABID pada siklus ini sudah dicatat.');
                 }
             } elseif ($role === 'KASATKER') {
                 $latestKasubReview = $this->latestReview($locked, 'KASUB');
                 $latestKabidReview = $this->latestReview($locked, 'KABID');
+                $latestReturnReview = $this->latestReturnReview($locked);
 
                 if (
                     ! $latestKabidReview
                     || $latestKabidReview->keputusan !== 'DISETUJUI'
+                    || ($latestReturnReview && $latestKabidReview->id < $latestReturnReview->id)
                     || (
                         ! $creatorIsKasub
                         && (
@@ -292,6 +298,15 @@ class AssessmentWorkflowService
         return ReviewAsesmen::query()
             ->where('asesmen_id', $asesmen->id)
             ->where('tahap', $stage)
+            ->orderByDesc('id')
+            ->first();
+    }
+
+    private function latestReturnReview(AsesmenRisiko $asesmen): ?ReviewAsesmen
+    {
+        return ReviewAsesmen::query()
+            ->where('asesmen_id', $asesmen->id)
+            ->whereIn('keputusan', ['DIKEMBALIKAN', 'DIPENOLAKAN'])
             ->orderByDesc('id')
             ->first();
     }

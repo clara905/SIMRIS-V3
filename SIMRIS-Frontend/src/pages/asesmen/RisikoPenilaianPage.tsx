@@ -5,7 +5,8 @@ import { toast } from 'sonner'
 import { api, getApiErrorMessage, parseValidationErrors } from '@/lib/api'
 import { useAuth } from '@/context/AuthContext'
 import { invalidateSimrisDomains } from '@/lib/realtime'
-import { getRiskLevelStyle } from '@/lib/riskColor'
+import { SpbeMatrixGrid } from '@/components/risk/SpbeMatrixGrid'
+import { extractMatrixAxes, getSpbeMatrixScore, getSpbeScoreLevel } from '@/lib/spbeMatrix'
 import { extractPenilaianRisiko, findMatrixCell } from '@/lib/risikoNormalize'
 import { hasMatrixMitigationRecommendation } from '@/lib/reviewCycle'
 import type { ApiResponse } from '@/types/simris'
@@ -63,14 +64,7 @@ function getValidVersiId(value: unknown): number | undefined {
   return Number.isSafeInteger(id) && id > 0 ? id : undefined
 }
 
-const MATRIX_ROWS = [5, 4, 3, 2, 1]
-const MATRIX_COLS = [1, 2, 3, 4, 5]
 
-function getMatrixCellColor(score: number): string {
-  if (score <= 4) return 'bg-[#2E7D32] text-white border-[#256628]'
-  if (score <= 12) return 'bg-[#FFC107] text-slate-900 border-[#E0A800]'
-  return 'bg-[#D32F2F] text-white border-[#B71C1C]'
-}
 
 export const RisikoPenilaianPage: React.FC<RisikoPenilaianPageProps> = ({
   isStaffWorkspace = false,
@@ -229,7 +223,7 @@ export const RisikoPenilaianPage: React.FC<RisikoPenilaianPageProps> = ({
     }
   }, [hasExisting, existK, existD, existAlasanK, existAlasanD, existKesimpulan, penilaianForm.jenis_penilaian])
 
-  const { skalaKemungkinan, skalaDampak, selectedSkalaK, selectedSkalaD, selectedCell } = useMemo(() => {
+  const { skalaKemungkinan, skalaDampak, matriksList, tingkatRisikoList, axes, selectedSkalaK, selectedSkalaD, selectedCell } = useMemo(() => {
     const rawKemungkinan = Array.isArray(metodeConfig?.skala_kemungkinan)
       ? metodeConfig.skala_kemungkinan
       : []
@@ -241,10 +235,16 @@ export const RisikoPenilaianPage: React.FC<RisikoPenilaianPageProps> = ({
       : Array.isArray(metodeConfig?.matriks)
         ? metodeConfig.matriks
         : []
+    const rawTingkat = Array.isArray(metodeConfig?.tingkat_risiko)
+      ? metodeConfig.tingkat_risiko
+      : []
 
     return {
       skalaKemungkinan: rawKemungkinan,
       skalaDampak: rawDampak,
+      matriksList: rawMatriks,
+      tingkatRisikoList: rawTingkat,
+      axes: extractMatrixAxes(rawKemungkinan, rawDampak, rawMatriks),
       selectedSkalaK:
         selectedK === null
           ? null
@@ -259,9 +259,14 @@ export const RisikoPenilaianPage: React.FC<RisikoPenilaianPageProps> = ({
 
   const selectedScore =
     selectedK !== null && selectedD !== null
-      ? selectedK * selectedD
+      ? getSpbeMatrixScore(selectedK, selectedD, matriksList, axes.kMax, axes.dMax)
       : null
-  const selectedRiskStyle = getRiskLevelStyle(selectedCell?.tingkat_risiko, selectedScore)
+  const selectedRiskStyle = getSpbeScoreLevel(
+    selectedScore,
+    selectedCell?.tingkat_risiko,
+    axes.maxScore,
+    tingkatRisikoList.length || undefined
+  )
 
   const inherenPenilaian = normalized.inheren?.raw
   const residualPenilaian = normalized.residual?.raw
@@ -282,51 +287,73 @@ export const RisikoPenilaianPage: React.FC<RisikoPenilaianPageProps> = ({
 
   const statusAsesmen = asesmen?.status || risiko?.asesmen?.status || 'DRAFT'
   const isCreator = (asesmen?.dibuat_oleh ?? risiko?.asesmen?.dibuat_oleh) === session?.user?.id
+  const allReviews: any[] = Array.isArray(asesmen?.review)
+    ? asesmen.review
+    : Array.isArray(risiko?.asesmen?.review)
+      ? risiko.asesmen.review
+      : []
+  const latestReviewDecision = [...allReviews]
+    .sort((a: any, b: any) => Number(b?.id ?? 0) - Number(a?.id ?? 0))[0]
+    ?.keputusan?.toUpperCase?.()
+  const isRejectedForDataRevision = latestReviewDecision === 'DIPENOLAKAN'
+
+  const hasProgressReport = useMemo(
+    () =>
+      relatedRencana.some(
+        (rc: any) =>
+          Number(rc?.progres_count ?? (Array.isArray(rc?.progres) ? rc.progres.length : 0)) > 0
+      ),
+    [relatedRencana]
+  )
+
   const isInherenLocked =
     penilaianForm.jenis_penilaian === 'INHEREN' &&
     skorInheren > 0 &&
+    !isRejectedForDataRevision &&
     (skorResidual > 0 || relatedRencana.length > 0 || statusAsesmen === 'DIKEMBALIKAN')
-  const canInputPenilaian =
-    (isStaff || (isKasub && isCreator)) &&
-    ['DRAFT', 'DIKEMBALIKAN'].includes(statusAsesmen) &&
-    !isInherenLocked
+
   const inherenNeedsMitigation = useMemo(
     () => hasMatrixMitigationRecommendation(risiko, penilaianListRaw),
     [risiko, penilaianListRaw]
   )
+
+  // Staff hanya dapat mengisi RESIDUAL setelah:
+  // 1) Penilaian INHEREN ada, 2) Rencana Penanganan dibuat (setelah review/arahan Kasub),
+  // 3) Laporan Progres Mitigasi sudah dicatat.
+  const isResidualBlockedByMissingInheren =
+    isStaff && penilaianForm.jenis_penilaian === 'RESIDUAL' && skorInheren === 0
   const isResidualBlockedByMissingMitigation =
     isStaff &&
     penilaianForm.jenis_penilaian === 'RESIDUAL' &&
-    inherenNeedsMitigation &&
+    skorInheren > 0 &&
     relatedRencana.length === 0
+  const isResidualBlockedByMissingProgress =
+    isStaff &&
+    penilaianForm.jenis_penilaian === 'RESIDUAL' &&
+    skorInheren > 0 &&
+    relatedRencana.length > 0 &&
+    !hasProgressReport
+
+  const isResidualBlocked =
+    isResidualBlockedByMissingInheren ||
+    isResidualBlockedByMissingMitigation ||
+    isResidualBlockedByMissingProgress
+
+  const canInputPenilaian =
+    (isStaff || (isKasub && isCreator)) &&
+    ['DRAFT', 'DIKEMBALIKAN'].includes(statusAsesmen) &&
+    !isInherenLocked &&
+    !isResidualBlocked
 
   const submitPenilaianMutation = useMutation({
     mutationFn: async (payload: any) => {
       const res = await api.post(`/risiko/${risikoId}/penilaian`, payload)
-      let autoSubmitted = false
-
-      if (
-        isStaff &&
-        payload?.jenis_penilaian === 'RESIDUAL' &&
-        asesmenId &&
-        ['DRAFT', 'DIKEMBALIKAN'].includes(statusAsesmen)
-      ) {
-        try {
-          await api.post(`/asesmen/${asesmenId}/submit`)
-          autoSubmitted = true
-        } catch {
-          // Biarkan penyimpanan residual tetap berhasil jika asesmen masih memiliki risiko lain yang belum dinilai.
-        }
-      }
-
-      return { res, autoSubmitted }
+      return { res }
     },
-    onSuccess: async ({ autoSubmitted }) => {
+    onSuccess: async () => {
       toast.success(
         penilaianForm.jenis_penilaian === 'RESIDUAL'
-          ? autoSubmitted
-            ? 'Penilaian risiko residual berhasil disimpan dan asesmen otomatis masuk ke Antrean Review Kasub.'
-            : 'Penilaian risiko residual berhasil disimpan.'
+          ? 'Penilaian risiko residual berhasil disimpan. Klik "Ajukan Review" di detail asesmen jika seluruh risiko sudah lengkap.'
           : 'Penilaian risiko berhasil disimpan.'
       )
       setFormErrors({})
@@ -444,7 +471,7 @@ export const RisikoPenilaianPage: React.FC<RisikoPenilaianPageProps> = ({
                   {inherenPenilaian?.matriks?.tingkat_risiko && (
                     <Badge
                       variant="outline"
-                      className={`mt-1 text-[10px] font-semibold border ${getRiskLevelStyle(inherenPenilaian.matriks.tingkat_risiko, skorInheren).badgeClass}`}
+                      className={`mt-1 text-[10px] font-semibold border ${getSpbeScoreLevel(skorInheren, inherenPenilaian.matriks.tingkat_risiko).badgeClass}`}
                     >
                       {inherenPenilaian.matriks.tingkat_risiko.nama || inherenPenilaian.matriks.tingkat_risiko.kode}
                     </Badge>
@@ -459,7 +486,7 @@ export const RisikoPenilaianPage: React.FC<RisikoPenilaianPageProps> = ({
                   {residualPenilaian?.matriks?.tingkat_risiko && (
                     <Badge
                       variant="outline"
-                      className={`mt-1 text-[10px] font-semibold border ${getRiskLevelStyle(residualPenilaian.matriks.tingkat_risiko, skorResidual).badgeClass}`}
+                      className={`mt-1 text-[10px] font-semibold border ${getSpbeScoreLevel(skorResidual, residualPenilaian.matriks.tingkat_risiko).badgeClass}`}
                     >
                       {residualPenilaian.matriks.tingkat_risiko.nama || residualPenilaian.matriks.tingkat_risiko.kode}
                     </Badge>
@@ -467,47 +494,24 @@ export const RisikoPenilaianPage: React.FC<RisikoPenilaianPageProps> = ({
                 </div>
               </div>
 
-              {/* Mini Matriks 5x5 */}
-              <div className="space-y-2 pt-1">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-700">Posisi Matriks 5×5</span>
-                  <span className="text-[11px] text-slate-500">I = Inheren • R = Residual</span>
-                </div>
-                <div className="grid grid-cols-5 gap-1">
-                  {MATRIX_ROWS.map((row) =>
-                    MATRIX_COLS.map((col) => {
-                      const score = row * col
-                      const hasInheren = inherenK === row && inherenD === col
-                      const hasResidual = residualK === row && residualD === col
-                      return (
-                        <div
-                          key={`${row}-${col}`}
-                          className={`relative h-10 rounded-md border flex items-center justify-center text-xs font-bold tabular-nums ${getMatrixCellColor(score)}`}
-                          title={`K=${row}, D=${col} (Skor ${score})`}
-                        >
-                          <span>{score}</span>
-                          {(hasInheren || hasResidual) && (
-                            <span className="absolute -top-1 -right-1 px-1 py-0.5 rounded bg-slate-900 text-white text-[9px] font-extrabold leading-none shadow">
-                              {hasInheren && hasResidual ? 'I/R' : hasInheren ? 'I' : 'R'}
-                            </span>
-                          )}
-                        </div>
-                      )
-                    })
-                  )}
-                </div>
-                <div className="flex flex-wrap items-center gap-3 pt-1 text-[11px] text-slate-500">
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-xs bg-[#2E7D32]" /> Low (1–4)
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-xs bg-[#FFC107]" /> Middle (5–12)
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-xs bg-[#D32F2F]" /> High (13–25)
-                  </span>
-                </div>
-              </div>
+              {/* Matriks Risiko Fleksibel */}
+              <SpbeMatrixGrid
+                matriksList={matriksList}
+                skalaKemungkinan={skalaKemungkinan}
+                skalaDampak={skalaDampak}
+                tingkatRisikoList={tingkatRisikoList}
+                inherenK={inherenK}
+                inherenD={inherenD}
+                residualK={residualK}
+                residualD={residualD}
+                selectedK={selectedK}
+                selectedD={selectedD}
+                interactive={canInputPenilaian}
+                onSelectCell={(k, d) => {
+                  setSelectedK(k)
+                  setSelectedD(d)
+                }}
+              />
             </CardContent>
           </Card>
         </div>
@@ -566,28 +570,19 @@ export const RisikoPenilaianPage: React.FC<RisikoPenilaianPageProps> = ({
                 </div>
 
                 {penilaianForm.jenis_penilaian === 'RESIDUAL' && (
-                  relatedRencana.length > 0 ? (
-                    <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 space-y-1.5 text-xs">
-                      <div className="flex items-center gap-1.5 font-bold text-emerald-950">
-                        <ClipboardList className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-                        <span>Acuan Tindakan Mitigasi ({relatedRencana.length} rencana)</span>
-                      </div>
-                      <div className="space-y-1">
-                        {relatedRencana.map((rc: any) => (
-                          <div key={rc.id} className="text-[11px] text-emerald-900 bg-white/80 rounded-lg px-2.5 py-1.5 border border-emerald-200/70">
-                            <span className="font-mono font-bold mr-1.5">{rc.kode || `#${rc.id}`}</span>
-                            <span>{rc.uraian || '-'}</span>
-                            <span className="text-emerald-700 ml-1.5">({rc.kategori_penanganan})</span>
-                          </div>
-                        ))}
-                      </div>
+                  isResidualBlockedByMissingInheren ? (
+                    <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
+                      <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                      <span>
+                        Tahap 1: Lengkapi terlebih dahulu <strong>Penilaian Inheren</strong> lalu ajukan review ke Kasub.
+                      </span>
                     </div>
                   ) : isResidualBlockedByMissingMitigation ? (
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
                       <div className="flex items-start gap-2 flex-1 min-w-[200px]">
                         <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                         <span>
-                          Risiko ini memerlukan tindakan mitigasi terlebih dahulu sebelum Penilaian Residual dilakukan. Silakan tambahkan <strong>Rencana Penanganan</strong> pada halaman Detail Risiko.
+                          Tahap 2: Setelah review Kasub, buat <strong>Rencana Penanganan / Mitigasi</strong> terlebih dahulu pada halaman Detail Risiko sebelum menilai Residual.
                         </span>
                       </div>
                       <Button
@@ -600,6 +595,42 @@ export const RisikoPenilaianPage: React.FC<RisikoPenilaianPageProps> = ({
                         Buat Rencana Penanganan
                       </Button>
                     </div>
+                  ) : isResidualBlockedByMissingProgress ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
+                      <div className="flex items-start gap-2 flex-1 min-w-[200px]">
+                        <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                        <span>
+                          Tahap 3: Rencana penanganan sudah dibuat. Silakan catat <strong>Laporan Progres Mitigasi</strong> (beserta dokumen buktinya) terlebih dahulu sebelum mengisi <strong>Penilaian Residual</strong>.
+                        </span>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => navigate('/staff/mitigasi')}
+                        className="h-8 text-xs rounded-full bg-white border-amber-300 text-amber-900 hover:bg-amber-100 shrink-0"
+                      >
+                        Laporkan Progres Mitigasi
+                      </Button>
+                    </div>
+                  ) : relatedRencana.length > 0 ? (
+                    <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 space-y-1.5 text-xs">
+                      <div className="flex items-center gap-1.5 font-bold text-emerald-950">
+                        <ClipboardList className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                        <span>Acuan Tindakan &amp; Progres Mitigasi ({relatedRencana.length} rencana)</span>
+                      </div>
+                      <div className="space-y-1">
+                        {relatedRencana.map((rc: any) => (
+                          <div key={rc.id} className="text-[11px] text-emerald-900 bg-white/80 rounded-lg px-2.5 py-1.5 border border-emerald-200/70">
+                            <span className="font-mono font-bold mr-1.5">{rc.kode || `#${rc.id}`}</span>
+                            <span>{rc.uraian || '-'}</span>
+                            <span className="text-emerald-700 ml-1.5">
+                              ({rc.kategori_penanganan} • {rc.progres_count ?? rc.progres?.length ?? 0} progres)
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
                   ) : null
                 )}
 
@@ -607,8 +638,13 @@ export const RisikoPenilaianPage: React.FC<RisikoPenilaianPageProps> = ({
                   {/* Kemungkinan */}
                   <div className="space-y-1.5">
                     <label className="text-xs font-semibold text-slate-700">Kemungkinan (L) *</label>
-                    <div className="grid grid-cols-5 gap-1.5">
-                      {[1, 2, 3, 4, 5].map((nilai) => {
+                    <div
+                      className="grid gap-1.5"
+                      style={{
+                        gridTemplateColumns: `repeat(${axes.kValuesAsc.length}, minmax(0, 1fr))`,
+                      }}
+                    >
+                      {axes.kValuesAsc.map((nilai) => {
                         const skala = skalaKemungkinan.find((item: any) => Number(item.nilai) === nilai)
                         const nama = skala?.nama ?? `Skala ${nilai}`
                         return (
@@ -640,8 +676,13 @@ export const RisikoPenilaianPage: React.FC<RisikoPenilaianPageProps> = ({
                   {/* Dampak */}
                   <div className="space-y-1.5">
                     <label className="text-xs font-semibold text-slate-700">Dampak (C) *</label>
-                    <div className="grid grid-cols-5 gap-1.5">
-                      {[1, 2, 3, 4, 5].map((nilai) => {
+                    <div
+                      className="grid gap-1.5"
+                      style={{
+                        gridTemplateColumns: `repeat(${axes.dValuesAsc.length}, minmax(0, 1fr))`,
+                      }}
+                    >
+                      {axes.dValuesAsc.map((nilai) => {
                         const skala = skalaDampak.find((item: any) => Number(item.nilai) === nilai)
                         const nama = skala?.nama ?? `Skala ${nilai}`
                         return (
@@ -674,7 +715,7 @@ export const RisikoPenilaianPage: React.FC<RisikoPenilaianPageProps> = ({
                 {selectedScore !== null && selectedK !== null && selectedD !== null && (
                   <div className="rounded-xl border border-slate-200 bg-slate-50/80 px-3.5 py-2.5 flex items-center justify-between gap-2 flex-wrap text-xs">
                     <span className="font-semibold text-slate-700">
-                      Kalkulasi Skor ({selectedK} × {selectedD}) = {selectedScore}
+                      Skor Matriks {axes.kValuesAsc.length}×{axes.dValuesAsc.length} (K={selectedK}, D={selectedD}) = {selectedScore}
                     </span>
                     <Badge
                       variant="outline"

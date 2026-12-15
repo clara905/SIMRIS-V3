@@ -1,7 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import { LIVE_POLL_NORMAL, invalidateSimrisDomains } from '@/lib/realtime';
-import { getRiskLevelStyle, type RiskLevelStyle } from '@/lib/riskColor';
+import {
+  buildFlexibleMatrixPreset,
+  buildMatrixLegend,
+  extractMatrixAxes,
+  getSpbeMatrixScore,
+  getSpbeScoreLevel,
+  type SpbeLevelStyle,
+} from '@/lib/spbeMatrix';
+import { MethodConfiguratorDialog } from '@/components/risk/MethodConfiguratorDialog';
 import { api } from '@/lib/api';
 import { downloadAuthenticatedFile } from '@/lib/download';
 import { useAuth } from '@/context/AuthContext';
@@ -68,11 +76,12 @@ export const MetodeRisikoPage: React.FC = () => {
     skor: number;
     tingkatNama: string;
     rekomendasi: string;
-    levelStyle: RiskLevelStyle;
+    levelStyle: SpbeLevelStyle;
   } | null>(null);
 
   // Modals
   const [isCreateVersiOpen, setIsCreateVersiOpen] = useState(false);
+  const [isConfigureOpen, setIsConfigureOpen] = useState(false);
   const [newVersi, setNewVersi] = useState({ kode_versi: '', nama: '', deskripsi: '' });
 
   // --- QUERY VERSI METODE RISIKO ---
@@ -139,56 +148,16 @@ export const MetodeRisikoPage: React.FC = () => {
     },
   });
 
-  // Mutasi Konfigurasi Standar 5x5 Cepat untuk Draft
+  // Mutasi Konfigurasi Standar 5x5 SPBE Cepat untuk Draft
   const applyStandardConfigMutation = useMutation({
     mutationFn: async (id: number) => {
-      // Standar 5x5 ISO 27005
-      const payload = {
-        kemungkinan: [
-          { nilai: 1, nama: 'Sangat Rendah', deskripsi: 'Hampir tidak pernah terjadi' },
-          { nilai: 2, nama: 'Rendah', deskripsi: 'Jarang terjadi' },
-          { nilai: 3, nama: 'Sedang', deskripsi: 'Dapat terjadi sewaktu-waktu' },
-          { nilai: 4, nama: 'Tinggi', deskripsi: 'Sering terjadi' },
-          { nilai: 5, nama: 'Sangat Tinggi', deskripsi: 'Hampir pasti terjadi' },
-        ],
-        dampak: [
-          { nilai: 1, nama: 'Sangat Rendah', deskripsi: 'Dampak dapat diabaikan' },
-          { nilai: 2, nama: 'Rendah', deskripsi: 'Dampak minor lokal' },
-          { nilai: 3, nama: 'Sedang', deskripsi: 'Dampak moderat operasional terganggu' },
-          { nilai: 4, nama: 'Tinggi', deskripsi: 'Dampak mayor kerugian signifikan' },
-          { nilai: 5, nama: 'Sangat Tinggi', deskripsi: 'Dampak katastropik kelumpuhan total' },
-        ],
-        tingkat_risiko: [
-          { kode: 'LOW', nama: 'Low', urutan: 1 },
-          { kode: 'MIDDLE', nama: 'Middle', urutan: 2 },
-          { kode: 'HIGH', nama: 'High', urutan: 3 },
-        ],
-        matriks: [] as any[],
-      };
-
-      for (let k = 1; k <= 5; k++) {
-        for (let d = 1; d <= 5; d++) {
-          const skor = k * d;
-          let tingkat = 'LOW';
-          if (skor >= 13) tingkat = 'HIGH';
-          else if (skor >= 5) tingkat = 'MIDDLE';
-
-          payload.matriks.push({
-            kemungkinan_nilai: k,
-            dampak_nilai: d,
-            tingkat_risiko_kode: tingkat,
-            skor: skor,
-            rekomendasi_keputusan: skor >= 13 ? 'MODIFIKASI' : skor >= 5 ? 'MODIFIKASI' : 'TERIMA',
-          });
-        }
-      }
-
+      const payload = buildFlexibleMatrixPreset(5, 5, 'SPBE');
       const res = await api.put(`/metode-risiko/${id}/konfigurasi`, payload);
       return res.data;
     },
     onSuccess: () => {
-      toast.success('Konfigurasi matriks standar 5x5 berhasil diterapkan ke draft');
-      invalidateSimrisDomains(queryClient, ['metode-risiko']);
+      toast.success('Konfigurasi matriks standar 5x5 SPBE berhasil diterapkan ke draft');
+      invalidateSimrisDomains(queryClient, ['metode-risiko', 'dashboard']);
     },
     onError: (err: any) => {
       toast.error(err?.response?.data?.message || 'Gagal menerapkan konfigurasi');
@@ -240,7 +209,7 @@ export const MetodeRisikoPage: React.FC = () => {
           }`}
         >
           <ShieldAlert className="w-4 h-4" />
-          Master Risiko Global
+          Master Risiko
         </button>
       </div>
 
@@ -316,7 +285,7 @@ export const MetodeRisikoPage: React.FC = () => {
               </Card>
             ) : !detailVersi ? (
               <Card className="p-12 text-center text-slate-400 rounded-2xl">
-                Pilih salah satu versi metode risiko untuk melihat detail matriks 5×5.
+                Pilih salah satu versi metode risiko untuk melihat detail konfigurasi matriks.
               </Card>
             ) : (
               <div className="space-y-6">
@@ -361,12 +330,21 @@ export const MetodeRisikoPage: React.FC = () => {
                             <Button
                               size="sm"
                               variant="outline"
+                              onClick={() => setIsConfigureOpen(true)}
+                              className="rounded-full text-xs border-[#7A0C12]/30 text-[#7A0C12] bg-[#7A0C12]/5 hover:bg-[#7A0C12]/10 shadow-2xs h-8 px-3.5"
+                            >
+                              <Sliders className="w-3.5 h-3.5 mr-1.5" />
+                              Atur Dimensi &amp; Matriks
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
                               onClick={() => applyStandardConfigMutation.mutate(detailVersi.id)}
                               disabled={applyStandardConfigMutation.isPending}
                               className="rounded-full text-xs border-amber-300 text-amber-900 bg-amber-50/50 hover:bg-amber-100 shadow-2xs h-8 px-3.5"
                             >
                               <Sparkles className="w-3.5 h-3.5 mr-1.5 text-amber-600" />
-                              Terapkan Standar ISO 27005
+                              Preset 5×5 SPBE
                             </Button>
                             <Button
                               size="sm"
@@ -388,6 +366,21 @@ export const MetodeRisikoPage: React.FC = () => {
                   </CardHeader>
 
                   <CardContent className="p-6 space-y-8">
+                    {(() => {
+                      const axes = extractMatrixAxes(
+                        detailVersi.skala_kemungkinan,
+                        detailVersi.skala_dampak,
+                        detailVersi.matriks
+                      );
+                      const legendItems = buildMatrixLegend(
+                        detailVersi.matriks,
+                        detailVersi.tingkat_risiko,
+                        axes.maxScore
+                      );
+                      const totalTiers = detailVersi.tingkat_risiko?.length || legendItems.length;
+
+                      return (
+                        <>
                     {/* Skala Kemungkinan & Skala Dampak */}
                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
                       {/* Skala Kemungkinan */}
@@ -395,7 +388,7 @@ export const MetodeRisikoPage: React.FC = () => {
                         <div className="flex items-center justify-between pb-3 mb-3 border-b border-slate-100">
                           <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-2">
                             <span className="w-2.5 h-2.5 rounded-full bg-[#7A0C12]"></span>
-                            Skala Kemungkinan (1–5)
+                            Skala Kemungkinan (1–{axes.kMax})
                           </h4>
                           <span className="text-[11px] text-slate-400 font-medium">Kriteria Frekuensi</span>
                         </div>
@@ -426,7 +419,7 @@ export const MetodeRisikoPage: React.FC = () => {
                         <div className="flex items-center justify-between pb-3 mb-3 border-b border-slate-100">
                           <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-2">
                             <span className="w-2.5 h-2.5 rounded-full bg-[#C59B27]"></span>
-                            Skala Dampak (1–5)
+                            Skala Dampak (1–{axes.dMax})
                           </h4>
                           <span className="text-[11px] text-slate-400 font-medium">Kriteria Dampak</span>
                         </div>
@@ -453,16 +446,16 @@ export const MetodeRisikoPage: React.FC = () => {
                       </div>
                     </div>
 
-                    {/* Matriks Visual 5x5 + Inspector */}
+                    {/* Matriks Visual Fleksibel + Inspector */}
                     <div className="space-y-3.5">
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                         <div>
                           <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
                             <Grid className="w-4 h-4 text-[#7A0C12]" />
-                            Matriks Pemetaan Risiko 5×5
+                            Matriks Pemetaan Risiko {axes.kValuesAsc.length}×{axes.dValuesAsc.length}
                           </h4>
                           <p className="text-[11px] text-slate-500 mt-0.5">
-                            Kombinasi nilai Kemungkinan (vertikal K1–K5) dan Dampak (horizontal D1–D5) menentukan tingkat keparahan risiko.
+                            Kombinasi nilai Kemungkinan (vertikal K1–K{axes.kMax}) dan Dampak (horizontal D1–D{axes.dMax}) menentukan tingkat keparahan risiko.
                           </p>
                         </div>
                         <span className="text-[11px] text-slate-400 italic">
@@ -473,16 +466,21 @@ export const MetodeRisikoPage: React.FC = () => {
                       {detailVersi.matriks && detailVersi.matriks.length > 0 ? (
                         <div className="space-y-3">
                           <div className="overflow-x-auto p-4 border border-slate-200/80 rounded-2xl bg-white shadow-2xs">
-                            <div className="min-w-[600px] grid grid-cols-6 gap-2 text-center text-xs">
+                            <div
+                              className="min-w-[520px] grid gap-2 text-center text-xs"
+                              style={{
+                                gridTemplateColumns: `112px repeat(${axes.dValuesAsc.length}, minmax(0, 1fr))`,
+                              }}
+                            >
                               {/* Pojok Kiri Atas */}
                               <div className="p-2 font-bold text-slate-400 flex flex-col items-center justify-center bg-slate-50/70 rounded-xl border border-slate-100 min-w-0">
                                 <span className="text-xs font-extrabold text-slate-600">K \ D</span>
                                 <span className="text-[10px] text-slate-400 font-normal">Kemh \ Damp</span>
                               </div>
 
-                              {/* Header Kolom Dampak (D1 - D5) dengan sub-label mikro */}
-                              {[1, 2, 3, 4, 5].map((d) => {
-                                const skalaD = detailVersi.skala_dampak?.find((sd: any) => sd.nilai === d);
+                              {/* Header Kolom Dampak Dinamis */}
+                              {axes.dValuesAsc.map((d) => {
+                                const skalaD = detailVersi.skala_dampak?.find((sd: any) => Number(sd.nilai) === d);
                                 return (
                                   <div key={d} className="p-2 bg-slate-50 rounded-xl border border-slate-100 flex flex-col items-center justify-center min-w-0">
                                     <span className="text-xs font-extrabold text-slate-800">D{d}</span>
@@ -493,9 +491,9 @@ export const MetodeRisikoPage: React.FC = () => {
                                 );
                               })}
 
-                              {/* Baris Kemungkinan (K5 turun ke K1) */}
-                              {[5, 4, 3, 2, 1].map((k) => {
-                                const skalaK = detailVersi.skala_kemungkinan?.find((sk: any) => sk.nilai === k);
+                              {/* Baris Kemungkinan Dinamis (K max turun ke K min) */}
+                              {axes.kValuesDesc.map((k) => {
+                                const skalaK = detailVersi.skala_kemungkinan?.find((sk: any) => Number(sk.nilai) === k);
                                 return (
                                   <React.Fragment key={k}>
                                     {/* Header Baris Kemungkinan */}
@@ -506,16 +504,16 @@ export const MetodeRisikoPage: React.FC = () => {
                                       </span>
                                     </div>
 
-                                    {/* 5 Sel Matriks */}
-                                    {[1, 2, 3, 4, 5].map((d) => {
+                                    {/* Sel Matriks Dinamis */}
+                                    {axes.dValuesAsc.map((d) => {
                                       const cell = detailVersi.matriks.find(
-                                        (m: any) => m.kemungkinan?.nilai === k && m.dampak?.nilai === d
+                                        (m: any) => Number(m.kemungkinan?.nilai) === k && Number(m.dampak?.nilai) === d
                                       );
-                                      const skalaD = detailVersi.skala_dampak?.find((sd: any) => sd.nilai === d);
-                                      const skor = cell?.skor ?? k * d;
-                                      const levelStyle = getRiskLevelStyle(cell?.tingkat_risiko, skor);
+                                      const skalaD = detailVersi.skala_dampak?.find((sd: any) => Number(sd.nilai) === d);
+                                      const skor = getSpbeMatrixScore(k, d, detailVersi.matriks, axes.kMax, axes.dMax);
+                                      const levelStyle = getSpbeScoreLevel(skor, cell?.tingkat_risiko, axes.maxScore, totalTiers);
                                       const tingkatNama = cell?.tingkat_risiko?.nama || levelStyle.label;
-                                      const rekomendasi = cell?.rekomendasi_keputusan || (skor >= 16 ? 'MODIFIKASI' : 'TERIMA');
+                                      const rekomendasi = cell?.rekomendasi_keputusan || (skor >= Math.ceil(axes.maxScore * 0.6) ? 'MODIFIKASI' : 'TERIMA');
 
                                       const isSelectedCell = hoveredCell?.kNilai === k && hoveredCell?.dNilai === d;
 
@@ -536,7 +534,7 @@ export const MetodeRisikoPage: React.FC = () => {
                                           key={`${k}-${d}`}
                                           onMouseEnter={selectCell}
                                           onClick={selectCell}
-                                          className={`p-2.5 rounded-xl flex flex-col items-center justify-center shadow-xs transition-transform duration-150 cursor-pointer hover:scale-[1.02] ${levelStyle.cellBg} ${
+                                          className={`p-2.5 rounded-xl border flex flex-col items-center justify-center shadow-xs transition-transform duration-150 cursor-pointer hover:scale-[1.02] ${levelStyle.cellClass} ${
                                             isSelectedCell ? 'ring-2 ring-slate-900 scale-[1.03] z-10' : ''
                                           }`}
                                         >
@@ -583,61 +581,48 @@ export const MetodeRisikoPage: React.FC = () => {
                             </div>
                           )}
 
-                          {/* Legend Kapsul Rapi */}
-                          {(() => {
-                            const tingkatList = [...(detailVersi.tingkat_risiko || [])].sort(
-                              (a: any, b: any) => (a.urutan ?? a.id ?? 0) - (b.urutan ?? b.id ?? 0)
-                            );
-
-                            return (
-                              <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2.5 py-2.5 px-4 rounded-2xl bg-slate-50/80 border border-slate-200/60 text-xs">
-                                {tingkatList.map((tr: any) => {
-                                  const style = getRiskLevelStyle(tr);
-                                  const matchingCells = (detailVersi.matriks || []).filter(
-                                    (m: any) =>
-                                      m.tingkat_risiko?.id === tr.id ||
-                                      m.tingkat_risiko?.kode === tr.kode
-                                  );
-                                  const skors = matchingCells
-                                    .map((m: any) => m.skor ?? (m.kemungkinan?.nilai * m.dampak?.nilai))
-                                    .filter((s: number) => typeof s === 'number' && !isNaN(s));
-
-                                  let rangeLabel = '';
-                                  if (skors.length > 0) {
-                                    const minSkor = Math.min(...skors);
-                                    const maxSkor = Math.max(...skors);
-                                    rangeLabel = minSkor === maxSkor ? ` (${minSkor})` : ` (${minSkor}–${maxSkor})`;
-                                  }
-
-                                  return (
-                                    <span key={tr.id || tr.kode} className="inline-flex items-center gap-2 font-medium text-slate-700">
-                                      <span className={`w-3 h-3 rounded-full shrink-0 shadow-xs ${style.dotColor}`}></span>
-                                      <span>
-                                        {tr.nama}
-                                        <strong className="text-slate-900 ml-1 font-semibold">{rangeLabel}</strong>
-                                      </span>
-                                    </span>
-                                  );
-                                })}
-                              </div>
-                            );
-                          })()}
+                          {/* Legend Kapsul Dinamis */}
+                          <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2.5 py-2.5 px-4 rounded-2xl bg-slate-50/80 border border-slate-200/60 text-xs">
+                            {legendItems.map((item) => (
+                              <span key={item.key} className="inline-flex items-center gap-2 font-medium text-slate-700">
+                                <span className={`w-3 h-3 rounded-full shrink-0 shadow-xs ${item.dotClass}`}></span>
+                                <span>
+                                  {item.label}
+                                  <strong className="text-slate-900 ml-1 font-semibold">({item.range})</strong>
+                                </span>
+                              </span>
+                            ))}
+                          </div>
                         </div>
                       ) : (
                         <div className="border border-dashed border-slate-300 rounded-2xl p-8 text-center text-slate-500 bg-white">
-                          <p className="text-sm">Matriks risiko 5×5 belum dikonfigurasi untuk versi ini.</p>
+                          <p className="text-sm">Matriks risiko belum dikonfigurasi untuk versi ini.</p>
                           {isSuperAdmin && !detailVersi.dibekukan && (
-                            <Button
-                              size="sm"
-                              onClick={() => applyStandardConfigMutation.mutate(detailVersi.id)}
-                              className="mt-3 bg-[#7A0C12] hover:bg-[#5C080D] text-white rounded-full text-xs px-4"
-                            >
-                              Terapkan Konfigurasi Standar ISO 27005
-                            </Button>
+                            <div className="flex flex-wrap items-center justify-center gap-2 mt-3">
+                              <Button
+                                size="sm"
+                                onClick={() => setIsConfigureOpen(true)}
+                                className="bg-[#7A0C12] hover:bg-[#5C080D] text-white rounded-full text-xs px-4"
+                              >
+                                <Sliders className="w-3.5 h-3.5 mr-1.5" />
+                                Atur Dimensi (3×3, 4×4, 5×5, dll.)
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => applyStandardConfigMutation.mutate(detailVersi.id)}
+                                className="rounded-full text-xs px-4"
+                              >
+                                Preset Cepat 5×5 SPBE
+                              </Button>
+                            </div>
                           )}
                         </div>
                       )}
                     </div>
+                        </>
+                      );
+                    })()}
                   </CardContent>
                 </Card>
               </div>
@@ -648,6 +633,13 @@ export const MetodeRisikoPage: React.FC = () => {
 
       {/* TAB CONTENT 2: MASTER RISIKO GLOBAL */}
       {activeTab === 'master' && <MasterRiskGlobalSection isSuperAdmin={isSuperAdmin} />}
+
+      {/* MODAL KONFIGURATOR METODE FLEKSIBEL */}
+      <MethodConfiguratorDialog
+        open={isConfigureOpen}
+        onOpenChange={setIsConfigureOpen}
+        versi={detailVersi}
+      />
 
       {/* MODAL CREATE DRAFT VERSI */}
       <Dialog open={isCreateVersiOpen} onOpenChange={setIsCreateVersiOpen}>
@@ -753,7 +745,7 @@ const KerentananBatchModal = React.memo<{
       <DialogContent className="sm:max-w-3xl rounded-3xl p-6">
         <DialogHeader>
           <DialogTitle className="text-base font-bold text-slate-900">
-            Input Multi-Baris Katalog Kerentanan (Tabel 4.20)
+            Input Multi-Baris Katalog Kerentanan
           </DialogTitle>
           <DialogDescription className="text-xs text-slate-500">
             Pilih jenis kerentanan di atas, lalu tambahkan beberapa baris kerentanan sekaligus.
@@ -873,18 +865,20 @@ const AncamanBatchModal = React.memo<{
   onOpenChange: (open: boolean) => void;
   jenisAncamanList?: any[];
   ancamanList?: any[];
+  sumberList?: any[];
   isPending: boolean;
   onSubmit: (payload: { jenis_ancaman_id: number; items: Array<{ kode: string; nama: string; sumber_kodes: string[] }> }) => void;
-}>(({ open, onOpenChange, jenisAncamanList, ancamanList, isPending, onSubmit }) => {
+}>(({ open, onOpenChange, jenisAncamanList, ancamanList, sumberList, isPending, onSubmit }) => {
+  const defaultSumberKode = sumberList && sumberList.length > 0 ? [String(sumberList[0].kode).toUpperCase()] : ['S'];
   const [jenisId, setJenisId] = useState<string>('');
   const [rows, setRows] = useState<Array<{ kode: string; nama: string; sumber_kodes: string[] }>>([
-    { kode: '', nama: '', sumber_kodes: ['S'] },
+    { kode: '', nama: '', sumber_kodes: defaultSumberKode },
   ]);
 
   useEffect(() => {
     if (open) {
       setJenisId(jenisAncamanList && jenisAncamanList.length > 0 ? String(jenisAncamanList[0].id) : '');
-      setRows([{ kode: '', nama: '', sumber_kodes: ['S'] }]);
+      setRows([{ kode: '', nama: '', sumber_kodes: defaultSumberKode }]);
     }
   }, [open, jenisAncamanList]);
 
@@ -896,10 +890,10 @@ const AncamanBatchModal = React.memo<{
       <DialogContent className="sm:max-w-4xl rounded-3xl p-6">
         <DialogHeader>
           <DialogTitle className="text-base font-bold text-slate-900">
-            Input Multi-Baris Katalog Ancaman (Tabel 4.18)
+            Input Multi-Baris Katalog Ancaman
           </DialogTitle>
           <DialogDescription className="text-xs text-slate-500">
-            Pilih jenis ancaman, lalu masukkan beberapa ancaman beserta checklist Sumber Ancaman (S, TS, L).
+            Pilih jenis ancaman, lalu masukkan beberapa ancaman beserta checklist Sumber Ancaman.
           </DialogDescription>
         </DialogHeader>
 
@@ -950,14 +944,19 @@ const AncamanBatchModal = React.memo<{
                         className="h-9 text-xs rounded-xl"
                       />
                     </div>
-                    <div className="flex items-center gap-1 bg-slate-50 px-2 py-1 rounded-xl border border-slate-200 shrink-0">
+                    <div className="flex flex-wrap items-center gap-1 bg-slate-50 px-2 py-1 rounded-xl border border-slate-200 shrink-0 max-w-xs">
                       <span className="text-[10px] text-slate-400 font-bold mr-1">Sumber:</span>
-                      {['S', 'TS', 'L'].map((sk) => {
+                      {(sumberList && sumberList.length > 0
+                        ? sumberList
+                        : [{ kode: 'S', nama: 'Sengaja' }, { kode: 'TS', nama: 'Tidak Sengaja' }, { kode: 'L', nama: 'Lingkungan' }]
+                      ).map((sa: any) => {
+                        const sk = String(sa.kode).toUpperCase();
                         const isChecked = row.sumber_kodes.includes(sk);
                         return (
                           <button
                             key={sk}
                             type="button"
+                            title={sa.nama}
                             onClick={() => {
                               setRows((prev) =>
                                 prev.map((r, i) => {
@@ -1006,7 +1005,7 @@ const AncamanBatchModal = React.memo<{
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => setRows((prev) => [...prev, { kode: '', nama: '', sumber_kodes: ['S'] }])}
+            onClick={() => setRows((prev) => [...prev, { kode: '', nama: '', sumber_kodes: defaultSumberKode }])}
             className="btn-pill-secondary text-xs h-8"
           >
             <Plus className="w-3.5 h-3.5 mr-1" /> Tambah Baris Ancaman
@@ -1164,7 +1163,7 @@ const MasterRiskGlobalSection: React.FC<{ isSuperAdmin: boolean }> = ({ isSuperA
   // MODAL FORM STATES
   // --------------------------------------------------------------------------
   const [editingSumber, setEditingSumber] = useState<any>(null);
-  const [sumberForm, setSumberForm] = useState({ nama: '', deskripsi: '' });
+  const [sumberForm, setSumberForm] = useState({ kode: '', nama: '', deskripsi: '' });
 
   const [editingJenisKerentanan, setEditingJenisKerentanan] = useState<any>(null);
   const [jenisKerentananForm, setJenisKerentananForm] = useState({ kode: '', nama: '', deskripsi: '' });
@@ -1238,20 +1237,47 @@ const MasterRiskGlobalSection: React.FC<{ isSuperAdmin: boolean }> = ({ isSuperA
   // --------------------------------------------------------------------------
   // MUTATIONS
   // --------------------------------------------------------------------------
-  // Update Sumber Ancaman
-  const updateSumberMutation = useMutation({
-    mutationFn: async ({ id, data }: { id: number; data: typeof sumberForm }) => {
-      const res = await api.put(`/sumber-ancaman/${id}`, data);
+  // Tambah / Perbarui Sumber Ancaman
+  const saveSumberMutation = useMutation({
+    mutationFn: async ({ id, data }: { id?: number; data: typeof sumberForm }) => {
+      const payload = {
+        kode: data.kode.trim().toUpperCase(),
+        nama: data.nama.trim(),
+        deskripsi: data.deskripsi.trim() || null,
+      };
+      if (id) {
+        const res = await api.put(`/sumber-ancaman/${id}`, payload);
+        return res.data;
+      }
+      const res = await api.post('/sumber-ancaman', payload);
       return res.data;
     },
     onSuccess: () => {
-      toast.success('Sumber ancaman berhasil diperbarui');
+      toast.success(editingSumber ? 'Sumber ancaman berhasil diperbarui' : 'Sumber ancaman baru berhasil ditambahkan');
       setIsSumberModalOpen(false);
       setEditingSumber(null);
+      setSumberForm({ kode: '', nama: '', deskripsi: '' });
       invalidateSimrisDomains(queryClient, ['metode-risiko', 'risiko', 'asesmen']);
+      void queryClient.invalidateQueries({ queryKey: ['sumber-ancaman'] });
     },
     onError: (err: any) => {
-      toast.error(err?.response?.data?.message || 'Gagal memperbarui sumber ancaman');
+      toast.error(err?.response?.data?.message || 'Gagal menyimpan sumber ancaman');
+    },
+  });
+
+  // Hapus Sumber Ancaman
+  const deleteSumberMutation = useMutation({
+    mutationFn: async (id: number) => {
+      const res = await api.delete(`/sumber-ancaman/${id}`);
+      return res.data;
+    },
+    onSuccess: () => {
+      toast.success('Sumber ancaman berhasil dihapus');
+      invalidateSimrisDomains(queryClient, ['metode-risiko', 'risiko', 'asesmen']);
+      void queryClient.invalidateQueries({ queryKey: ['sumber-ancaman'] });
+    },
+    onError: (err: any) => {
+      toast.error(err?.response?.data?.message || 'Sumber ancaman tidak dapat dihapus karena masih digunakan');
     },
   });
 
@@ -1482,7 +1508,7 @@ const MasterRiskGlobalSection: React.FC<{ isSuperAdmin: boolean }> = ({ isSuperA
             subTab === 'ancaman' ? 'bg-[#7A0C12] text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
           }`}
         >
-          Katalog Ancaman (Tabel 4.18)
+          Katalog Ancaman
         </button>
         <button
           type="button"
@@ -1491,7 +1517,7 @@ const MasterRiskGlobalSection: React.FC<{ isSuperAdmin: boolean }> = ({ isSuperA
             subTab === 'kerentanan' ? 'bg-[#7A0C12] text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
           }`}
         >
-          Katalog Kerentanan (Tabel 4.20)
+          Katalog Kerentanan
         </button>
         <button
           type="button"
@@ -1746,7 +1772,7 @@ const MasterRiskGlobalSection: React.FC<{ isSuperAdmin: boolean }> = ({ isSuperA
         <div className="space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 bg-white rounded-3xl border border-slate-200/60 shadow-2xs">
             <div>
-              <h3 className="text-sm font-extrabold text-slate-900">Katalog Kerentanan Sistem (Tabel 4.20)</h3>
+              <h3 className="text-sm font-extrabold text-slate-900">Katalog Kerentanan Sistem</h3>
               <p className="text-xs text-slate-500">
                 Dikelompokkan berdasarkan Jenis Kerentanan (V.1 Perangkat Keras, V.2 Perangkat Lunak, dll).
               </p>
@@ -2063,28 +2089,46 @@ const MasterRiskGlobalSection: React.FC<{ isSuperAdmin: boolean }> = ({ isSuperA
       )}
 
       {/* ------------------------------------------------------------- */}
-      {/* TAB 4: SUMBER ANCAMAN (ACUAN) DENGAN EDIT MODAL               */}
+      {/* TAB 4: SUMBER ANCAMAN (ACUAN) DENGAN CRUD FLEKSIBEL           */}
       {/* ------------------------------------------------------------- */}
       {subTab === 'sumber' && (
         <Card className="rounded-3xl border border-slate-200/60 shadow-[0_2px_12px_-4px_rgba(15,23,42,0.05)] bg-white overflow-hidden">
           <CardHeader className="py-4 px-6 border-b border-slate-100">
-            <div className="flex items-center gap-2">
-              <Info className="w-4 h-4 text-[#C59B27]" />
-              <div>
-                <CardTitle className="text-sm font-extrabold text-slate-900">Sumber Ancaman (Acuan Baku ISO/IEC 27005)</CardTitle>
-                <CardDescription className="text-xs text-slate-500">
-                  Klasifikasi sumber ancaman bawaan (Sengaja, Tidak Sengaja, Lingkungan). Kode terlindungi oleh check constraint database.
-                </CardDescription>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Info className="w-4 h-4 text-[#C59B27] shrink-0" />
+                <div>
+                  <CardTitle className="text-sm font-extrabold text-slate-900">Sumber Ancaman (Acuan ISO/IEC 27005 &amp; Kustom)</CardTitle>
+                  <CardDescription className="text-xs text-slate-500">
+                    Kelola klasifikasi sumber ancaman secara fleksibel untuk kebutuhan asesmen risiko organisasi.
+                  </CardDescription>
+                </div>
               </div>
+              {isSuperAdmin && (
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setEditingSumber(null);
+                    setSumberForm({ kode: '', nama: '', deskripsi: '' });
+                    setIsSumberModalOpen(true);
+                  }}
+                  className="btn-pill-primary text-xs h-9 px-4 shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5 mr-1" /> Tambah Sumber Ancaman
+                </Button>
+              )}
             </div>
           </CardHeader>
           <div className="overflow-x-auto">
             <Table>
               <TableHeader>
                 <TableRow className="border-b border-slate-100">
-                  <TableHead className="w-24 text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Kode</TableHead>
+                  <TableHead className="w-28 text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Kode</TableHead>
                   <TableHead className="w-56 text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Nama Sumber Ancaman</TableHead>
                   <TableHead className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Deskripsi</TableHead>
+                  {isSuperAdmin && (
+                    <TableHead className="w-24 text-[11px] uppercase tracking-wider text-slate-400 font-semibold text-right">Aksi</TableHead>
+                  )}
                 </TableRow>
               </TableHeader>
               <TableBody className="divide-y divide-slate-100">
@@ -2097,8 +2141,52 @@ const MasterRiskGlobalSection: React.FC<{ isSuperAdmin: boolean }> = ({ isSuperA
                     </TableCell>
                     <TableCell className="text-xs font-bold text-slate-900">{s.nama}</TableCell>
                     <TableCell className="text-xs text-slate-600">{s.deskripsi || '-'}</TableCell>
+                    {isSuperAdmin && (
+                      <TableCell className="text-right">
+                        <div className="flex items-center justify-end gap-1">
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            title="Edit Sumber Ancaman"
+                            onClick={() => {
+                              setEditingSumber(s);
+                              setSumberForm({
+                                kode: s.kode || '',
+                                nama: s.nama || '',
+                                deskripsi: s.deskripsi || '',
+                              });
+                              setIsSumberModalOpen(true);
+                            }}
+                            className="h-8 w-8 text-slate-500 hover:text-[#7A0C12] rounded-full"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </Button>
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            title="Hapus Sumber Ancaman"
+                            disabled={deleteSumberMutation.isPending}
+                            onClick={() => {
+                              if (confirm(`Hapus sumber ancaman "${s.kode} — ${s.nama}"?`)) {
+                                deleteSumberMutation.mutate(s.id);
+                              }
+                            }}
+                            className="h-8 w-8 text-slate-400 hover:text-rose-600 rounded-full"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </Button>
+                        </div>
+                      </TableCell>
+                    )}
                   </TableRow>
                 ))}
+                {(!sumberList || sumberList.length === 0) && (
+                  <TableRow>
+                    <TableCell colSpan={isSuperAdmin ? 4 : 3} className="text-center py-6 text-xs text-slate-400">
+                      Belum ada sumber ancaman terdaftar.
+                    </TableCell>
+                  </TableRow>
+                )}
               </TableBody>
             </Table>
           </div>
@@ -2106,28 +2194,35 @@ const MasterRiskGlobalSection: React.FC<{ isSuperAdmin: boolean }> = ({ isSuperA
       )}
 
       {/* ------------------------------------------------------------- */}
-      {/* MODAL 1: EDIT SUMBER ANCAMAN                                  */}
+      {/* MODAL 1: TAMBAH / EDIT SUMBER ANCAMAN                         */}
       {/* ------------------------------------------------------------- */}
       <Dialog open={isSumberModalOpen} onOpenChange={setIsSumberModalOpen}>
         <DialogContent className="sm:max-w-md rounded-3xl p-6">
           <DialogHeader>
-            <DialogTitle className="text-base font-bold text-slate-900">Edit Sumber Ancaman</DialogTitle>
+            <DialogTitle className="text-base font-bold text-slate-900">
+              {editingSumber ? 'Edit Sumber Ancaman' : 'Tambah Sumber Ancaman Baru'}
+            </DialogTitle>
             <DialogDescription className="text-xs text-slate-500">
-              Perbarui nama dan deskripsi acuan sumber ancaman #{editingSumber?.kode}.
+              {editingSumber
+                ? `Perbarui kode, nama, dan deskripsi sumber ancaman #${editingSumber.kode}.`
+                : 'Tambahkan klasifikasi sumber ancaman baru yang dapat digunakan pada katalog ancaman dan asesmen risiko.'}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3.5 py-2">
             <div>
-              <label className="text-xs font-semibold text-slate-700">Kode (Terproteksi)</label>
-              <div className="mt-1">
-                <span className="font-mono text-xs font-extrabold px-3 py-1.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
-                  {editingSumber?.kode}
-                </span>
-              </div>
+              <label className="text-xs font-semibold text-slate-700">Kode Sumber Ancaman *</label>
+              <Input
+                placeholder="Contoh: EKS, INT, MITRA"
+                value={sumberForm.kode}
+                onChange={(e) => setSumberForm({ ...sumberForm, kode: e.target.value.toUpperCase() })}
+                maxLength={50}
+                className="mt-1 h-10 text-xs font-mono rounded-xl uppercase"
+              />
             </div>
             <div>
               <label className="text-xs font-semibold text-slate-700">Nama Sumber Ancaman *</label>
               <Input
+                placeholder="Contoh: Pihak Eksternal / Vendor"
                 value={sumberForm.nama}
                 onChange={(e) => setSumberForm({ ...sumberForm, nama: e.target.value })}
                 className="mt-1 h-10 text-xs rounded-xl"
@@ -2148,11 +2243,11 @@ const MasterRiskGlobalSection: React.FC<{ isSuperAdmin: boolean }> = ({ isSuperA
               Batal
             </Button>
             <Button
-              onClick={() => updateSumberMutation.mutate({ id: editingSumber.id, data: sumberForm })}
-              disabled={!sumberForm.nama || updateSumberMutation.isPending}
+              onClick={() => saveSumberMutation.mutate({ id: editingSumber?.id, data: sumberForm })}
+              disabled={!sumberForm.kode.trim() || !sumberForm.nama.trim() || saveSumberMutation.isPending}
               className="btn-pill-primary text-xs"
             >
-              {updateSumberMutation.isPending ? 'Menyimpan...' : 'Simpan Perubahan'}
+              {saveSumberMutation.isPending ? 'Menyimpan...' : editingSumber ? 'Simpan Perubahan' : 'Simpan Sumber Ancaman'}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -2298,6 +2393,7 @@ const MasterRiskGlobalSection: React.FC<{ isSuperAdmin: boolean }> = ({ isSuperA
         onOpenChange={setIsAncamanBatchModalOpen}
         jenisAncamanList={jenisAncamanList}
         ancamanList={ancamanList}
+        sumberList={sumberList}
         isPending={batchAncamanMutation.isPending}
         onSubmit={(payload) => batchAncamanMutation.mutate(payload)}
       />
@@ -2345,10 +2441,14 @@ const MasterRiskGlobalSection: React.FC<{ isSuperAdmin: boolean }> = ({ isSuperA
             {/* Checklist Sumber Ancaman */}
             <div>
               <label className="text-xs font-semibold text-slate-700">Sumber Ancaman Terkait (Acuan)</label>
-              <div className="flex items-center gap-2 mt-1.5">
-                {['S', 'TS', 'L'].map((sk) => {
+              <div className="flex flex-wrap items-center gap-2 mt-1.5">
+                {(sumberList && sumberList.length > 0
+                  ? sumberList
+                  : [{ kode: 'S', nama: 'Sengaja' }, { kode: 'TS', nama: 'Tidak Sengaja' }, { kode: 'L', nama: 'Lingkungan' }]
+                ).map((sa: any) => {
+                  const sk = String(sa.kode).toUpperCase();
                   const isChecked = ancamanEditForm.sumber_kodes.includes(sk);
-                  const label = sk === 'S' ? 'Sengaja (S)' : sk === 'TS' ? 'Tidak Sengaja (TS)' : 'Lingkungan (L)';
+                  const label = `${sa.nama} (${sk})`;
                   return (
                     <button
                       key={sk}
@@ -2641,7 +2741,7 @@ const MasterRiskGlobalSection: React.FC<{ isSuperAdmin: boolean }> = ({ isSuperA
           <DialogHeader>
             <DialogTitle className="text-base font-bold text-slate-900">Detail Ancaman</DialogTitle>
             <DialogDescription className="text-xs text-slate-500">
-              Informasi lengkap item katalog ancaman (Tabel 4.18).
+              Informasi lengkap item katalog ancaman.
             </DialogDescription>
           </DialogHeader>
           {detailAncaman && (
@@ -2744,7 +2844,7 @@ const MasterRiskGlobalSection: React.FC<{ isSuperAdmin: boolean }> = ({ isSuperA
           <DialogHeader>
             <DialogTitle className="text-base font-bold text-slate-900">Detail Kerentanan</DialogTitle>
             <DialogDescription className="text-xs text-slate-500">
-              Informasi lengkap item katalog kerentanan (Tabel 4.20).
+              Informasi lengkap item katalog kerentanan.
             </DialogDescription>
           </DialogHeader>
           {detailKerentanan && (

@@ -7,6 +7,7 @@ use App\Http\Requests\StoreRisikoRequest;
 use App\Http\Resources\RisikoResource;
 use App\Models\AsesmenRisiko;
 use App\Models\Risiko;
+use App\Services\AsesmenReviewQueueService;
 use App\Services\BuktiKondisiAsetService;
 use App\Services\RiskIdentificationService;
 use Illuminate\Http\JsonResponse;
@@ -27,6 +28,15 @@ class RiskIdentificationController extends Controller
         $accessibleUnitIds = $unitAccess->getAccessibleUnitIds($request->user());
 
         if ($accessibleUnitIds !== null && ! in_array((int) $asesmen->unit_id, $accessibleUnitIds, true)) {
+            return response()->json([
+                'message' => 'Anda tidak memiliki akses ke asesmen risiko ini.',
+            ], 403);
+        }
+
+        if (
+            $this->isActiveRoleStaff($request->user())
+            && (int) $asesmen->dibuat_oleh !== (int) $request->user()->id
+        ) {
             return response()->json([
                 'message' => 'Anda tidak memiliki akses ke asesmen risiko ini.',
             ], 403);
@@ -66,6 +76,15 @@ class RiskIdentificationController extends Controller
             ], 403);
         }
 
+        if (
+            $this->isActiveRoleStaff($request->user())
+            && (int) $risiko->asesmen?->dibuat_oleh !== (int) $request->user()->id
+        ) {
+            return response()->json([
+                'message' => 'Anda tidak memiliki akses ke risiko ini.',
+            ], 403);
+        }
+
         $risiko->load([
             'asesmen.review.reviewer.pegawai',
             'ancaman',
@@ -81,6 +100,10 @@ class RiskIdentificationController extends Controller
             'usulanKeputusan.pengusul',
             'keputusanRisiko.pemutus',
         ]);
+
+        if ($risiko->asesmen) {
+            app(AsesmenReviewQueueService::class)->attachCreatorIsKasub([$risiko->asesmen]);
+        }
 
         return response()->json([
             'data' => $risiko,
@@ -151,6 +174,15 @@ class RiskIdentificationController extends Controller
             return response()->json([
                 'message' => $exception->getMessage(),
             ], 422);
+        }
+    }
+
+    private function isActiveRoleStaff(\App\Models\User $user): bool
+    {
+        try {
+            return app(\App\Services\RoleScopeService::class)->getActiveRoleCode($user) === 'STAFF';
+        } catch (LogicException) {
+            return false;
         }
     }
 }

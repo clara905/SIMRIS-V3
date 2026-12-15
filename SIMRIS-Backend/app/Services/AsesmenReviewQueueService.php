@@ -96,45 +96,57 @@ class AsesmenReviewQueueService
             });
         } elseif ($role === 'KABID') {
             $query->where('status', 'DIREVIU')
-                ->where(function ($q) {
-                    // Ada review KASUB terbaru yang DISETUJUI, dan KABID belum me-review setelahnya
-                    $q->whereExists(function ($sub) {
-                        $sub->select('id')
-                            ->from('review_asesmen as r_kasub')
-                            ->whereColumn('r_kasub.asesmen_id', 'asesmen_risiko.id')
-                            ->where('r_kasub.tahap', 'KASUB')
-                            ->where('r_kasub.keputusan', 'DISETUJUI')
-                            ->whereNotExists(function ($newerKasub) {
-                                $newerKasub->select('id')
-                                    ->from('review_asesmen as rk2')
-                                    ->whereColumn('rk2.asesmen_id', 'r_kasub.asesmen_id')
-                                    ->where('rk2.tahap', 'KASUB')
-                                    ->whereColumn('rk2.id', '>', 'r_kasub.id');
-                            })
-                            ->whereNotExists(function ($newerKabid) {
-                                $newerKabid->select('id')
-                                    ->from('review_asesmen as r_kabid')
-                                    ->whereColumn('r_kabid.asesmen_id', 'r_kasub.asesmen_id')
-                                    ->where('r_kabid.tahap', 'KABID')
-                                    ->whereColumn('r_kabid.id', '>', 'r_kasub.id');
-                            });
-                    })->orWhere(function ($kasubSelf) {
-                        // Pengajuan mandiri KASUB langsung ke KABID tanpa baris ReviewAsesmen palsu
-                        $kasubSelf->whereExists(function ($scope) {
-                            $scope->select('urs.id')
-                                ->from('user_role_scope as urs')
-                                ->join('roles', 'roles.id', '=', 'urs.role_id')
-                                ->whereColumn('urs.user_id', 'asesmen_risiko.dibuat_oleh')
-                                ->where('roles.kode', 'KASUB');
-                        })->whereNotExists(function ($approvedKabid) {
-                            $approvedKabid->select('id')
+            ->where(function ($q) {
+                // Pengajuan mandiri KASUB langsung ke KABID tanpa baris ReviewAsesmen palsu,
+                // tetap mengizinkan review ulang jika pengajuan dikembalikan pada siklus sebelumnya.
+                $q->whereExists(function ($sub) {
+                    $sub->select('id')
+                        ->from('review_asesmen as r_kasub')
+                        ->whereColumn('r_kasub.asesmen_id', 'asesmen_risiko.id')
+                        ->where('r_kasub.tahap', 'KASUB')
+                        ->where('r_kasub.keputusan', 'DISETUJUI')
+                        ->whereNotExists(function ($newerKasub) {
+                            $newerKasub->select('id')
+                                ->from('review_asesmen as rk2')
+                                ->whereColumn('rk2.asesmen_id', 'r_kasub.asesmen_id')
+                                ->where('rk2.tahap', 'KASUB')
+                                ->whereColumn('rk2.id', '>', 'r_kasub.id');
+                        })
+                        ->whereNotExists(function ($newerKabid) {
+                            $newerKabid->select('id')
                                 ->from('review_asesmen as r_kabid')
-                                ->whereColumn('r_kabid.asesmen_id', 'asesmen_risiko.id')
+                                ->whereColumn('r_kabid.asesmen_id', 'r_kasub.asesmen_id')
                                 ->where('r_kabid.tahap', 'KABID')
-                                ->where('r_kabid.keputusan', 'DISETUJUI');
+                                ->whereColumn('r_kabid.id', '>', 'r_kasub.id');
                         });
+                })->orWhere(function ($kasubSelf) {
+                    $kasubSelf->whereExists(function ($scope) {
+                        $scope->select('urs.id')
+                            ->from('user_role_scope as urs')
+                            ->join('roles', 'roles.id', '=', 'urs.role_id')
+                            ->whereColumn('urs.user_id', 'asesmen_risiko.dibuat_oleh')
+                            ->where('roles.kode', 'KASUB')
+                            ->where('urs.mulai', '<=', now())
+                            ->where(function ($active) {
+                                $active->whereNull('urs.selesai')
+                                    ->orWhere('urs.selesai', '>', now());
+                            });
+                    })->whereNotExists(function ($approvedKabidInCycle) {
+                        $approvedKabidInCycle->select('id')
+                            ->from('review_asesmen as r_kabid')
+                            ->whereColumn('r_kabid.asesmen_id', 'asesmen_risiko.id')
+                            ->where('r_kabid.tahap', 'KABID')
+                            ->where('r_kabid.keputusan', 'DISETUJUI')
+                            ->whereNotExists(function ($newerReturn) {
+                                $newerReturn->select('id')
+                                    ->from('review_asesmen as r_ret')
+                                    ->whereColumn('r_ret.asesmen_id', 'r_kabid.asesmen_id')
+                                    ->whereIn('r_ret.keputusan', ['DIKEMBALIKAN', 'DIPENOLAKAN'])
+                                    ->whereColumn('r_ret.id', '>', 'r_kabid.id');
+                            });
                     });
                 });
+            });
         } elseif ($role === 'KASATKER') {
             $query->where('status', 'DIREVIU')
                 ->where(function ($q) {
@@ -181,6 +193,13 @@ class AsesmenReviewQueueService
                                     ->whereColumn('r_kasatker.asesmen_id', 'r_kabid.asesmen_id')
                                     ->where('r_kasatker.tahap', 'KASATKER')
                                     ->whereColumn('r_kasatker.id', '>', 'r_kabid.id');
+                            })
+                            ->whereNotExists(function ($newerReturn) {
+                                $newerReturn->select('id')
+                                    ->from('review_asesmen as r_ret')
+                                    ->whereColumn('r_ret.asesmen_id', 'r_kabid.asesmen_id')
+                                    ->whereIn('r_ret.keputusan', ['DIKEMBALIKAN', 'DIPENOLAKAN'])
+                                    ->whereColumn('r_ret.id', '>', 'r_kabid.id');
                             });
                     });
                 });
@@ -197,5 +216,54 @@ class AsesmenReviewQueueService
         $query = $this->getReviewQueueQuery($actor);
 
         return $query ? $query->count() : 0;
+    }
+
+    /**
+     * Tandai setiap asesmen dengan atribut `creator_is_kasub` (tanpa N+1 query).
+     *
+     * @param  iterable<int, AsesmenRisiko>  $assessments
+     */
+    public function attachCreatorIsKasub(iterable $assessments): void
+    {
+        $items = collect($assessments);
+        if ($items->isEmpty()) {
+            return;
+        }
+
+        $creatorIds = $items->pluck('dibuat_oleh')
+            ->filter()
+            ->map(fn ($id): int => (int) $id)
+            ->unique()
+            ->values();
+
+        if ($creatorIds->isEmpty()) {
+            foreach ($items as $item) {
+                $item->setAttribute('creator_is_kasub', false);
+            }
+
+            return;
+        }
+
+        $kasubCreatorIds = \Illuminate\Support\Facades\DB::table('user_role_scope as urs')
+            ->join('roles', 'roles.id', '=', 'urs.role_id')
+            ->whereIn('urs.user_id', $creatorIds->all())
+            ->where('roles.kode', 'KASUB')
+            ->where('urs.mulai', '<=', now())
+            ->where(function ($q): void {
+                $q->whereNull('urs.selesai')
+                    ->orWhere('urs.selesai', '>', now());
+            })
+            ->pluck('urs.user_id')
+            ->map(fn ($id): int => (int) $id)
+            ->all();
+
+        $kasubLookup = array_flip($kasubCreatorIds);
+
+        foreach ($items as $item) {
+            $item->setAttribute(
+                'creator_is_kasub',
+                isset($kasubLookup[(int) $item->dibuat_oleh])
+            );
+        }
     }
 }

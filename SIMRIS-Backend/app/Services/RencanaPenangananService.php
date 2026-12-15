@@ -31,8 +31,11 @@ class RencanaPenangananService
             $role = $this->roleScopeService->getActiveRoleCode($actor);
             $accessibleUnitIds = $this->unitAccessService->getAccessibleUnitIds($actor);
 
+            $canManagePlan = in_array($role, ['STAFF', 'KASUB'], true)
+                && (int) $lockedAssessment->dibuat_oleh === (int) $actor->id;
+
             if (
-                $role !== 'STAFF'
+                ! $canManagePlan
                 || $accessibleUnitIds === null
                 || ! in_array((int) $lockedAssessment->unit_id, $accessibleUnitIds, true)
             ) {
@@ -152,8 +155,11 @@ class RencanaPenangananService
             $role = $this->roleScopeService->getActiveRoleCode($actor);
             $accessibleUnitIds = $this->unitAccessService->getAccessibleUnitIds($actor);
 
+            $canManagePlan = in_array($role, ['STAFF', 'KASUB'], true)
+                && (int) $locked->asesmen->dibuat_oleh === (int) $actor->id;
+
             if (
-                $role !== 'STAFF'
+                ! $canManagePlan
                 || $accessibleUnitIds === null
                 || ! in_array((int) $locked->asesmen->unit_id, $accessibleUnitIds, true)
             ) {
@@ -198,6 +204,7 @@ class RencanaPenangananService
                 ! in_array($role, ['STAFF', 'KASUB'], true)
                 || $accessibleUnitIds === null
                 || ! in_array((int) $locked->asesmen->unit_id, $accessibleUnitIds, true)
+                || (int) $locked->asesmen->dibuat_oleh !== (int) $actor->id
             ) {
                 throw new LogicException('User tidak berwenang mengubah PIC rencana ini.');
             }

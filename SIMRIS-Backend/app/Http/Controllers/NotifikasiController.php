@@ -352,7 +352,7 @@ class NotifikasiController extends Controller
                 'judul' => $judulPrefix.($plan->kode ?? 'Rencana Aksi'),
                 'pesan' => "Tindakan \"{$plan->uraian}\" memiliki target selesai pada {$targetFormat}.",
                 'waktu' => $target?->toISOString() ?? ($plan->dibuat_pada?->toISOString() ?? now()->toISOString()),
-                'url_executive' => "/penanganan/{$plan->id}",
+                'url_executive' => "/rencana-penanganan?rencana_id={$plan->id}",
                 'url_staff' => '/staff/mitigasi',
                 'prioritas' => $isOverdue ? 'TINGGI' : 'SEDANG',
             ];
@@ -392,7 +392,7 @@ class NotifikasiController extends Controller
                 'judul' => "Tindakan Mitigasi Terlambat: {$plan->kode}",
                 'pesan' => "Rencana penanganan risiko oleh {$picNama} telah melewati target penyelesaian ({$targetFormat}).",
                 'waktu' => Carbon::parse($plan->target_selesai)->toISOString(),
-                'url_executive' => "/penanganan/{$plan->id}",
+                'url_executive' => "/rencana-penanganan?rencana_id={$plan->id}",
                 'url_staff' => '/staff/mitigasi',
                 'prioritas' => 'TINGGI',
             ];

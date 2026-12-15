@@ -28,6 +28,7 @@ class DashboardService
     public function getSummary(User $actor, ?int $unitId = null, ?int $periodeId = null): array
     {
         $accessibleUnitIds = $this->resolveAccessibleUnits($actor, $unitId);
+        $isStaff = $this->isActiveRoleStaff($actor);
 
         // 1. Ringkasan Aset
         $asetQuery = Aset::query();
@@ -59,6 +60,9 @@ class DashboardService
         if ($accessibleUnitIds !== null) {
             $asesmenQuery->whereIn('unit_id', $accessibleUnitIds);
         }
+        if ($isStaff) {
+            $asesmenQuery->where('dibuat_oleh', $actor->id);
+        }
         if ($periodeId !== null) {
             $asesmenQuery->where('periode_id', $periodeId);
         }
@@ -81,9 +85,12 @@ class DashboardService
 
         // 3. Ringkasan Risiko & Sebaran Tingkat Risiko (Inheren & Residual)
         $risikoQuery = Risiko::query()
-            ->whereHas('asesmen', function ($q) use ($accessibleUnitIds, $periodeId) {
+            ->whereHas('asesmen', function ($q) use ($accessibleUnitIds, $periodeId, $isStaff, $actor) {
                 if ($accessibleUnitIds !== null) {
                     $q->whereIn('unit_id', $accessibleUnitIds);
+                }
+                if ($isStaff) {
+                    $q->where('dibuat_oleh', $actor->id);
                 }
                 if ($periodeId !== null) {
                     $q->where('periode_id', $periodeId);
@@ -98,9 +105,12 @@ class DashboardService
 
         // 4. Ringkasan Mitigasi / Rencana Penanganan
         $mitigasiQuery = RencanaPenanganan::query()
-            ->whereHas('asesmen', function ($q) use ($accessibleUnitIds, $periodeId) {
+            ->whereHas('asesmen', function ($q) use ($accessibleUnitIds, $periodeId, $isStaff, $actor) {
                 if ($accessibleUnitIds !== null) {
                     $q->whereIn('unit_id', $accessibleUnitIds);
+                }
+                if ($isStaff) {
+                    $q->where('dibuat_oleh', $actor->id);
                 }
                 if ($periodeId !== null) {
                     $q->where('periode_id', $periodeId);
@@ -156,6 +166,7 @@ class DashboardService
         ?int $periodeId = null
     ): array {
         $accessibleUnitIds = $this->resolveAccessibleUnits($actor, $unitId);
+        $isStaff = $this->isActiveRoleStaff($actor);
 
         // Tentukan versi metode risiko
         if ($versiMetodeId) {
@@ -179,9 +190,12 @@ class DashboardService
 
         // Hitung jumlah risiko aktual per matriks_id
         $risikoQuery = Risiko::query()
-            ->whereHas('asesmen', function ($q) use ($accessibleUnitIds, $periodeId) {
+            ->whereHas('asesmen', function ($q) use ($accessibleUnitIds, $periodeId, $isStaff, $actor) {
                 if ($accessibleUnitIds !== null) {
                     $q->whereIn('unit_id', $accessibleUnitIds);
+                }
+                if ($isStaff) {
+                    $q->where('dibuat_oleh', $actor->id);
                 }
                 if ($periodeId !== null) {
                     $q->where('periode_id', $periodeId);
@@ -297,5 +311,14 @@ class DashboardService
         }
 
         return $antrean;
+    }
+
+    private function isActiveRoleStaff(User $actor): bool
+    {
+        try {
+            return $this->roleScopeService->getActiveRoleCode($actor) === 'STAFF';
+        } catch (LogicException) {
+            return false;
+        }
     }
 }

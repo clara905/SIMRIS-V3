@@ -80,6 +80,7 @@ class AssessmentWorkflowController extends Controller
 
         $perPage = min((int) $request->query('per_page', 15), 100);
         $paginated = $query->orderByDesc('id')->paginate($perPage);
+        $this->reviewQueueService->attachCreatorIsKasub($paginated->getCollection());
 
         return response()->json($paginated);
     }

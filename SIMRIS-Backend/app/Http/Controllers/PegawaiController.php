@@ -74,10 +74,12 @@ class PegawaiController extends Controller
             });
         }
 
+        $perPage = max(1, min(100, (int) $request->input('per_page', 20)));
+
         $pegawai = $query
             ->with($this->activePlacementRelations($accessibleUnitIds))
             ->orderBy('nama')
-            ->paginate(20)
+            ->paginate($perPage)
             ->withQueryString();
 
         return PegawaiResource::collection($pegawai);
