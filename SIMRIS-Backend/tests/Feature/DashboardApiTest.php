@@ -243,7 +243,7 @@ class DashboardApiTest extends TestCase
         $this->assignRole($kasubOther, 'KASUB', $otherSub->id);
 
         // Buat seri, periode, dan asesmen
-        $seri = SeriAsesmen::create(['kode' => 'S1', 'nama' => 'Seri 1']);
+        $seri = SeriAsesmen::create(['nama' => 'Seri 1']);
         $periode = PeriodePenilaian::create([
             'unit_id' => $subbidang->id,
             'nama_periode' => 'P1',

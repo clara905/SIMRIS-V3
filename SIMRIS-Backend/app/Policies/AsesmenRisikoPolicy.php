@@ -23,23 +23,7 @@ class AsesmenRisikoPolicy
     public function view(User $user, AsesmenRisiko $asesmen): bool
     {
         try {
-            $unitIds = $this->unitAccessService->getAccessibleUnitIds($user);
-            if ($unitIds === null) {
-                return true;
-            }
-
-            if (! in_array((int) $asesmen->unit_id, $unitIds, true)) {
-                return false;
-            }
-
-            if (
-                $this->isActiveRoleStaff($user)
-                && (int) $asesmen->dibuat_oleh !== (int) $user->id
-            ) {
-                return false;
-            }
-
-            return true;
+            return $this->roleScopeService->getActiveRoleCode($user) !== null;
         } catch (LogicException) {
             return false;
         }

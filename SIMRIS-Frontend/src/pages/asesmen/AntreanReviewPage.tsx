@@ -125,8 +125,8 @@ export const AntreanReviewPage: React.FC = () => {
                 dataList.map((item) => (
                   <TableRow key={item.id} className="hover:bg-slate-50/60 transition-colors">
                     <TableCell>
-                      <div className="font-mono text-xs font-bold text-slate-900">
-                        {item.seri?.kode || `SERI-${item.seri_asesmen_id}`}
+                      <div className="text-xs font-bold text-slate-900">
+                        {item.seri?.nama || `Asesmen #${item.seri_asesmen_id}`}
                       </div>
                       <Badge variant="outline" className="text-[10px] font-mono mt-0.5 px-1 py-0">
                         v{item.nomor_versi}

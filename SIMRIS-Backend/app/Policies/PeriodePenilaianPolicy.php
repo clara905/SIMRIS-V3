@@ -49,7 +49,7 @@ class PeriodePenilaianPolicy
     public function create(User $user): bool
     {
         try {
-            return $this->roleScopeService->getActiveRoleCode($user) === 'KASATKER';
+            return $this->roleScopeService->getActiveRoleCode($user) !== null;
         } catch (LogicException) {
             return false;
         }
@@ -58,7 +58,12 @@ class PeriodePenilaianPolicy
     public function update(User $user, PeriodePenilaian $periode): bool
     {
         try {
-            if ($this->roleScopeService->getActiveRoleCode($user) !== 'KASATKER') {
+            if ((int) $periode->dibuat_oleh === (int) $user->id) {
+                return true;
+            }
+
+            $role = $this->roleScopeService->getActiveRoleCode($user);
+            if (! in_array($role, ['SUPER_ADMIN', 'ADMIN_SATKER', 'KASATKER'], true)) {
                 return false;
             }
 

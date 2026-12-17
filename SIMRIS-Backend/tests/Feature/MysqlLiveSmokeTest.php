@@ -182,8 +182,7 @@ class MysqlLiveSmokeTest extends TestCase
 
             // Step 2: Staff buat Seri Asesmen & Asesmen
             $sRes = $call('POST', '/api/v1/seri-asesmen', $staffAToken, [
-                'kode' => 'SERI-E2E-' . uniqid(),
-                'nama' => 'Seri E2E Test',
+                'nama' => 'Seri E2E Test ' . uniqid(),
             ]);
             $this->assertEquals(201, $sRes->status(), 'Gagal buat seri asesmen!');
             $seriId = $sRes->json('data.id');

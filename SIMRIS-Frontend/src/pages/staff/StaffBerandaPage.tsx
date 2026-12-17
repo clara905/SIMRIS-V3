@@ -308,8 +308,8 @@ export const StaffBerandaPage: React.FC = () => {
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div className="space-y-1.5">
                       <div className="flex items-center gap-2">
-                        <span className="text-xs font-bold text-slate-900 font-mono">
-                          {item.seri?.kode || `Seri #${item.seri_asesmen_id}`} &bull; Versi {item.nomor_versi ?? item.versi ?? 1}
+                        <span className="text-xs font-bold text-slate-900">
+                          {item.seri?.nama || `Asesmen #${item.seri_asesmen_id}`} &bull; Versi {item.nomor_versi ?? item.versi ?? 1}
                         </span>
                         {getStatusBadge(item.status)}
                       </div>

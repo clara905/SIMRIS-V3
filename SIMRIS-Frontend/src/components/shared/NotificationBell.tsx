@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { Bell, CheckCheck, Inbox, ExternalLink } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '@/lib/api'
-import { LIVE_POLL_FAST } from '@/lib/realtime'
+import { LIVE_POLL_NOTIF, SimrisDomain, invalidateSimrisDomains } from '@/lib/realtime'
 import { useAuth } from '@/context/AuthContext'
+import { Skeleton } from '@/components/ui/skeleton'
 import {
   Popover,
   PopoverContent,
@@ -24,9 +25,35 @@ export interface NotificationItem {
   prioritas: 'TINGGI' | 'SEDANG' | 'RENDAH'
 }
 
+function mapNotificationCategoriesToDomains(items: NotificationItem[]): SimrisDomain[] {
+  const domains = new Set<SimrisDomain>(['dashboard'])
+  items.forEach((item) => {
+    const kat = (item.kategori || '').toUpperCase()
+    if (kat.includes('ASESMEN') || kat.includes('REVIEW')) {
+      domains.add('asesmen')
+      domains.add('risiko')
+      domains.add('antrean-review')
+    }
+    if (kat.includes('MITIGASI') || kat.includes('RENCANA')) {
+      domains.add('rencana-penanganan')
+      domains.add('asesmen')
+    }
+    if (kat.includes('AKUN')) {
+      domains.add('pengajuan-akun')
+      domains.add('pengguna')
+    }
+    if (kat.includes('MUTASI') || kat.includes('PEMINDAHAN')) {
+      domains.add('pengajuan-pemindahan')
+      domains.add('pegawai')
+    }
+  })
+  return Array.from(domains)
+}
+
 export function NotificationBell() {
   const { session } = useAuth()
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const [open, setOpen] = useState(false)
   const user = session?.user
   const activeRole = session?.active_role
@@ -46,10 +73,14 @@ export function NotificationBell() {
 
   // Update readIds dan reset tracker saat user/role berganti
   const seenIdsRef = useRef<Set<string>>(new Set())
+  const prevSnapshotIdsRef = useRef<string>('')
+  const prevItemsRef = useRef<NotificationItem[]>([])
   const isInitialFetchRef = useRef(true)
 
   useEffect(() => {
     seenIdsRef.current = new Set()
+    prevSnapshotIdsRef.current = ''
+    prevItemsRef.current = []
     isInitialFetchRef.current = true
     try {
       const stored = localStorage.getItem(storageKey)
@@ -60,7 +91,7 @@ export function NotificationBell() {
     }
   }, [storageKey, activeRole])
 
-  const { data: notifications = [] } = useQuery<NotificationItem[]>({
+  const { data: notifications = [], isLoading: isNotifLoading } = useQuery<NotificationItem[]>({
     queryKey: ['notifikasi', user?.id, activeRole],
     queryFn: async () => {
       const res = await api.get('/notifikasi')
@@ -70,19 +101,33 @@ export function NotificationBell() {
         ? res.data
         : []
     },
-    refetchInterval: LIVE_POLL_FAST,
+    refetchInterval: LIVE_POLL_NOTIF,
+    refetchIntervalInBackground: true,
     enabled: !!session?.token && !!user?.id,
   })
 
-  // Periksa notifikasi baru saat polling
+  // Periksa perubahan & notifikasi baru saat polling lalu langsung sinkronkan data halaman
   useEffect(() => {
-    if (!notifications || notifications.length === 0) return
+    const currentSignature = notifications.map((n) => n.id).join('|')
 
     if (isInitialFetchRef.current) {
       notifications.forEach((item) => seenIdsRef.current.add(item.id))
+      prevSnapshotIdsRef.current = currentSignature
+      prevItemsRef.current = notifications
       isInitialFetchRef.current = false
       return
     }
+
+    // Jika daftar notifikasi berubah (ada item baru masuk atau selesai diproses), sinkronkan domain terkait tanpa reload
+    if (currentSignature !== prevSnapshotIdsRef.current) {
+      const changedItems = [...notifications, ...prevItemsRef.current]
+      const domainsToRefresh = mapNotificationCategoriesToDomains(changedItems)
+      prevSnapshotIdsRef.current = currentSignature
+      prevItemsRef.current = notifications
+      invalidateSimrisDomains(queryClient, domainsToRefresh)
+    }
+
+    if (notifications.length === 0) return
 
     // Cari notifikasi yang belum pernah ada di seenIdsRef dan belum dibaca
     const brandNewItems = notifications.filter(
@@ -102,7 +147,7 @@ export function NotificationBell() {
         })
       }
     }
-  }, [notifications, readIds])
+  }, [notifications, readIds, queryClient])
 
   const unreadCount = notifications.filter((item) => !readIds.includes(item.id)).length
 
@@ -203,7 +248,19 @@ export function NotificationBell() {
 
         {/* List Notifikasi */}
         <div className="max-h-[380px] overflow-y-auto divide-y divide-slate-100">
-          {notifications.length === 0 ? (
+          {isNotifLoading ? (
+            <div className="p-4 space-y-3">
+              {Array.from({ length: 3 }).map((_, idx) => (
+                <div key={idx} className="flex items-start gap-3">
+                  <Skeleton className="w-2.5 h-2.5 rounded-full mt-1.5 shrink-0" />
+                  <div className="flex-1 space-y-2">
+                    <Skeleton className="h-3.5 w-3/4 rounded-md" />
+                    <Skeleton className="h-3 w-full rounded-md" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : notifications.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-10 px-4 text-center">
               <div className="w-10 h-10 rounded-2xl bg-slate-100 flex items-center justify-center mb-2.5 text-slate-400">
                 <Inbox className="w-5 h-5" />

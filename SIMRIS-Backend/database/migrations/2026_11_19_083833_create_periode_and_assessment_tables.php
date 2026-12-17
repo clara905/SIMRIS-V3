@@ -35,8 +35,6 @@ return new class extends Migration
 
         Schema::create('seri_asesmen', function (Blueprint $table) {
             $table->id();
-
-            $table->string('kode', 100)->unique();
             $table->string('nama', 255);
         });
 

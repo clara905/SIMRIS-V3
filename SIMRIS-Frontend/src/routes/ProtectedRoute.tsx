@@ -2,7 +2,7 @@ import React from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
 import { useAuth } from '@/context/AuthContext'
 import { isStaffRole } from '@/lib/permissions'
-import { Skeleton } from '@/components/ui/skeleton'
+import { PageShellSkeleton } from '@/components/shared/PageSkeleton'
 
 interface ProtectedRouteProps {
   children: React.ReactNode
@@ -18,12 +18,8 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
 
   if (isLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#F8F9FA] p-6">
-        <div className="w-full max-w-md space-y-4">
-          <Skeleton className="h-8 w-48 mx-auto" />
-          <Skeleton className="h-32 w-full" />
-          <Skeleton className="h-10 w-full" />
-        </div>
+      <div className="min-h-screen bg-[#F6F6F8] py-6">
+        <PageShellSkeleton />
       </div>
     )
   }

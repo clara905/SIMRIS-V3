@@ -15,10 +15,12 @@ import {
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import {
   Home,
+  Calendar,
   ShieldAlert,
   ClipboardList,
   FolderArchive,
   UserCheck,
+  FileSpreadsheet,
   Building,
   LogOut,
   Menu,
@@ -40,7 +42,9 @@ export const StaffLayout: React.FC = () => {
 
   const navItems = [
     { to: '/staff/beranda', label: 'Beranda', icon: Home },
+    { to: '/staff/periode-penilaian', label: 'Periode', icon: Calendar },
     { to: '/staff/asesmen', label: 'Asesmen Risiko', icon: ShieldAlert },
+    { to: '/staff/report-penilaian', label: 'Report Penilaian', icon: FileSpreadsheet },
     { to: '/staff/mitigasi', label: 'Mitigasi', icon: ClipboardList },
     { to: '/staff/referensi', label: 'Referensi Unit', icon: FolderArchive },
     { to: '/staff/mutasi', label: 'Mutasi Saya', icon: UserCheck },

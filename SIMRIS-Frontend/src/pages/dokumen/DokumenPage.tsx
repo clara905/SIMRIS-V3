@@ -7,6 +7,7 @@ import { downloadAuthenticatedFile } from '@/lib/download'
 import { useAuth } from '@/context/AuthContext'
 import { StatusBadge } from '@/components/shared/StatusBadge'
 import { PaginationBar } from '@/components/shared/PaginationBar'
+import { TableRowsSkeleton } from '@/components/shared/PageSkeleton'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Card, CardContent } from '@/components/ui/card'
@@ -576,11 +577,7 @@ export const DokumenPage: React.FC = () => {
           </TableHeader>
           <TableBody>
             {isLoading ? (
-              <TableRow>
-                <TableCell colSpan={7} className="py-8 text-center text-xs text-slate-400">
-                  Memuat repositori dokumen...
-                </TableCell>
-              </TableRow>
+              <TableRowsSkeleton columns={7} rows={6} />
             ) : dokumenData?.data && dokumenData.data.length > 0 ? (
               dokumenData.data.map((doc: any) => (
                 <TableRow key={doc.id}>
@@ -831,9 +828,12 @@ export const DokumenPage: React.FC = () => {
               </div>
 
               {isPreviewLoading ? (
-                <div className="h-64 flex flex-col items-center justify-center gap-2 rounded-xl border bg-slate-50 text-slate-500">
-                  <Loader2 className="w-5 h-5 animate-spin text-[#88131B]" />
-                  <span>Memuat berkas dokumen privat...</span>
+                <div className="h-[50vh] rounded-xl border bg-slate-50/70 p-6 space-y-4">
+                  <div className="flex items-center justify-between">
+                    <Skeleton className="h-5 w-48 rounded-lg" />
+                    <Skeleton className="h-5 w-24 rounded-full" />
+                  </div>
+                  <Skeleton className="h-full w-full rounded-xl" />
                 </div>
               ) : previewError ? (
                 <div className="p-6 text-center rounded-xl border border-red-200 bg-red-50 text-red-700">

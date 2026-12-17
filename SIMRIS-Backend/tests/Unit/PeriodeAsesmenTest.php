@@ -56,7 +56,7 @@ class PeriodeAsesmenTest extends TestCase
         $seri = new SeriAsesmen;
 
         $this->assertSame(
-            ['kode', 'nama'],
+            ['nama'],
             $seri->getFillable()
         );
     }

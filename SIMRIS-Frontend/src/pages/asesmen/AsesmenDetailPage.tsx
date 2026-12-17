@@ -12,6 +12,7 @@ import {
   isKasubReviewReady,
 } from '@/lib/reviewCycle'
 import { StatusBadge } from '@/components/shared/StatusBadge'
+import { DetailPageSkeleton } from '@/components/shared/PageSkeleton'
 import { RisikoDetailDrawer } from '@/pages/asesmen/RisikoDetailDrawer'
 import { AsesmenProgressStepper } from '@/components/asesmen/AsesmenProgressStepper'
 import { AsesmenReviewTimeline } from '@/components/asesmen/AsesmenReviewTimeline'
@@ -69,6 +70,7 @@ import {
   Sparkles,
   Download,
   FileSpreadsheet,
+  Lock,
 } from 'lucide-react'
 import type { ApiResponse, AsesmenRisiko } from '@/types/simris'
 
@@ -196,10 +198,15 @@ export const AsesmenDetailPage: React.FC<AsesmenDetailPageProps> = ({
 
   // 4. Fetch Dropdown Aset Unit (untuk Tambah Risiko)
   const { data: asetUnitList = [] } = useQuery({
-    queryKey: ['aset-unit-dropdown'],
+    queryKey: ['aset-unit-dropdown', asesmen?.periode_id],
     enabled: tambahRisikoModalOpen,
     queryFn: async () => {
-      const res = await api.get<ApiResponse<any[]>>('/aset', { params: { per_page: 100 } })
+      const res = await api.get<ApiResponse<any[]>>('/aset', {
+        params: {
+          per_page: 100,
+          ...(asesmen?.periode_id ? { periode_id: asesmen.periode_id } : {}),
+        },
+      })
       return res.data.data
     },
   })
@@ -436,13 +443,7 @@ export const AsesmenDetailPage: React.FC<AsesmenDetailPageProps> = ({
   })
 
   if (isAsesmenLoading) {
-    return (
-      <div className="space-y-4 max-w-7xl mx-auto p-6">
-        <Skeleton className="h-10 w-48" />
-        <Skeleton className="h-32 w-full" />
-        <Skeleton className="h-64 w-full" />
-      </div>
-    )
+    return <DetailPageSkeleton />
   }
 
   if (!asesmen) {
@@ -459,7 +460,8 @@ export const AsesmenDetailPage: React.FC<AsesmenDetailPageProps> = ({
   const isApproved = asesmen.status === 'DISAHKAN'
   const isCreator = asesmen.dibuat_oleh === session?.user?.id
   const isEditable =
-    (isStaff || (role === 'KASUB' && isCreator)) &&
+    (isStaff || role === 'KASUB') &&
+    isCreator &&
     ['DRAFT', 'DIKEMBALIKAN'].includes(asesmen.status)
   const reviewCycle = getAsesmenReviewCycleState(asesmen)
   const isKasubReviewEligible =
@@ -523,16 +525,22 @@ export const AsesmenDetailPage: React.FC<AsesmenDetailPageProps> = ({
             </Button>
           )}
 
-          {/* Action: Buat Revisi Versi Baru (Staff/Kasub pembuat saat Disahkan) */}
-          {(isStaff || (role === 'KASUB' && isCreator)) && isApproved && (
-            <Button
-              size="sm"
-              onClick={() => setRevisiModalOpen(true)}
-              className="bg-[#C59B27] hover:bg-[#A37E1C] text-slate-950 font-semibold text-xs shadow-xs whitespace-nowrap shrink-0"
-            >
-              <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
-              Buat Revisi Versi Baru
-            </Button>
+          {/* Action: Buat Revisi / Penilaian Berkala (hanya pada periode AKTIF yang sama) */}
+          {(isStaff || role === 'KASUB') && isCreator && isApproved && (
+            asesmen.periode?.status === 'AKTIF' ? (
+              <Button
+                size="sm"
+                onClick={() => setRevisiModalOpen(true)}
+                className="bg-[#C59B27] hover:bg-[#A37E1C] text-slate-950 font-semibold text-xs shadow-xs whitespace-nowrap shrink-0"
+              >
+                <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
+                Buat Penilaian Berkala (Revisi)
+              </Button>
+            ) : (
+              <Badge variant="outline" className="text-[11px] bg-slate-100 text-slate-600 border-slate-300 px-2.5 py-1">
+                Periode Selesai — Penilaian Berkala Ditutup
+              </Badge>
+            )
           )}
 
           {/* Action: Direct Review Modal for Leaders */}
@@ -618,20 +626,43 @@ export const AsesmenDetailPage: React.FC<AsesmenDetailPageProps> = ({
         </div>
       </div>
 
+      {/* Read-Only Banner untuk user lain / versi terdahulu */}
+      {!isEditable && !isReviewerEligible && (
+        <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-2.5 flex items-center gap-2.5 text-xs text-slate-600">
+          <Lock className="w-4 h-4 text-slate-400 shrink-0" />
+          <span>
+            <strong>Mode Baca (Read-Only):</strong>{' '}
+            {isApproved
+              ? 'Asesmen ini telah disahkan dan log penilaiannya bersifat permanen (tidak dapat diubah).'
+              : 'Draft dan log penilaian ini dapat dilihat oleh seluruh pengguna, namun hanya dapat diubah oleh pembuatnya saat berstatus DRAFT atau DIKEMBALIKAN.'}
+          </span>
+        </div>
+      )}
+
       {/* Header Banner */}
       <Card className="border border-slate-200 bg-white shadow-2xs">
         <CardContent className="p-6 space-y-4">
           <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
             <div className="space-y-1 min-w-0 flex-1">
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="font-mono text-sm font-extrabold px-2.5 py-0.5 rounded bg-slate-100 text-slate-900 border border-slate-200">
-                  {asesmen.seri?.kode || `SERI-${asesmen.seri_asesmen_id}`} v{asesmen.nomor_versi}
+                <span className="font-semibold text-sm px-2.5 py-0.5 rounded bg-slate-100 text-slate-900 border border-slate-200">
+                  {asesmen.seri?.nama || `Asesmen #${asesmen.seri_asesmen_id}`} (v{asesmen.nomor_versi})
                 </span>
                 <StatusBadge status={asesmen.status} />
                 {asesmen.versi_sebelumnya_id && (
-                  <Badge variant="outline" className="text-[10px] text-slate-500">
-                    Revisi dari versi #{asesmen.versi_sebelumnya_id}
-                  </Badge>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      navigate(
+                        isStaffWorkspace
+                          ? `/staff/asesmen/${asesmen.versi_sebelumnya_id}`
+                          : `/asesmen/${asesmen.versi_sebelumnya_id}`
+                      )
+                    }
+                    className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 hover:bg-slate-100 px-2.5 py-0.5 text-[10px] font-medium text-slate-600 transition cursor-pointer"
+                  >
+                    Lihat Versi Sebelumnya (#{asesmen.versi_sebelumnya_id})
+                  </button>
                 )}
               </div>
               <h2 className="text-xl font-extrabold text-slate-900">
@@ -1431,8 +1462,8 @@ export const AsesmenDetailPage: React.FC<AsesmenDetailPageProps> = ({
                 <Input
                   placeholder="Misal: RSK-TIK-001"
                   value={risikoForm.kode}
-                  onChange={(e) => setRisikoForm((prev) => ({ ...prev, kode: e.target.value }))}
-                  className="mt-1 h-8 text-xs"
+                  onChange={(e) => setRisikoForm((prev) => ({ ...prev, kode: e.target.value.toUpperCase() }))}
+                  className="mt-1 h-8 text-xs font-mono uppercase"
                 />
               </div>
 
@@ -1447,8 +1478,16 @@ export const AsesmenDetailPage: React.FC<AsesmenDetailPageProps> = ({
                   </SelectTrigger>
                   <SelectContent className="max-h-48">
                     {asetUnitList.map((a: any) => (
-                      <SelectItem key={a.idx} value={String(a.idx)}>
+                      <SelectItem
+                        key={a.idx}
+                        value={String(a.idx)}
+                        disabled={Boolean(a.terkunci_periode_selesai)}
+                      >
                         {a.kode_aset} — {a.nama}
+                        {a.pic_aktif?.pegawai_nama ? ` (PIC: ${a.pic_aktif.pegawai_nama})` : ''}
+                        {a.terkunci_periode_selesai
+                          ? ` [Sudah dinilai di ${a.periode_selesai_nama || 'periode selesai'}]`
+                          : ''}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -1649,8 +1688,8 @@ export const AsesmenDetailPage: React.FC<AsesmenDetailPageProps> = ({
               <Input
                 placeholder="Misal: RNC-2026-001"
                 value={rencanaForm.kode}
-                onChange={(e) => setRencanaForm((prev) => ({ ...prev, kode: e.target.value }))}
-                className="mt-1 h-8 text-xs"
+                onChange={(e) => setRencanaForm((prev) => ({ ...prev, kode: e.target.value.toUpperCase() }))}
+                className="mt-1 h-8 text-xs font-mono uppercase"
               />
             </div>
 

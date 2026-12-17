@@ -23,6 +23,10 @@ class AsetAccessService
     {
         $roleCode = $this->roleScopeService->getActiveRoleCode($user);
 
+        if ($roleCode === 'ADMIN_SATKER') {
+            return null;
+        }
+
         if (! in_array($roleCode, [
             'SUPER_ADMIN',
             'STAFF',

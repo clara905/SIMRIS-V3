@@ -1165,7 +1165,7 @@ export const ExecutiveDashboardPage: React.FC = () => {
                     <div key={a.id} className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-100 text-xs">
                       <div>
                         <div className="font-bold text-slate-900">
-                          {a.seri?.kode || `Seri #${a.seri_asesmen_id}`} &bull; v{a.nomor_versi ?? a.versi ?? 1}
+                          {a.seri?.nama || `Asesmen #${a.seri_asesmen_id}`} &bull; v{a.nomor_versi ?? a.versi ?? 1}
                         </div>
                         <div className="text-[11px] text-slate-500">{a.unit?.nama || a.unit_organisasi?.nama || 'Unit'}</div>
                       </div>
@@ -1283,7 +1283,7 @@ export const ExecutiveDashboardPage: React.FC = () => {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Seri &amp; Versi</TableHead>
+                    <TableHead>Nama Asesmen &amp; Versi</TableHead>
                     <TableHead>Unit Organisasi</TableHead>
                     <TableHead>Periode</TableHead>
                     <TableHead>Status</TableHead>
@@ -1293,7 +1293,7 @@ export const ExecutiveDashboardPage: React.FC = () => {
                 <TableBody>
                   {asesmenList.map((a: any) => (
                     <TableRow key={a.id}>
-                      <TableCell className="font-bold text-xs">{a.seri?.kode || `Seri #${a.seri_asesmen_id}`} v{a.nomor_versi ?? a.versi ?? 1}</TableCell>
+                      <TableCell className="font-bold text-xs">{a.seri?.nama || `Asesmen #${a.seri_asesmen_id}`} v{a.nomor_versi ?? a.versi ?? 1}</TableCell>
                       <TableCell className="text-xs">{a.unit?.nama || a.unit_organisasi?.nama || '-'}</TableCell>
                       <TableCell className="text-xs">{a.periode?.nama_periode || a.periode_penilaian?.nama || '-'}</TableCell>
                       <TableCell><StatusBadge status={a.status} /></TableCell>

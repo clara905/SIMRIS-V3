@@ -443,7 +443,6 @@ class PenilaianRisikoApiTest extends TestCase
         $versiMetode = $this->createFrozenMethod();
 
         $seri = SeriAsesmen::create([
-            'kode' => fake()->unique()->bothify('SERI-####'),
             'nama' => 'Seri Asesmen Pengujian',
         ]);
 

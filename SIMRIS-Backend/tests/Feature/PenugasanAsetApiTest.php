@@ -277,24 +277,31 @@ class PenugasanAsetApiTest extends TestCase
         $this->assertDatabaseCount('penugasan_aset', 1);
     }
 
-    public function test_different_responsibility_types_can_be_assigned_separately(): void
+    public function test_different_responsibility_types_cannot_overlap_because_one_asset_one_pic(): void
     {
         $unit = $this->createUnit('SUBBIDANG');
         $user = $this->createUserWithRole('KASUB', $unit);
         $aset = $this->createAsset($unit);
         $pegawai = $this->createEmployeeWithPlacement($unit);
+        $pegawai2 = $this->createEmployeeWithPlacement($unit);
 
         Sanctum::actingAs($user);
 
-        foreach (['PENANGGUNG_JAWAB', 'PENGGUNA'] as $jenis) {
-            $this->postJson("/api/v1/aset/{$aset->idx}/penugasan", [
-                'pegawai_id' => $pegawai->id,
-                'jenis_tanggung_jawab' => $jenis,
-                'mulai' => '2026-01-15',
-            ])->assertCreated();
-        }
+        $this->postJson("/api/v1/aset/{$aset->idx}/penugasan", [
+            'pegawai_id' => $pegawai->id,
+            'jenis_tanggung_jawab' => 'PENANGGUNG_JAWAB',
+            'mulai' => '2026-01-15',
+        ])->assertCreated();
 
-        $this->assertDatabaseCount('penugasan_aset', 2);
+        $this->postJson("/api/v1/aset/{$aset->idx}/penugasan", [
+            'pegawai_id' => $pegawai2->id,
+            'jenis_tanggung_jawab' => 'PENGGUNA',
+            'mulai' => '2026-01-15',
+        ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('jenis_tanggung_jawab');
+
+        $this->assertDatabaseCount('penugasan_aset', 1);
     }
 
     public function test_kabid_can_view_assignment_history_but_cannot_create(): void

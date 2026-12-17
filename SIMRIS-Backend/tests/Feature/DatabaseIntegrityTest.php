@@ -390,7 +390,6 @@ class DatabaseIntegrityTest extends TestCase
         $pegawaiId = $this->insertPegawai();
         $user = UserFactory::new()->create(['pegawai_id' => $pegawaiId]);
         $seriesId = (int) DB::table('seri_asesmen')->insertGetId([
-            'kode' => $this->uniqueCode('SERIES'),
             'nama' => 'Seri DB-5',
         ]);
         $threatTypeId = (int) DB::table('jenis_ancaman')->insertGetId([

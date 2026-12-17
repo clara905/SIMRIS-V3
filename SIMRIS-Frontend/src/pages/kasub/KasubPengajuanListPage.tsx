@@ -36,7 +36,7 @@ export const KasubPengajuanListPage: React.FC = () => {
   const [createModalOpen, setCreateModalOpen] = useState(false)
   const [formErrors, setFormErrors] = useState<Record<string, string>>({})
   const [formData, setFormData] = useState({
-    seri_asesmen_id: '',
+    nama_asesmen: '',
     periode_id: '',
     versi_metode_id: '',
     tujuan: '',
@@ -50,15 +50,6 @@ export const KasubPengajuanListPage: React.FC = () => {
         params: { per_page: 100 },
       })
       return res.data
-    },
-  })
-
-  const { data: seriList = [] } = useQuery({
-    queryKey: ['seri-asesmen-dropdown'],
-    enabled: createModalOpen,
-    queryFn: async () => {
-      const res = await api.get<ApiResponse<any[]>>('/seri-asesmen')
-      return res.data.data || []
     },
   })
 
@@ -92,10 +83,21 @@ export const KasubPengajuanListPage: React.FC = () => {
       (item: any) =>
         (item.tujuan || '').toLowerCase().includes(q) ||
         (item.ruang_lingkup || '').toLowerCase().includes(q) ||
-        (item.seri?.kode || '').toLowerCase().includes(q) ||
         (item.seri?.nama || '').toLowerCase().includes(q)
     )
   }, [asesmenRes?.data, session?.user?.id, searchQuery])
+
+  const normalizeNama = (raw: string) => raw.trim().replace(/\s+/g, ' ').toLowerCase()
+  const normalizedNamaInput = normalizeNama(formData.nama_asesmen)
+  const isDuplicateNama = Boolean(
+    normalizedNamaInput &&
+    formData.periode_id &&
+    myAssessments.some(
+      (item: any) =>
+        Number(item.periode_id) === Number(formData.periode_id) &&
+        normalizeNama(item.seri?.nama || '') === normalizedNamaInput
+    )
+  )
 
   const createMutation = useMutation({
     mutationFn: async (payload: any) => {
@@ -106,6 +108,13 @@ export const KasubPengajuanListPage: React.FC = () => {
       toast.success('Form pengajuan risiko mandiri berhasil dibuat.')
       invalidateSimrisDomains(queryClient, ['asesmen', 'dashboard'])
       setCreateModalOpen(false)
+      setFormData({
+        nama_asesmen: '',
+        periode_id: '',
+        versi_metode_id: '',
+        tujuan: '',
+        ruang_lingkup: '',
+      })
       if (created?.id) {
         navigate(`/kasub/pengajuan-risiko/${created.id}`)
       }
@@ -118,8 +127,9 @@ export const KasubPengajuanListPage: React.FC = () => {
 
   const handleSubmitCreate = (e: React.FormEvent) => {
     e.preventDefault()
+    if (isDuplicateNama || createMutation.isPending) return
     createMutation.mutate({
-      seri_asesmen_id: Number(formData.seri_asesmen_id),
+      nama_asesmen: formData.nama_asesmen.trim().replace(/\s+/g, ' '),
       periode_id: Number(formData.periode_id),
       versi_metode_id: Number(formData.versi_metode_id),
       unit_id: session?.role_scope?.unit_id,
@@ -157,7 +167,7 @@ export const KasubPengajuanListPage: React.FC = () => {
           <div className="relative flex-1 max-w-md">
             <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
             <Input
-              placeholder="Cari kode seri, tujuan, atau ruang lingkup..."
+              placeholder="Cari nama asesmen, tujuan, atau ruang lingkup..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="pl-9 h-9 text-xs rounded-xl"
@@ -194,7 +204,7 @@ export const KasubPengajuanListPage: React.FC = () => {
                 <div className="space-y-1.5 min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge className="bg-[#7A0C12] text-white font-mono text-[11px] rounded-full">
-                      {item.seri?.kode || `ASS-${item.id}`} v{item.nomor_versi ?? item.versi ?? 1}
+                      v{item.nomor_versi ?? item.versi ?? 1}
                     </Badge>
                     <Badge variant="outline" className="text-[11px] rounded-full">
                       {item.status}
@@ -213,7 +223,7 @@ export const KasubPengajuanListPage: React.FC = () => {
                     )}
                   </div>
                   <h3 className="text-sm font-bold text-slate-900 truncate">
-                    {item.tujuan || item.seri?.nama || 'Pengajuan Risiko Mandiri'}
+                    {item.seri?.nama || item.tujuan || 'Pengajuan Risiko Mandiri'}
                   </h3>
                   <p className="text-xs text-slate-500 line-clamp-1">{item.ruang_lingkup || '-'}</p>
                 </div>
@@ -246,24 +256,21 @@ export const KasubPengajuanListPage: React.FC = () => {
 
           <form onSubmit={handleSubmitCreate} className="space-y-4 pt-2">
             <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-slate-700">Seri Asesmen *</label>
-              <Select
-                value={formData.seri_asesmen_id}
-                onValueChange={(val) => setFormData({ ...formData, seri_asesmen_id: val })}
-              >
-                <SelectTrigger className="h-10 text-xs rounded-xl">
-                  <SelectValue placeholder="Pilih seri asesmen..." />
-                </SelectTrigger>
-                <SelectContent className="rounded-xl">
-                  {seriList.map((s: any) => (
-                    <SelectItem key={s.id} value={String(s.id)}>
-                      {s.kode} — {s.nama}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {formErrors.seri_asesmen_id && (
-                <p className="text-[11px] text-rose-600">{formErrors.seri_asesmen_id}</p>
+              <label className="text-xs font-semibold text-slate-700">Nama Asesmen *</label>
+              <Input
+                required
+                placeholder="Contoh: Pengajuan Risiko Operasional Subbidang 2026"
+                value={formData.nama_asesmen}
+                onChange={(e) => setFormData({ ...formData, nama_asesmen: e.target.value })}
+                className={`h-10 text-xs rounded-xl ${isDuplicateNama ? 'border-rose-500 focus-visible:ring-rose-500' : ''}`}
+              />
+              {isDuplicateNama && (
+                <p className="text-[11px] text-rose-600">
+                  Nama asesmen ini sudah Anda ajukan pada periode yang sama. Gunakan nama lain agar tidak duplikat.
+                </p>
+              )}
+              {formErrors.nama_asesmen && (
+                <p className="text-[11px] text-rose-600">{formErrors.nama_asesmen}</p>
               )}
             </div>
 
@@ -335,7 +342,11 @@ export const KasubPengajuanListPage: React.FC = () => {
               <Button type="button" variant="outline" onClick={() => setCreateModalOpen(false)} className="btn-pill-secondary text-xs">
                 Batal
               </Button>
-              <Button type="submit" disabled={createMutation.isPending} className="btn-pill-primary text-xs">
+              <Button
+                type="submit"
+                disabled={createMutation.isPending || isDuplicateNama || !formData.nama_asesmen.trim()}
+                className="btn-pill-primary text-xs"
+              >
                 {createMutation.isPending ? 'Menyimpan...' : 'Simpan & Lanjutkan'}
               </Button>
             </DialogFooter>

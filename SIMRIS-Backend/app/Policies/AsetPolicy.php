@@ -20,7 +20,7 @@ class AsetPolicy
         try {
             return in_array(
                 $this->roleScopeService->getActiveRoleCode($user),
-                ['SUPER_ADMIN', 'STAFF', 'KASUB', 'KABID', 'KASATKER'],
+                ['SUPER_ADMIN', 'ADMIN_SATKER', 'STAFF', 'KASUB', 'KABID', 'KASATKER'],
                 true
             );
         } catch (LogicException) {

@@ -207,9 +207,9 @@ class PenugasanAsetService
         ?string $selesai,
         ?int $ignoreAssignmentId = null
     ): void {
+        // Aturan 1 Aset = 1 PIC aktif pada rentang tanggal yang sama (lintas jenis tanggung jawab).
         $query = PenugasanAset::query()
             ->where('aset_idx', $aset->idx)
-            ->where('jenis_tanggung_jawab', $jenis)
             ->whereDate('mulai', '<=', $selesai ?? '9999-12-31')
             ->where(function ($builder) use ($mulai) {
                 $builder->whereNull('selesai')
@@ -226,7 +226,7 @@ class PenugasanAsetService
 
         if ($query->exists()) {
             throw ValidationException::withMessages([
-                'jenis_tanggung_jawab' => 'Sudah ada penugasan dengan jenis tanggung jawab yang sama pada periode tersebut.',
+                'jenis_tanggung_jawab' => 'Satu aset hanya dapat memiliki satu PIC aktif pada periode tersebut. Akhiri penugasan PIC sebelumnya terlebih dahulu.',
             ]);
         }
     }

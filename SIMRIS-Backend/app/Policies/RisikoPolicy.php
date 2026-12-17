@@ -32,29 +32,6 @@ class RisikoPolicy
                 return false;
             }
 
-            $unitIds = $this->unitAccessService
-                ->getAccessibleUnitIds($user);
-
-            if ($unitIds === null) {
-                return true;
-            }
-
-            $unitId = $risiko->asesmen?->unit_id;
-
-            if (
-                $unitId === null
-                || ! in_array((int) $unitId, $unitIds, true)
-            ) {
-                return false;
-            }
-
-            if (
-                $role === 'STAFF'
-                && (int) $risiko->asesmen?->dibuat_oleh !== (int) $user->id
-            ) {
-                return false;
-            }
-
             return true;
         } catch (LogicException) {
             return false;

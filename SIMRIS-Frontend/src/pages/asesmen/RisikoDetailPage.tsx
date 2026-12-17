@@ -13,6 +13,7 @@ import {
   isKasubReviewReady,
 } from '@/lib/reviewCycle'
 import { StatusBadge } from '@/components/shared/StatusBadge'
+import { DetailPageSkeleton } from '@/components/shared/PageSkeleton'
 import { RiskHeatmap } from '@/components/risk/RiskHeatmap'
 import { RencanaProgresModal } from '@/components/asesmen/RencanaProgresModal'
 import { Button } from '@/components/ui/button'
@@ -146,6 +147,7 @@ export const RisikoDetailPage: React.FC<RisikoDetailPageProps> = ({
   const { data: asesmen } = useQuery({
     queryKey: ['asesmen-detail', asesmenId],
     enabled: !!asesmenId,
+    refetchInterval: LIVE_POLL_FAST,
     queryFn: async () => {
       const res = await api.get<ApiResponse<any>>(`/asesmen/${asesmenId}`)
       return res.data.data
@@ -167,6 +169,7 @@ export const RisikoDetailPage: React.FC<RisikoDetailPageProps> = ({
   const { data: penilaianList = [], isLoading: isPenilaianLoading } = useQuery({
     queryKey: ['risiko-penilaian', risikoId],
     enabled: !!risikoId,
+    refetchInterval: LIVE_POLL_FAST,
     queryFn: async () => {
       const res = await api.get<ApiResponse<any[]>>(`/risiko/${risikoId}/penilaian`)
       return res.data.data
@@ -181,6 +184,7 @@ export const RisikoDetailPage: React.FC<RisikoDetailPageProps> = ({
   const { data: evaluasiData } = useQuery({
     queryKey: ['risiko-evaluasi', risikoId],
     enabled: canFetchEvaluasi,
+    refetchInterval: LIVE_POLL_FAST,
     retry: false,
     queryFn: async () => {
       const res = await api.get<ApiResponse<any>>(`/risiko/${risikoId}/evaluasi`)
@@ -211,6 +215,7 @@ export const RisikoDetailPage: React.FC<RisikoDetailPageProps> = ({
   const { data: rencanaList = [], isLoading: isRencanaLoading } = useQuery({
     queryKey: ['asesmen-rencana-list', asesmenId],
     enabled: !!asesmenId,
+    refetchInterval: LIVE_POLL_FAST,
     queryFn: async () => {
       const res = await api.get<ApiResponse<any[]>>(`/asesmen/${asesmenId}/rencana-penanganan`)
       return res.data.data
@@ -389,10 +394,11 @@ export const RisikoDetailPage: React.FC<RisikoDetailPageProps> = ({
   // Status kelayakan edit & tahap review Kabid
   const effectiveAsesmen = asesmen ?? risiko?.asesmen
   const statusAsesmen = effectiveAsesmen?.status
-  const isEditable = statusAsesmen === 'DRAFT' || statusAsesmen === 'DIKEMBALIKAN'
-  const reviewCycle = React.useMemo(() => getAsesmenReviewCycleState(effectiveAsesmen), [effectiveAsesmen])
   const isCreatorAsesmen =
     (asesmen?.dibuat_oleh ?? risiko?.asesmen?.dibuat_oleh) === session?.user?.id
+  const isEditable =
+    isCreatorAsesmen && (statusAsesmen === 'DRAFT' || statusAsesmen === 'DIKEMBALIKAN')
+  const reviewCycle = React.useMemo(() => getAsesmenReviewCycleState(effectiveAsesmen), [effectiveAsesmen])
   const isKasubReviewStage = React.useMemo(
     () =>
       isKasub &&
@@ -637,19 +643,7 @@ export const RisikoDetailPage: React.FC<RisikoDetailPageProps> = ({
   const backUrl = isStaffWorkspace ? `/staff/asesmen/${asesmenId}` : `/asesmen/${asesmenId}`
 
   if (isRisikoLoading) {
-    return (
-      <div className="space-y-6">
-        <Skeleton className="h-10 w-64 rounded-full" />
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          <Skeleton className="lg:col-span-8 h-96 rounded-3xl" />
-          <div className="lg:col-span-4 space-y-4">
-            <Skeleton className="h-28 rounded-3xl" />
-            <Skeleton className="h-28 rounded-3xl" />
-            <Skeleton className="h-28 rounded-3xl" />
-          </div>
-        </div>
-      </div>
-    )
+    return <DetailPageSkeleton />
   }
 
   if (!risiko) {
@@ -973,7 +967,7 @@ export const RisikoDetailPage: React.FC<RisikoDetailPageProps> = ({
                     : 'text-slate-600 hover:text-slate-950'
                 }`}
               >
-                Matriks 5&times;5
+                Matriks {axes.kMax}&times;{axes.dMax}
               </button>
               <button
                 type="button"

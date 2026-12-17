@@ -439,7 +439,6 @@ class RencanaPenangananWorkflowApiTest extends TestCase
     private function createAssessment(array $references, string $suffix = 'A'): int
     {
         $seriesId = (int) DB::table('seri_asesmen')->insertGetId([
-            'kode' => 'SERI-'.$suffix,
             'nama' => 'Seri Pengujian '.$suffix,
         ]);
         $periodId = (int) DB::table('periode_penilaian')->insertGetId([

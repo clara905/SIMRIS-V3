@@ -88,7 +88,7 @@ class AsesmenExportController extends Controller
             $asesmen->id,
             null,
             ['format' => 'pdf', 'versi' => $asesmen->nomor_versi],
-            "Ekspor dokumen PDF asesmen " . ($asesmen->seri->kode ?? "ASESMEN-{$asesmen->id}") . " versi {$asesmen->nomor_versi}"
+            "Ekspor dokumen PDF asesmen " . ($asesmen->seri->nama ?? "ASESMEN-{$asesmen->id}") . " versi {$asesmen->nomor_versi}"
         );
 
         $printedAt = now()->timezone('Asia/Jakarta')->format('d/m/Y H:i T');
@@ -99,7 +99,7 @@ class AsesmenExportController extends Controller
             'printed_at' => $printedAt,
         ])->setPaper('a4', 'landscape');
 
-        $kodeClean = preg_replace('/[^A-Za-z0-9_-]/', '_', $asesmen->seri->kode ?? 'ASESMEN');
+        $kodeClean = preg_replace('/[^A-Za-z0-9_-]/', '_', $asesmen->seri->nama ?? "ASESMEN-{$asesmen->id}");
         $filename = "Laporan_Penilaian_Risiko_{$kodeClean}_v{$asesmen->nomor_versi}.pdf";
 
         return response($pdf->output(), 200, [
@@ -121,7 +121,7 @@ class AsesmenExportController extends Controller
             $asesmen->id,
             null,
             ['format' => 'xlsx', 'versi' => $asesmen->nomor_versi],
-            "Ekspor spreadsheet Excel asesmen " . ($asesmen->seri->kode ?? "ASESMEN-{$asesmen->id}") . " versi {$asesmen->nomor_versi}"
+            "Ekspor spreadsheet Excel asesmen " . ($asesmen->seri->nama ?? "ASESMEN-{$asesmen->id}") . " versi {$asesmen->nomor_versi}"
         );
 
         $spreadsheet = new Spreadsheet();
@@ -171,8 +171,8 @@ class AsesmenExportController extends Controller
 
         $penyusunNama = $asesmen->pembuat?->pegawai?->nama ?? $asesmen->pembuat?->username ?? '-';
 
-        $sheet1->setCellValue('A4', 'Nomor Seri:');
-        $sheet1->setCellValue('B4', $asesmen->seri->kode ?? '-');
+        $sheet1->setCellValue('A4', 'Nama Asesmen:');
+        $sheet1->setCellValue('B4', $asesmen->seri->nama ?? '-');
         $sheet1->setCellValue('D4', 'Unit Kerja:');
         $sheet1->setCellValue('E4', $asesmen->unit->nama ?? '-');
 
@@ -338,7 +338,7 @@ class AsesmenExportController extends Controller
 
         $spreadsheet->setActiveSheetIndex(0);
 
-        $kodeClean = preg_replace('/[^A-Za-z0-9_-]/', '_', $asesmen->seri->kode ?? 'ASESMEN');
+        $kodeClean = preg_replace('/[^A-Za-z0-9_-]/', '_', $asesmen->seri->nama ?? "ASESMEN-{$asesmen->id}");
         $filename = "Laporan_Penilaian_Risiko_{$kodeClean}_v{$asesmen->nomor_versi}.xlsx";
 
         $response = new StreamedResponse(function () use ($spreadsheet) {

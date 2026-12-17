@@ -43,4 +43,25 @@
   .metric-num {
     font-variant-numeric: tabular-nums;
   }
+
+  /* Modern Shimmer Skeleton Effect */
+  @keyframes simris-shimmer {
+    0% {
+      background-position: -200% 0;
+    }
+    100% {
+      background-position: 200% 0;
+    }
+  }
+
+  .skeleton-shimmer {
+    background-image: linear-gradient(
+      90deg,
+      rgba(226, 232, 240, 0.72) 0%,
+      rgba(248, 250, 252, 0.96) 50%,
+      rgba(226, 232, 240, 0.72) 100%
+    );
+    background-size: 200% 100%;
+    animation: simris-shimmer 1.6s ease-in-out infinite;
+  }
 }

@@ -695,7 +695,6 @@ class RencanaPenangananConstraintsTest extends TestCase
     private function createAssessment(array $references, string $suffix): int
     {
         $seriId = DB::table('seri_asesmen')->insertGetId([
-            'kode' => 'SERI-'.$suffix,
             'nama' => 'Seri Pengujian '.$suffix,
         ]);
 

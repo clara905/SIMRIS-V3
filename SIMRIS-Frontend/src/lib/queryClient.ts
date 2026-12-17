@@ -4,10 +4,10 @@ import { setupRealtimeSync } from '@/lib/realtime'
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      staleTime: 10000, // 10 detik: hindari refetch berulang saat berpindah fokus cepat
-      refetchOnWindowFocus: false, // Hemat beban server; mutasi tetap memicu update instan via invalidateSimrisDomains + BroadcastChannel
+      staleTime: 2000, // 2 detik: data tetap responsif dan selalu segar tanpa reload manual
+      refetchOnWindowFocus: true, // Otomatis sinkron saat kembali ke tab/jendela aplikasi
       refetchOnReconnect: true, // Otomatis sync begitu jaringan pulih
-      refetchIntervalInBackground: false, // Hemat resource saat tab tidak aktif
+      refetchIntervalInBackground: false, // Hemat resource saat tab tidak aktif (kecuali notifikasi penting)
       retry: 1,
     },
   },

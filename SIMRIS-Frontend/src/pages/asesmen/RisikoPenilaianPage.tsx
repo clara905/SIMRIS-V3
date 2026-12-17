@@ -4,7 +4,8 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage, parseValidationErrors } from '@/lib/api'
 import { useAuth } from '@/context/AuthContext'
-import { invalidateSimrisDomains } from '@/lib/realtime'
+import { LIVE_POLL_FAST, invalidateSimrisDomains } from '@/lib/realtime'
+import { DetailPageSkeleton } from '@/components/shared/PageSkeleton'
 import { SpbeMatrixGrid } from '@/components/risk/SpbeMatrixGrid'
 import { extractMatrixAxes, getSpbeMatrixScore, getSpbeScoreLevel } from '@/lib/spbeMatrix'
 import { extractPenilaianRisiko, findMatrixCell } from '@/lib/risikoNormalize'
@@ -96,6 +97,7 @@ export const RisikoPenilaianPage: React.FC<RisikoPenilaianPageProps> = ({
   const { data: asesmen } = useQuery({
     queryKey: ['asesmen-detail', asesmenId],
     enabled: !!asesmenId,
+    refetchInterval: LIVE_POLL_FAST,
     queryFn: async () => {
       const res = await api.get<ApiResponse<any>>(`/asesmen/${asesmenId}`)
       return res.data.data
@@ -105,6 +107,7 @@ export const RisikoPenilaianPage: React.FC<RisikoPenilaianPageProps> = ({
   const { data: risiko, isLoading: risikoLoading } = useQuery({
     queryKey: ['risiko-detail', risikoId],
     enabled: !!risikoId,
+    refetchInterval: LIVE_POLL_FAST,
     queryFn: async () => {
       const res = await api.get<ApiResponse<any>>(`/risiko/${risikoId}`)
       return res.data.data
@@ -114,6 +117,7 @@ export const RisikoPenilaianPage: React.FC<RisikoPenilaianPageProps> = ({
   const { data: penilaianListRaw } = useQuery({
     queryKey: ['risiko-penilaian', risikoId],
     enabled: !!risikoId,
+    refetchInterval: LIVE_POLL_FAST,
     queryFn: async () => {
       const res = await api.get<ApiResponse<any[]>>(`/risiko/${risikoId}/penilaian`)
       return res.data.data
@@ -123,6 +127,7 @@ export const RisikoPenilaianPage: React.FC<RisikoPenilaianPageProps> = ({
   const { data: rencanaRawList = [] } = useQuery({
     queryKey: ['asesmen-rencana-list', asesmenId],
     enabled: !!asesmenId,
+    refetchInterval: LIVE_POLL_FAST,
     queryFn: async () => {
       try {
         const res = await api.get<ApiResponse<any[]>>(`/asesmen/${asesmenId}/rencana-penanganan`)
@@ -384,11 +389,7 @@ export const RisikoPenilaianPage: React.FC<RisikoPenilaianPageProps> = ({
   })
 
   if (risikoLoading) {
-    return (
-      <div className="py-20 text-center text-sm text-slate-500">
-        Memuat halaman input penilaian risiko...
-      </div>
-    )
+    return <DetailPageSkeleton />
   }
 
   if (!risiko) {
@@ -449,7 +450,7 @@ export const RisikoPenilaianPage: React.FC<RisikoPenilaianPageProps> = ({
                 Ringkasan Skenario &amp; Skor Risiko
               </CardTitle>
               <CardDescription className="text-xs text-slate-500">
-                Acuan penilaian inheren, residual, dan posisi matriks 5×5 saat ini.
+                Acuan penilaian inheren, residual, dan posisi matriks {axes.kMax}&times;{axes.dMax} saat ini.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">

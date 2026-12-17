@@ -6,6 +6,7 @@ import { useAuth } from '@/context/AuthContext'
 import { LIVE_POLL_FAST, LIVE_POLL_NORMAL, invalidateSimrisDomains } from '@/lib/realtime'
 import { StatusBadge } from '@/components/shared/StatusBadge'
 import { PaginationBar } from '@/components/shared/PaginationBar'
+import { TableRowsSkeleton } from '@/components/shared/PageSkeleton'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
@@ -82,30 +83,17 @@ export const AsesmenListPage: React.FC<AsesmenListPageProps> = ({ isStaffWorkspa
   const [selectedStatus, setSelectedStatus] = useState<string>(initialStatus)
   const [page, setPage] = useState<number>(1)
 
-  // Modal State for Staff: Buat Asesmen Baru
+  // Modal State for Staff: Buat Asesmen Baru (1 langkah langsung isi Nama Asesmen)
   const [createModalOpen, setCreateModalOpen] = useState(false)
-  const [createSeriInlineOpen, setCreateSeriInlineOpen] = useState(false)
-  const [newSeriForm, setNewSeriForm] = useState({ kode: '', nama: '' })
-  const [formErrors, setFormErrors] = useState<Record<string, string[]>>({})
+  const [formErrors, setFormErrors] = useState<Record<string, string | string[]>>({})
 
   const [formData, setFormData] = useState({
-    seri_asesmen_id: '',
+    nama_asesmen: '',
     periode_id: '',
     versi_metode_id: '',
     unit_id: session?.role_scope?.unit_id ? String(session.role_scope.unit_id) : '',
     tujuan: '',
     ruang_lingkup: '',
-  })
-
-  // 1. Fetch Seri Asesmen (Hanya yang belum memiliki berkas asesmen saat membuat draf baru)
-  const { data: seriList = [] } = useQuery({
-    queryKey: ['seri-asesmen-list', canCreateAsesmen ? 'available' : 'all'],
-    queryFn: async () => {
-      const res = await api.get<ApiResponse<any[]>>('/seri-asesmen', {
-        params: canCreateAsesmen ? { available_for_create: 1, per_page: 100 } : { per_page: 100 },
-      })
-      return res.data.data
-    },
   })
 
   // 2. Fetch Periode Penilaian (Hanya AKTIF untuk Form Create)
@@ -193,35 +181,15 @@ export const AsesmenListPage: React.FC<AsesmenListPageProps> = ({ isStaffWorkspa
     },
   })
 
-  // Mutation: Buat Seri Asesmen Baru (Inline)
-  const createSeriMutation = useMutation({
-    mutationFn: async (payload: typeof newSeriForm) => {
-      const res = await api.post('/seri-asesmen', payload)
-      return res.data
-    },
-    onSuccess: (res) => {
-      toast.success('Seri asesmen baru berhasil dibuat.')
-      invalidateSimrisDomains(queryClient, ['asesmen'])
-      queryClient.invalidateQueries({ queryKey: ['seri-asesmen-list'] })
-      if (res?.data?.id) {
-        setFormData((prev) => ({ ...prev, seri_asesmen_id: String(res.data.id) }))
-      }
-      setCreateSeriInlineOpen(false)
-      setNewSeriForm({ kode: '', nama: '' })
-    },
-    onError: (err: any) => {
-      toast.error(err.response?.data?.message || 'Gagal membuat seri asesmen.')
-    },
-  })
-
-  // Mutation: Buat Asesmen Baru
+  // Mutation: Buat Asesmen Baru (1 langkah + anti-duplikat)
   const createAsesmenMutation = useMutation({
     mutationFn: async (payload: typeof formData) => {
+      const normalizedNama = payload.nama_asesmen.trim().replace(/\s+/g, ' ')
       const res = await api.post('/asesmen', {
-        seri_asesmen_id: Number(payload.seri_asesmen_id),
+        nama_asesmen: normalizedNama,
         periode_id: Number(payload.periode_id),
         versi_metode_id: Number(payload.versi_metode_id),
-        unit_id: Number(payload.unit_id),
+        unit_id: Number(payload.unit_id || session?.role_scope?.unit_id),
         tujuan: payload.tujuan,
         ruang_lingkup: payload.ruang_lingkup,
       })
@@ -230,9 +198,9 @@ export const AsesmenListPage: React.FC<AsesmenListPageProps> = ({ isStaffWorkspa
     onSuccess: (res) => {
       toast.success('Draft asesmen risiko berhasil dibuat.')
       setCreateModalOpen(false)
-      setFormData((prev) => ({ ...prev, seri_asesmen_id: '', tujuan: '', ruang_lingkup: '' }))
+      setFormErrors({})
+      setFormData((prev) => ({ ...prev, nama_asesmen: '', tujuan: '', ruang_lingkup: '' }))
       invalidateSimrisDomains(queryClient, ['asesmen', 'dashboard', 'antrean-review'])
-      queryClient.invalidateQueries({ queryKey: ['seri-asesmen-list'] })
       const newId = res?.data?.id
       if (newId) {
         navigate(
@@ -246,12 +214,26 @@ export const AsesmenListPage: React.FC<AsesmenListPageProps> = ({ isStaffWorkspa
     },
     onError: (err: any) => {
       const valErrors = parseValidationErrors(err)
-      if (valErrors) setFormErrors(valErrors as any)
-      else toast.error(err.response?.data?.message || 'Gagal membuat asesmen risiko.')
+      if (valErrors && Object.keys(valErrors).length > 0) setFormErrors(valErrors as any)
+      toast.error(err.response?.data?.message || 'Gagal membuat asesmen risiko.')
     },
   })
 
   const dataList = asesmenResponse?.data || []
+  const normalizeNama = (raw: string) => raw.trim().replace(/\s+/g, ' ').toLowerCase()
+  const normalizedNamaInput = normalizeNama(formData.nama_asesmen)
+  const targetUnitId = Number(formData.unit_id || session?.role_scope?.unit_id || 0)
+  const isDuplicateNama = Boolean(
+    normalizedNamaInput &&
+    formData.periode_id &&
+    dataList.some(
+      (item) =>
+        Number(item.dibuat_oleh) === Number(session?.user?.id) &&
+        Number(item.unit_id) === targetUnitId &&
+        Number(item.periode_id) === Number(formData.periode_id) &&
+        normalizeNama(item.seri?.nama || '') === normalizedNamaInput
+    )
+  )
   const activePeriodeList = periodeList.filter((p) => p.status === 'AKTIF')
   const frozenMetodeList = metodeList.filter((m) => m.dibekukan === true || m.dibekukan === 1)
 
@@ -406,7 +388,7 @@ export const AsesmenListPage: React.FC<AsesmenListPageProps> = ({ isStaffWorkspa
                       <div className="space-y-1.5 flex-1">
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="font-mono text-xs font-bold text-slate-900 bg-slate-100 px-2 py-0.5 rounded">
-                            {item.seri?.kode || `SERI-${item.seri_asesmen_id}`} v{item.nomor_versi}
+                            v{item.nomor_versi}
                           </span>
                           <StatusBadge status={item.status} />
                           {isReturned && (
@@ -497,7 +479,7 @@ export const AsesmenListPage: React.FC<AsesmenListPageProps> = ({ isStaffWorkspa
             <Table>
               <TableHeader className="bg-slate-50/80">
                 <TableRow>
-                  <TableHead className="w-28 text-xs font-bold">Kode Seri</TableHead>
+                  <TableHead className="min-w-[180px] text-xs font-bold">Nama Asesmen</TableHead>
                   <TableHead className="text-xs font-bold">Unit Organisasi</TableHead>
                   <TableHead className="text-xs font-bold">Periode Evaluasi</TableHead>
                   <TableHead className="text-xs font-bold">Versi Metode</TableHead>
@@ -508,13 +490,7 @@ export const AsesmenListPage: React.FC<AsesmenListPageProps> = ({ isStaffWorkspa
               </TableHeader>
               <TableBody>
                 {isLoading ? (
-                  Array.from({ length: 5 }).map((_, i) => (
-                    <TableRow key={i}>
-                      <TableCell colSpan={7} className="py-4">
-                        <Skeleton className="h-6 w-full" />
-                      </TableCell>
-                    </TableRow>
-                  ))
+                  <TableRowsSkeleton columns={7} rows={5} />
                 ) : dataList.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={7} className="text-center py-12 text-slate-400">
@@ -526,8 +502,8 @@ export const AsesmenListPage: React.FC<AsesmenListPageProps> = ({ isStaffWorkspa
                   dataList.map((item) => (
                     <TableRow key={item.id} className="hover:bg-slate-50/60 transition-colors">
                       <TableCell>
-                        <div className="font-mono text-xs font-bold text-slate-900">
-                          {item.seri?.kode || `SERI-${item.seri_asesmen_id}`}
+                        <div className="text-xs font-bold text-slate-900">
+                          {item.seri?.nama || `Asesmen #${item.seri_asesmen_id}`}
                         </div>
                         <Badge variant="outline" className="text-[10px] font-mono mt-0.5 px-1 py-0">
                           v{item.nomor_versi}
@@ -615,68 +591,36 @@ export const AsesmenListPage: React.FC<AsesmenListPageProps> = ({ isStaffWorkspa
           </DialogHeader>
 
           <div className="space-y-4 py-2">
-            {/* Seri Asesmen Selector + Inline Create */}
+            {/* Nama Asesmen (1 Langkah + Cek Duplikat) */}
             <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="text-xs font-semibold text-slate-700">Seri Asesmen *</label>
-                <button
-                  type="button"
-                  onClick={() => setCreateSeriInlineOpen(!createSeriInlineOpen)}
-                  className="text-xs text-[#88131B] font-semibold hover:underline"
-                >
-                  {createSeriInlineOpen ? 'Batal Tambah Seri' : 'Buat Seri Baru'}
-                </button>
-              </div>
-
-              {createSeriInlineOpen ? (
-                <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 space-y-2 mb-2">
-                  <div className="grid grid-cols-2 gap-2">
-                    <Input
-                      placeholder="Kode Seri (misal: ASR-TIK-2026)"
-                      value={newSeriForm.kode}
-                      onChange={(e) => setNewSeriForm((prev) => ({ ...prev, kode: e.target.value }))}
-                      className="h-8 text-xs bg-white"
-                    />
-                    <Input
-                      placeholder="Nama Seri Asesmen"
-                      value={newSeriForm.nama}
-                      onChange={(e) => setNewSeriForm((prev) => ({ ...prev, nama: e.target.value }))}
-                      className="h-8 text-xs bg-white"
-                    />
-                  </div>
-                  <Button
-                    size="sm"
-                    onClick={() => createSeriMutation.mutate(newSeriForm)}
-                    disabled={createSeriMutation.isPending || !newSeriForm.kode || !newSeriForm.nama}
-                    className="h-7 text-xs bg-slate-800 text-white w-full"
-                  >
-                    {createSeriMutation.isPending ? 'Menyimpan Seri...' : 'Simpan Seri Asesmen'}
-                  </Button>
-                </div>
-              ) : (
-                <Select
-                  value={formData.seri_asesmen_id}
-                  onValueChange={(val) => setFormData((prev) => ({ ...prev, seri_asesmen_id: val }))}
-                >
-                  <SelectTrigger className="h-9 text-xs">
-                    <SelectValue placeholder="Pilih Seri Asesmen..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {seriList.length === 0 ? (
-                      <SelectItem value="EMPTY_SERI" disabled>
-                        Belum ada seri tersedia — klik &ldquo;Buat Seri Baru&rdquo;
-                      </SelectItem>
-                    ) : (
-                      seriList.map((s: any) => (
-                        <SelectItem key={s.id} value={String(s.id)}>
-                          {s.kode} — {s.nama}
-                        </SelectItem>
-                      ))
-                    )}
-                  </SelectContent>
-                </Select>
+              <label className="text-xs font-semibold text-slate-700 block mb-1">
+                Nama Asesmen *
+              </label>
+              <Input
+                placeholder="Contoh: Asesmen Keamanan Infrastruktur Server 2026"
+                value={formData.nama_asesmen}
+                onChange={(e) => {
+                  setFormData((prev) => ({ ...prev, nama_asesmen: e.target.value }))
+                  if (formErrors.nama_asesmen) {
+                    setFormErrors((prev) => {
+                      const next = { ...prev }
+                      delete next.nama_asesmen
+                      return next
+                    })
+                  }
+                }}
+                className={`h-9 text-xs ${isDuplicateNama ? 'border-rose-500 focus-visible:ring-rose-500' : ''}`}
+              />
+              {isDuplicateNama && (
+                <p className="text-[11px] text-rose-600 mt-1">
+                  Nama asesmen ini sudah Anda ajukan pada unit dan periode yang sama. Gunakan nama lain agar tidak duplikat.
+                </p>
               )}
-              {formErrors.seri_asesmen_id && <p className="text-[11px] text-red-600 mt-1">{formErrors.seri_asesmen_id[0]}</p>}
+              {formErrors.nama_asesmen && (
+                <p className="text-[11px] text-red-600 mt-1">
+                  {Array.isArray(formErrors.nama_asesmen) ? formErrors.nama_asesmen[0] : formErrors.nama_asesmen}
+                </p>
+              )}
             </div>
 
             {/* Periode Penilaian (Hanya AKTIF) */}
@@ -783,11 +727,12 @@ export const AsesmenListPage: React.FC<AsesmenListPageProps> = ({ isStaffWorkspa
               onClick={() => createAsesmenMutation.mutate(formData)}
               disabled={
                 createAsesmenMutation.isPending ||
-                !formData.seri_asesmen_id ||
+                isDuplicateNama ||
+                !formData.nama_asesmen.trim() ||
                 !formData.periode_id ||
                 !formData.versi_metode_id ||
-                !formData.tujuan ||
-                !formData.ruang_lingkup
+                !formData.tujuan.trim() ||
+                !formData.ruang_lingkup.trim()
               }
               className="bg-[#88131B] hover:bg-[#701016] text-white"
             >

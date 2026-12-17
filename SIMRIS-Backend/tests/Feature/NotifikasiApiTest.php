@@ -212,11 +212,7 @@ class NotifikasiApiTest extends TestCase
             'diperbarui_pada' => now(),
         ]);
         $seri = SeriAsesmen::create([
-            'unit_id' => $subbidang->id,
-            'kode' => 'SERI-NOTIF-01',
             'nama' => 'Seri Notif',
-            'dibuat_oleh' => $staff->id,
-            'dibuat_pada' => now(),
         ]);
 
         $asesmenDiajukan = AsesmenRisiko::create([

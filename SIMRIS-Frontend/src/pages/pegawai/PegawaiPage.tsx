@@ -5,6 +5,7 @@ import { api, parseConflictError, parseValidationErrors } from '@/lib/api'
 import { useAuth } from '@/context/AuthContext'
 import { StatusBadge } from '@/components/shared/StatusBadge'
 import { PaginationBar } from '@/components/shared/PaginationBar'
+import { TableRowsSkeleton } from '@/components/shared/PageSkeleton'
 import { ActivePicConflictDialog, type ActivePicItem } from '@/components/shared/ActivePicConflictDialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -534,11 +535,7 @@ export const PegawaiPage: React.FC = () => {
           </TableHeader>
           <TableBody>
             {isLoading ? (
-              <TableRow>
-                <TableCell colSpan={6} className="py-8 text-center text-xs text-slate-400">
-                  Memuat data pegawai...
-                </TableCell>
-              </TableRow>
+              <TableRowsSkeleton columns={6} rows={6} />
             ) : pegawaiData?.data && pegawaiData.data.length > 0 ? (
               pegawaiData.data.map((p) => {
                 const penempatanUnit = p.penempatan?.unit

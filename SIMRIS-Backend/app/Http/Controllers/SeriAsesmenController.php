@@ -24,10 +24,7 @@ class SeriAsesmenController extends Controller
 
         if ($request->filled('q')) {
             $q = $request->query('q');
-            $query->where(function ($sub) use ($q) {
-                $sub->where('kode', 'like', "%{$q}%")
-                    ->orWhere('nama', 'like', "%{$q}%");
-            });
+            $query->where('nama', 'like', "%{$q}%");
         }
 
         if ($request->boolean('available_for_create')) {
@@ -38,7 +35,7 @@ class SeriAsesmenController extends Controller
         }
 
         $perPage = min((int) $request->query('per_page', 25), 100);
-        $paginated = $query->orderBy('kode')->paginate($perPage);
+        $paginated = $query->orderBy('nama')->paginate($perPage);
 
         return response()->json($paginated);
     }
@@ -52,8 +49,10 @@ class SeriAsesmenController extends Controller
             ], 403);
         }
 
+        $normalizedNama = preg_replace('/\s+/', ' ', trim((string) $request->input('nama', '')));
+        $request->merge(['nama' => $normalizedNama]);
+
         $validated = $request->validate([
-            'kode' => ['required', 'string', 'max:50', Rule::unique('seri_asesmen', 'kode')],
             'nama' => ['required', 'string', 'max:255'],
         ]);
 
@@ -66,7 +65,6 @@ class SeriAsesmenController extends Controller
                 (int) $created->id,
                 null,
                 [
-                    'kode' => $created->kode,
                     'nama' => $created->nama,
                 ],
                 'Seri asesmen dibuat.'

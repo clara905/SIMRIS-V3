@@ -206,13 +206,13 @@ class NotifikasiController extends Controller
 
         $items = [];
         foreach ($pendingReviews as $asesmen) {
-            $seriKode = $asesmen->seri?->kode ?? '-';
+            $seriNama = $asesmen->seri?->nama ?? '-';
             $unitNama = $asesmen->unit?->nama ?? '-';
 
             $items[] = [
                 'id' => "review-asesmen-{$asesmen->id}",
                 'kategori' => 'REVIEW_ASESMEN',
-                'judul' => "Asesmen Menunggu Telaah: {$seriKode}",
+                'judul' => "Asesmen Menunggu Telaah: {$seriNama}",
                 'pesan' => "Asesmen risiko dari unit {$unitNama} membutuhkan telaah/persetujuan Anda pada tahap {$role}.",
                 'waktu' => $asesmen->dibuat_pada?->toISOString() ?? now()->toISOString(),
                 'url_executive' => "/asesmen/{$asesmen->id}",
@@ -237,7 +237,7 @@ class NotifikasiController extends Controller
         $threeDaysLater = Carbon::today()->addDays(3);
 
         $returnedAsesmen = AsesmenRisiko::with([
-            'seri:id,kode',
+            'seri:id,nama',
             'review' => fn ($q) => $q->orderBy('id'),
             'risiko.usulanKeputusan' => fn ($q) => $q->orderBy('id'),
         ])
@@ -264,7 +264,7 @@ class NotifikasiController extends Controller
             $keputusanLabel = $latestUsulan?->keputusan ? "[{$latestUsulan->keputusan}] " : '';
             $catatanText = $lastReview?->catatan ?: ($latestUsulan?->alasan ?? '');
             $catatan = $catatanText !== '' ? " Pertimbangan Kasub: {$keputusanLabel}{$catatanText}" : '';
-            $seriKode = $asesmen->seri?->kode ?? '-';
+            $seriNama = $asesmen->seri?->nama ?? '-';
             $waktu = $lastReview?->waktu ?? $latestUsulan?->diusulkan_pada ?? $asesmen->dibuat_pada;
             $notifVersion = ($lastReview?->id ?? 0) . '-' . ($latestUsulan?->id ?? 0);
 
@@ -272,8 +272,8 @@ class NotifikasiController extends Controller
                 'id' => "asesmen-dikembalikan-{$asesmen->id}-{$notifVersion}",
                 'kategori' => 'ASESMEN_DIKEMBALIKAN',
                 'judul' => $asesmen->status === 'DIKEMBALIKAN'
-                    ? "Asesmen Dikembalikan Kasub: {$seriKode}"
-                    : "Arahan Keputusan Kasub: {$seriKode}",
+                    ? "Asesmen Dikembalikan Kasub: {$seriNama}"
+                    : "Arahan Keputusan Kasub: {$seriNama}",
                 'pesan' => "Perlu tindak lanjut rencana penanganan & penilaian ulang residual.{$catatan}",
                 'waktu' => $waktu?->toISOString() ?? now()->toISOString(),
                 'url_executive' => "/asesmen/{$asesmen->id}",
@@ -282,7 +282,7 @@ class NotifikasiController extends Controller
             ];
         }
 
-        $approvedAsesmen = AsesmenRisiko::with(['seri:id,kode', 'unit:id,nama'])
+        $approvedAsesmen = AsesmenRisiko::with(['seri:id,nama', 'unit:id,nama'])
             ->where('dibuat_oleh', $user->id)
             ->where('status', 'DISAHKAN')
             ->where('dibekukan_pada', '>=', now()->subDays(7))
@@ -292,13 +292,13 @@ class NotifikasiController extends Controller
             ->get();
 
         foreach ($approvedAsesmen as $asesmen) {
-            $seriKode = $asesmen->seri?->kode ?? '-';
+            $seriNama = $asesmen->seri?->nama ?? '-';
             $unitNama = $asesmen->unit?->nama ?? '-';
 
             $items[] = [
                 'id' => "asesmen-disahkan-{$asesmen->id}",
                 'kategori' => 'ASESMEN_DISAHKAN',
-                'judul' => "Asesmen Disahkan: {$seriKode}",
+                'judul' => "Asesmen Disahkan: {$seriNama}",
                 'pesan' => "Berkas asesmen risiko unit {$unitNama} telah resmi disahkan oleh Kepala Satuan Kerja.",
                 'waktu' => ($asesmen->dibekukan_pada ?? $asesmen->dibuat_pada)?->toISOString() ?? now()->toISOString(),
                 'url_executive' => "/asesmen/{$asesmen->id}",

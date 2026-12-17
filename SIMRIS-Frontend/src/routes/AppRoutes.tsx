@@ -5,6 +5,7 @@ import { ExecutiveLayout } from '@/layouts/ExecutiveLayout'
 import { StaffLayout } from '@/layouts/StaffLayout'
 import { useAuth } from '@/context/AuthContext'
 import { ShieldAlert } from 'lucide-react'
+import { PageShellSkeleton } from '@/components/shared/PageSkeleton'
 
 // --- LAZY LOADED PAGES (Code Splitting) ---
 const LoginPage = lazy(() => import('@/pages/auth/LoginPage').then(m => ({ default: m.LoginPage })))
@@ -36,22 +37,12 @@ const ReviewAntreanPage = lazy(() => import('@/pages/review/ReviewAntreanPage').
 const ReviewAsesmenDetailPage = lazy(() => import('@/pages/review/ReviewAsesmenDetailPage').then(m => ({ default: m.ReviewAsesmenDetailPage })))
 const StaffAsesmenListPage = lazy(() => import('@/pages/staff/StaffAsesmenListPage').then(m => ({ default: m.StaffAsesmenListPage })))
 const StaffAsesmenDetailPage = lazy(() => import('@/pages/staff/StaffAsesmenDetailPage').then(m => ({ default: m.StaffAsesmenDetailPage })))
+const ReportPenilaianPage = lazy(() => import('@/pages/asesmen/ReportPenilaianPage').then(m => ({ default: m.ReportPenilaianPage })))
 const MitigasiPusatPage = lazy(() => import('@/pages/mitigasi/MitigasiPusatPage').then(m => ({ default: m.MitigasiPusatPage })))
 const NotFoundPage = lazy(() => import('@/pages/common/NotFoundPage').then(m => ({ default: m.NotFoundPage })))
 
-// --- FALLBACK LOADING SPINNER / SKELETON (Merah–Emas) ---
-const PageLoadingFallback: React.FC = () => (
-  <div className="min-h-[50vh] flex flex-col items-center justify-center space-y-3 p-8">
-    <div className="relative flex items-center justify-center">
-      <div className="w-12 h-12 rounded-full border-2 border-slate-200 border-t-[#88131B] animate-spin" />
-      <span className="absolute w-3 h-3 rounded-full bg-[#C59B27] animate-ping" />
-    </div>
-    <div className="text-center space-y-1">
-      <p className="text-xs font-bold uppercase tracking-wider text-[#88131B]">Memuat Modul SIMRIS...</p>
-      <p className="text-[11px] text-slate-400">Pusdatin Kementerian Pertahanan RI</p>
-    </div>
-  </div>
-)
+// --- FALLBACK SKELETON LOADING ---
+const PageLoadingFallback: React.FC = () => <PageShellSkeleton />
 
 export const AppRoutes: React.FC = () => {
   const { session, isAuthenticated } = useAuth()
@@ -195,16 +186,8 @@ export const AppRoutes: React.FC = () => {
           />
 
           {/* Aset & Operasional */}
-          <Route
-            path="/aset"
-            element={
-              role === 'ADMIN_SATKER' ? (
-                <Navigate to="/dashboard" replace />
-              ) : (
-                <AsetPage />
-              )
-            }
-          />
+          <Route path="/report-penilaian" element={<ReportPenilaianPage />} />
+          <Route path="/aset" element={<AsetPage />} />
           <Route
             path="/dokumen"
             element={
@@ -309,11 +292,11 @@ export const AppRoutes: React.FC = () => {
             }
           />
 
-          {/* Log Audit Immutable (Khusus SUPER_ADMIN) */}
+          {/* Log Audit Immutable (Read-Only untuk SUPER_ADMIN & ADMIN_SATKER / Pusdatin) */}
           <Route
             path="/log-audit"
             element={
-              role === 'SUPER_ADMIN' ? (
+              role === 'SUPER_ADMIN' || role === 'ADMIN_SATKER' ? (
                 <LogAuditPage />
               ) : (
                 <Navigate to="/dashboard" replace />
@@ -336,7 +319,9 @@ export const AppRoutes: React.FC = () => {
           }
         >
           <Route path="/staff/beranda" element={<StaffBerandaPage />} />
+          <Route path="/staff/periode-penilaian" element={<PeriodePenilaianPage />} />
           <Route path="/staff/asesmen" element={<StaffAsesmenListPage />} />
+          <Route path="/staff/report-penilaian" element={<ReportPenilaianPage isStaffWorkspace={true} />} />
           <Route path="/staff/asesmen/:id" element={<StaffAsesmenDetailPage />} />
           <Route path="/staff/asesmen/:id/risiko/:risikoId" element={<RisikoDetailPage isStaffWorkspace={true} />} />
           <Route path="/staff/asesmen/:id/risiko/:risikoId/penilaian" element={<RisikoPenilaianPage isStaffWorkspace={true} />} />

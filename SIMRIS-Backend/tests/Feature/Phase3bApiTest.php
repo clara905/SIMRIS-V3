@@ -95,7 +95,6 @@ class Phase3bApiTest extends TestCase
 
         // 5. Seri Asesmen
         $this->seriAsesmen = SeriAsesmen::create([
-            'kode' => 'SERI-2026',
             'nama' => 'Seri Asesmen Tahunan 2026',
         ]);
 
@@ -217,7 +216,6 @@ class Phase3bApiTest extends TestCase
         // Staff berhasil buat seri asesmen
         $this->actingAs($this->staff, 'sanctum')
             ->postJson('/api/v1/seri-asesmen', [
-                'kode' => 'SERI-STAFF-01',
                 'nama' => 'Seri Khusus Unit Siber',
             ])
             ->assertStatus(201);
@@ -843,7 +841,6 @@ class Phase3bApiTest extends TestCase
 
         // 5. Staff dapat membuat asesmen menggunakan periode milik Bidang induknya
         $seriBidang = SeriAsesmen::create([
-            'kode' => 'SERI-BID-' . uniqid(),
             'nama' => 'Seri Asesmen Bidang',
         ]);
 
@@ -860,7 +857,6 @@ class Phase3bApiTest extends TestCase
 
         // 6. Staff dapat membuat asesmen menggunakan periode milik Subbidang itu sendiri
         $seriSub = SeriAsesmen::create([
-            'kode' => 'SERI-SUB-' . uniqid(),
             'nama' => 'Seri Asesmen Subbidang',
         ]);
 
@@ -879,7 +875,6 @@ class Phase3bApiTest extends TestCase
     public function test_export_laporan_penilaian_risiko_pdf_and_xlsx_and_notifications(): void
     {
         $seri = SeriAsesmen::create([
-            'kode' => 'SERI-EXP-' . uniqid(),
             'nama' => 'Seri Uji Ekspor',
         ]);
 
@@ -997,7 +992,6 @@ class Phase3bApiTest extends TestCase
         ]);
 
         $seri = SeriAsesmen::create([
-            'kode' => 'SERI-DEL-' . uniqid(),
             'nama' => 'Seri Uji Hapus Periode',
         ]);
 
@@ -1439,11 +1433,9 @@ class Phase3bApiTest extends TestCase
         $staffBaru = $this->createUserWithRole($staffRole, $this->subbidang);
 
         $seriA = SeriAsesmen::create([
-            'kode' => 'SERI-STAFF-A',
             'nama' => 'Seri Milik Staff A',
         ]);
         $seriB = SeriAsesmen::create([
-            'kode' => 'SERI-STAFF-B',
             'nama' => 'Seri Milik Staff B',
         ]);
 
@@ -1539,6 +1531,74 @@ class Phase3bApiTest extends TestCase
             ->getJson('/api/v1/asesmen')
             ->assertOk()
             ->assertJsonCount(2, 'data');
+    }
+
+    public function test_one_step_asesmen_creation_and_duplicate_prevention_per_unit_periode(): void
+    {
+        $staffRole = Role::where('kode', 'STAFF')->firstOrFail();
+        $staffB = $this->createUserWithRole($staffRole, $this->subbidang);
+
+        // 1. Staff A membuat asesmen langsung 1 langkah dengan nama_asesmen
+        $res1 = $this->actingAs($this->staff, 'sanctum')
+            ->postJson('/api/v1/asesmen', [
+                'nama_asesmen' => '  Audit Keamanan   Server ',
+                'periode_id' => $this->periodeAktif->id,
+                'versi_metode_id' => $this->metodeBeku->id,
+                'unit_id' => $this->subbidang->id,
+                'tujuan' => 'Identifikasi risiko server',
+                'ruang_lingkup' => 'Datacenter subbidang',
+            ])
+            ->assertCreated();
+
+        $res1->assertJsonPath('data.seri.nama', 'Audit Keamanan Server');
+
+        // 2. Staff A mencoba mengirim nama yang sama (case-insensitive & spasi berlebih) di periode/unit sama -> 422
+        $this->actingAs($this->staff, 'sanctum')
+            ->postJson('/api/v1/asesmen', [
+                'nama_asesmen' => 'audit keamanan server',
+                'periode_id' => $this->periodeAktif->id,
+                'versi_metode_id' => $this->metodeBeku->id,
+                'unit_id' => $this->subbidang->id,
+                'tujuan' => 'Duplikat',
+                'ruang_lingkup' => 'Duplikat',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('nama_asesmen');
+
+        // 3. Staff B di unit/periode yang sama masih boleh membuat asesmen dengan nama sama (Opsi B: unik per pembuat+unit+periode)
+        $this->actingAs($staffB, 'sanctum')
+            ->postJson('/api/v1/asesmen', [
+                'nama_asesmen' => 'Audit Keamanan Server',
+                'periode_id' => $this->periodeAktif->id,
+                'versi_metode_id' => $this->metodeBeku->id,
+                'unit_id' => $this->subbidang->id,
+                'tujuan' => 'Asesmen Staff B',
+                'ruang_lingkup' => 'Ruang lingkup B',
+            ])
+            ->assertCreated();
+
+        // 4. Staff A boleh memakai nama yang sama pada periode berbeda
+        $periodeBerikutnya = PeriodePenilaian::create([
+            'unit_id' => $this->satker->id,
+            'dibuat_oleh' => $this->kasatker->id,
+            'nama_periode' => 'Periode Aktif 2027',
+            'tanggal_mulai' => now()->addYear()->toDateString(),
+            'tanggal_selesai' => now()->addYear()->addMonths(6)->toDateString(),
+            'status' => 'AKTIF',
+            'dibuat_pada' => now(),
+            'diperbarui_pada' => now(),
+        ]);
+
+        $this->actingAs($this->staff, 'sanctum')
+            ->postJson('/api/v1/asesmen', [
+                'nama_asesmen' => 'Audit Keamanan Server',
+                'periode_id' => $periodeBerikutnya->id,
+                'versi_metode_id' => $this->metodeBeku->id,
+                'unit_id' => $this->subbidang->id,
+                'tujuan' => 'Asesmen tahun 2027',
+                'ruang_lingkup' => 'Datacenter 2027',
+            ])
+            ->assertCreated();
     }
 
     public function test_unified_sop_kontrol_keamanan_syncs_control_and_sop_version_automatically(): void

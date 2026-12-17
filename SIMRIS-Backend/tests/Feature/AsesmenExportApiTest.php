@@ -76,7 +76,6 @@ class AsesmenExportApiTest extends TestCase
         ]);
 
         $seri = SeriAsesmen::create([
-            'kode' => 'ASS-EXP-001',
             'nama' => 'Asesmen Export Test',
         ]);
 

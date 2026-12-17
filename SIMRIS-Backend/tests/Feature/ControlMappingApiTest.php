@@ -327,7 +327,6 @@ class ControlMappingApiTest extends TestCase
             'dibekukan_pada' => now(),
         ]);
         $series = SeriAsesmen::create([
-            'kode' => 'SERI-UJI',
             'nama' => 'Seri Pengujian',
         ]);
         $period = PeriodePenilaian::create([

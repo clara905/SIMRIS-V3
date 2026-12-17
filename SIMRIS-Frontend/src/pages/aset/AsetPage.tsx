@@ -5,6 +5,7 @@ import { api, getApiErrorMessage, parseConflictError, parseValidationErrors } fr
 import { useAuth } from '@/context/AuthContext'
 import { StatusBadge } from '@/components/shared/StatusBadge'
 import { PaginationBar } from '@/components/shared/PaginationBar'
+import { TableRowsSkeleton } from '@/components/shared/PageSkeleton'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Card, CardContent } from '@/components/ui/card'
@@ -59,6 +60,7 @@ import {
   Image as ImageIcon,
   Video as VideoIcon,
   X,
+  RefreshCw,
 } from 'lucide-react'
 import type {
   ApiResponse,
@@ -79,6 +81,7 @@ export const AsetPage: React.FC = () => {
   const queryClient = useQueryClient()
   const role = session?.active_role || 'STAFF'
   const isKasub = role === 'KASUB'
+  const canSyncInventaris = role === 'KASUB' || role === 'SUPER_ADMIN'
 
   // Filter & Pagination State
   const [page, setPage] = useState(1)
@@ -340,6 +343,20 @@ export const AsetPage: React.FC = () => {
   }
 
   // 6. Mutations
+  const syncInventarisMutation = useMutation({
+    mutationFn: async () => {
+      const res = await api.post('/aset/sync-inventaris')
+      return res.data
+    },
+    onSuccess: (res: any) => {
+      toast.success(res?.message || 'Sinkronisasi inventaris berhasil.')
+      invalidateSimrisDomains(queryClient, ['aset', 'dashboard'])
+    },
+    onError: (err: any) => {
+      toast.error(getApiErrorMessage(err, 'Gagal menyinkronkan data dari inventaris.'))
+    },
+  })
+
   const createMutation = useMutation({
     mutationFn: async (formData: FormData) => {
       return await api.post('/aset', formData)
@@ -718,15 +735,28 @@ export const AsetPage: React.FC = () => {
           </p>
         </div>
 
-        {isKasub && (
-          <Button
-            onClick={handleOpenCreate}
-            className="bg-[#88131B] hover:bg-[#6E0E15] text-white h-9 px-3.5 text-xs font-semibold gap-1.5 shadow-xs"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Tambah Aset</span>
-          </Button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {canSyncInventaris && (
+            <Button
+              variant="outline"
+              onClick={() => syncInventarisMutation.mutate()}
+              disabled={syncInventarisMutation.isPending}
+              className="h-9 px-3.5 text-xs font-semibold gap-1.5 border-slate-200 hover:border-[#88131B] hover:text-[#88131B] bg-white shadow-2xs"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${syncInventarisMutation.isPending ? 'animate-spin' : ''}`} />
+              <span>{syncInventarisMutation.isPending ? 'Menyinkronkan...' : 'Sinkronisasi Inventaris'}</span>
+            </Button>
+          )}
+          {isKasub && (
+            <Button
+              onClick={handleOpenCreate}
+              className="bg-[#88131B] hover:bg-[#6E0E15] text-white h-9 px-3.5 text-xs font-semibold gap-1.5 shadow-xs"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Tambah Aset</span>
+            </Button>
+          )}
+        </div>
       </div>
 
       {/* FILTER BAR */}
@@ -818,6 +848,7 @@ export const AsetPage: React.FC = () => {
             <TableRow>
               <TableHead className="w-24">IDX</TableHead>
               <TableHead>Nama Aset &amp; Kategori</TableHead>
+              <TableHead className="w-40">PIC Aset</TableHead>
               <TableHead className="w-32">Sumber</TableHead>
               <TableHead className="w-32">Klasifikasi</TableHead>
               <TableHead className="w-28">Kondisi</TableHead>
@@ -827,11 +858,7 @@ export const AsetPage: React.FC = () => {
           </TableHeader>
           <TableBody>
             {isLoading ? (
-              <TableRow>
-                <TableCell colSpan={7} className="py-8 text-center text-xs text-slate-400">
-                  Memuat data inventaris aset...
-                </TableCell>
-              </TableRow>
+              <TableRowsSkeleton columns={8} rows={6} />
             ) : asetData?.data && asetData.data.length > 0 ? (
               asetData.data.map((aset: any) => {
                 const isExternal = aset.external_id !== null
@@ -845,6 +872,25 @@ export const AsetPage: React.FC = () => {
                       <div className="text-[11px] text-slate-400">
                         {aset.kategori?.nama || 'Tanpa Kategori'} &bull; Merk: {aset.merk || '-'}
                       </div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">
+                        Satker: {aset.unit_pemilik?.parent_unit?.nama || aset.unit_pemilik?.nama || '-'}
+                      </div>
+                    </TableCell>
+                    <TableCell className="text-xs">
+                      {aset.pic_aktif?.pegawai_nama ? (
+                        <div className="space-y-0.5">
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#FDF2F3] text-[#7A0C12] border border-[#7A0C12]/15">
+                            {aset.pic_aktif.pegawai_nama}
+                          </span>
+                          {aset.pic_aktif.pegawai_nip && (
+                            <div className="text-[10px] font-mono text-slate-400">
+                              {aset.pic_aktif.pegawai_nip}
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-[11px] text-slate-400 italic">Belum ditetapkan</span>
+                      )}
                     </TableCell>
                     <TableCell>
                       {isExternal ? (
@@ -1021,6 +1067,18 @@ export const AsetPage: React.FC = () => {
                     <div>
                       <span className="text-slate-400 block text-[11px]">Lokasi Penempatan:</span>
                       <span className="font-semibold text-slate-800">{detailAset.lokasi}</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-400 block text-[11px]">Satker / Unit Pemilik:</span>
+                      <span className="font-semibold text-slate-800">
+                        {detailAset.unit_pemilik?.parent_unit?.nama || detailAset.unit_pemilik?.nama || '-'}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-400 block text-[11px]">PIC Aset Aktif (1 Aset 1 PIC):</span>
+                      <span className="font-semibold text-[#7A0C12]">
+                        {detailAset.pic_aktif?.pegawai_nama || 'Belum ditetapkan'}
+                      </span>
                     </div>
                   </div>
 

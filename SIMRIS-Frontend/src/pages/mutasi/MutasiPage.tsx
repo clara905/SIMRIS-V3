@@ -6,6 +6,7 @@ import { downloadAuthenticatedFile } from '@/lib/download'
 import { useAuth } from '@/context/AuthContext'
 import { StatusBadge } from '@/components/shared/StatusBadge'
 import { PaginationBar } from '@/components/shared/PaginationBar'
+import { TableRowsSkeleton } from '@/components/shared/PageSkeleton'
 import { ActivePicConflictDialog, type ActivePicItem } from '@/components/shared/ActivePicConflictDialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -434,11 +435,7 @@ export const MutasiPage: React.FC = () => {
               </TableHeader>
               <TableBody>
                 {isSayaLoading ? (
-                  <TableRow>
-                    <TableCell colSpan={5} className="py-8 text-center text-xs text-slate-400">
-                      Memuat daftar pengajuan mutasi...
-                    </TableCell>
-                  </TableRow>
+                  <TableRowsSkeleton columns={5} rows={5} />
                 ) : mutasiSayaData?.data && mutasiSayaData.data.length > 0 ? (
                   mutasiSayaData.data.map((m: any) => {
                     const isMenunggu = m.status === 'MENUNGGU'
@@ -541,11 +538,7 @@ export const MutasiPage: React.FC = () => {
                 </TableHeader>
                 <TableBody>
                   {isMasukLoading ? (
-                    <TableRow>
-                      <TableCell colSpan={5} className="py-8 text-center text-xs text-slate-400">
-                        Memuat permohonan mutasi masuk...
-                      </TableCell>
-                    </TableRow>
+                    <TableRowsSkeleton columns={5} rows={5} />
                   ) : mutasiMasukData?.data && mutasiMasukData.data.length > 0 ? (
                     mutasiMasukData.data.map((m: any) => {
                       const isMenunggu = m.status === 'MENUNGGU'

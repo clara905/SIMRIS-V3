@@ -52,12 +52,17 @@ class LogAuditPolicyTest extends TestCase
         );
     }
 
-    public function test_non_super_admin_cannot_view_audit_list_or_detail(): void
+    public function test_non_super_admin_except_admin_satker_cannot_view_audit_list_or_detail(): void
     {
         $audit = $this->createAudit();
 
+        $adminSatker = $this->createUser();
+        $this->createScope($adminSatker, 'ADMIN_SATKER');
+        $this->assertTrue(Gate::forUser($adminSatker)->allows('viewAny', LogAudit::class));
+        $this->assertTrue(Gate::forUser($adminSatker)->allows('view', $audit));
+        $this->assertFalse(Gate::forUser($adminSatker)->allows('correct', $audit));
+
         foreach ([
-            'ADMIN_SATKER',
             'KASATKER',
             'KABID',
             'KASUB',

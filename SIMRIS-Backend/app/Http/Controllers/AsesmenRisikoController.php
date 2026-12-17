@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\AsesmenRisiko;
 use App\Models\PeriodePenilaian;
+use App\Models\SeriAsesmen;
 use App\Models\User;
 use App\Models\VersiMetodeRisiko;
 use App\Services\AsesmenReviewQueueService;
@@ -29,8 +30,6 @@ class AsesmenRisikoController extends Controller
     {
         Gate::authorize('viewAny', AsesmenRisiko::class);
 
-        $accessibleUnitIds = $this->unitAccessService->getAccessibleUnitIds($request->user());
-
         $query = AsesmenRisiko::query()->with([
             'seri',
             'periode',
@@ -40,21 +39,12 @@ class AsesmenRisikoController extends Controller
             'review' => fn ($q) => $q->orderByDesc('id')->limit(1),
         ])->withCount(['risiko', 'rencanaPenanganan']);
 
-        if ($accessibleUnitIds !== null) {
-            $query->whereIn('unit_id', $accessibleUnitIds);
-        }
-
-        if ($this->isActiveRoleStaff($request->user())) {
+        if ($request->boolean('mine')) {
             $query->where('dibuat_oleh', $request->user()->id);
         }
 
         if ($request->filled('unit_id')) {
             $unitId = (int) $request->query('unit_id');
-            if ($accessibleUnitIds !== null && ! in_array($unitId, $accessibleUnitIds, true)) {
-                return response()->json([
-                    'message' => 'Unit berada di luar cakupan akses Anda.',
-                ], 403);
-            }
             $query->where('unit_id', $unitId);
         }
 
@@ -81,7 +71,7 @@ class AsesmenRisikoController extends Controller
             $query->where(function ($sub) use ($q) {
                 $sub->where('tujuan', 'like', "%{$q}%")
                     ->orWhere('ruang_lingkup', 'like', "%{$q}%")
-                    ->orWhereHas('seri', fn ($s) => $s->where('kode', 'like', "%{$q}%")->orWhere('nama', 'like', "%{$q}%"));
+                    ->orWhereHas('seri', fn ($s) => $s->where('nama', 'like', "%{$q}%"));
             });
         }
 
@@ -122,8 +112,15 @@ class AsesmenRisikoController extends Controller
     {
         Gate::authorize('create', AsesmenRisiko::class);
 
+        if ($request->filled('nama_asesmen')) {
+            $request->merge([
+                'nama_asesmen' => preg_replace('/\s+/', ' ', trim((string) $request->input('nama_asesmen'))),
+            ]);
+        }
+
         $validated = $request->validate([
-            'seri_asesmen_id' => ['required', 'integer', 'exists:seri_asesmen,id'],
+            'seri_asesmen_id' => ['required_without:nama_asesmen', 'nullable', 'integer', 'exists:seri_asesmen,id'],
+            'nama_asesmen' => ['required_without:seri_asesmen_id', 'nullable', 'string', 'min:3', 'max:255'],
             'periode_id' => ['required', 'integer', 'exists:periode_penilaian,id'],
             'versi_metode_id' => ['required', 'integer', 'exists:versi_metode_risiko,id'],
             'unit_id' => ['required', 'integer', 'exists:unit_organisasi,id'],
@@ -160,28 +157,75 @@ class AsesmenRisikoController extends Controller
             ], 422);
         }
 
-        $seriUsed = AsesmenRisiko::query()
-            ->where('seri_asesmen_id', (int) $validated['seri_asesmen_id'])
-            ->where('nomor_versi', 1)
-            ->exists();
+        $actorId = (int) $request->user()->id;
 
-        if ($seriUsed) {
-            return response()->json([
-                'message' => 'Seri asesmen ini sudah digunakan pada pengajuan asesmen lain. Silakan klik "Buat Seri Baru" untuk pengajuan Anda.',
-                'errors' => [
-                    'seri_asesmen_id' => ['Seri asesmen sudah digunakan. Silakan buat seri asesmen baru.'],
-                ],
-            ], 422);
+        if (! empty($validated['seri_asesmen_id'])) {
+            $seriUsed = AsesmenRisiko::query()
+                ->where('seri_asesmen_id', (int) $validated['seri_asesmen_id'])
+                ->where('nomor_versi', 1)
+                ->exists();
+
+            if ($seriUsed) {
+                return response()->json([
+                    'message' => 'Nama/seri asesmen ini sudah digunakan pada pengajuan asesmen lain.',
+                    'errors' => [
+                        'seri_asesmen_id' => ['Seri asesmen sudah digunakan. Silakan buat pengajuan baru.'],
+                    ],
+                ], 422);
+            }
         }
 
-        $created = DB::transaction(function () use ($validated, $request) {
+        $created = DB::transaction(function () use ($validated, $actorId) {
+            $seriId = ! empty($validated['seri_asesmen_id'])
+                ? (int) $validated['seri_asesmen_id']
+                : null;
+
+            $targetNama = $seriId !== null
+                ? trim((string) SeriAsesmen::query()->lockForUpdate()->findOrFail($seriId)->nama)
+                : (string) $validated['nama_asesmen'];
+
+            $normalizedKey = mb_strtolower(preg_replace('/\s+/', ' ', $targetNama) ?? $targetNama);
+
+            // Kunci & cek anti-duplikat Opsi B: (dibuat_oleh + unit_id + periode_id + nama asesmen)
+            $duplicateExists = AsesmenRisiko::query()
+                ->where('dibuat_oleh', $actorId)
+                ->where('unit_id', (int) $validated['unit_id'])
+                ->where('periode_id', (int) $validated['periode_id'])
+                ->whereHas('seri', fn ($q) => $q->whereRaw('LOWER(TRIM(nama)) = ?', [$normalizedKey]))
+                ->lockForUpdate()
+                ->exists();
+
+            if ($duplicateExists) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'nama_asesmen' => [
+                        'Nama asesmen tersebut sudah Anda ajukan pada unit dan periode penilaian ini. Gunakan nama yang berbeda atau lanjutkan draf yang sudah ada.',
+                    ],
+                ]);
+            }
+
+            if ($seriId === null) {
+                $seri = SeriAsesmen::create([
+                    'nama' => $targetNama,
+                ]);
+                $seriId = (int) $seri->id;
+
+                $this->auditService->record(
+                    'CREATE_SERI_ASESMEN',
+                    'seri_asesmen',
+                    $seriId,
+                    null,
+                    ['nama' => $seri->nama],
+                    'Seri asesmen dibuat otomatis saat pengajuan draf asesmen.'
+                );
+            }
+
             $asesmen = AsesmenRisiko::create([
-                'seri_asesmen_id' => $validated['seri_asesmen_id'],
+                'seri_asesmen_id' => $seriId,
                 'versi_sebelumnya_id' => null,
                 'periode_id' => $validated['periode_id'],
                 'unit_id' => $validated['unit_id'],
                 'versi_metode_id' => $validated['versi_metode_id'],
-                'dibuat_oleh' => $request->user()->id,
+                'dibuat_oleh' => $actorId,
                 'tujuan' => $validated['tujuan'],
                 'ruang_lingkup' => $validated['ruang_lingkup'],
                 'status' => 'DRAFT',
@@ -264,6 +308,19 @@ class AsesmenRisikoController extends Controller
             return response()->json([
                 'message' => 'Revisi asesmen hanya dapat dilakukan pada asesmen yang sudah berstatus DISAHKAN.',
             ], 409);
+        }
+
+        $asesmen->loadMissing('periode');
+        if (! $asesmen->periode || $asesmen->periode->status !== 'AKTIF') {
+            return response()->json([
+                'message' => 'Penilaian berkala hanya dapat dilakukan pada periode penilaian yang sama selama periode tersebut masih berstatus AKTIF.',
+            ], 409);
+        }
+
+        if ($request->filled('periode_id') && (int) $request->input('periode_id') !== (int) $asesmen->periode_id) {
+            return response()->json([
+                'message' => 'Penilaian berkala hanya dapat dilakukan pada periode penilaian yang sama.',
+            ], 422);
         }
 
         // Cegah cabang revisi: cek apakah asesmen ini sudah punya turunan

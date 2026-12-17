@@ -253,7 +253,7 @@ export const MitigasiPusatPage: React.FC<MitigasiPusatPageProps> = ({
               <SelectContent>
                 {asesmenList.map((a) => (
                   <SelectItem key={a.id} value={String(a.id)}>
-                    {a.seri?.kode} v{a.nomor_versi} — {a.seri?.nama || a.tujuan} ({a.unit?.nama})
+                    {a.seri?.nama || a.tujuan} (v{a.nomor_versi}) — {a.unit?.nama}
                   </SelectItem>
                 ))}
               </SelectContent>

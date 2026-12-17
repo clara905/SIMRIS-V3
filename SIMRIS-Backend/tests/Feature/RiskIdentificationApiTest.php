@@ -464,7 +464,6 @@ class RiskIdentificationApiTest extends TestCase
             ->where('kode_versi', 'SIMRIS-MR-001')
             ->firstOrFail();
         $series = SeriAsesmen::create([
-            'kode' => fake()->unique()->bothify('SER-DB8-####'),
             'nama' => 'Seri DB-8',
         ]);
         $period = PeriodePenilaian::create([

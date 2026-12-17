@@ -24,24 +24,6 @@ class RiskIdentificationController extends Controller
 
     public function index(Request $request, AsesmenRisiko $asesmen): JsonResponse
     {
-        $unitAccess = app(\App\Services\UnitAccessService::class);
-        $accessibleUnitIds = $unitAccess->getAccessibleUnitIds($request->user());
-
-        if ($accessibleUnitIds !== null && ! in_array((int) $asesmen->unit_id, $accessibleUnitIds, true)) {
-            return response()->json([
-                'message' => 'Anda tidak memiliki akses ke asesmen risiko ini.',
-            ], 403);
-        }
-
-        if (
-            $this->isActiveRoleStaff($request->user())
-            && (int) $asesmen->dibuat_oleh !== (int) $request->user()->id
-        ) {
-            return response()->json([
-                'message' => 'Anda tidak memiliki akses ke asesmen risiko ini.',
-            ], 403);
-        }
-
         $query = Risiko::query()
             ->where('asesmen_id', $asesmen->id)
             ->with([
@@ -66,25 +48,6 @@ class RiskIdentificationController extends Controller
 
     public function show(Request $request, Risiko $risiko): JsonResponse
     {
-        $unitAccess = app(\App\Services\UnitAccessService::class);
-        $accessibleUnitIds = $unitAccess->getAccessibleUnitIds($request->user());
-
-        $unitId = $risiko->asesmen?->unit_id;
-        if ($accessibleUnitIds !== null && ($unitId === null || ! in_array((int) $unitId, $accessibleUnitIds, true))) {
-            return response()->json([
-                'message' => 'Anda tidak memiliki akses ke risiko ini.',
-            ], 403);
-        }
-
-        if (
-            $this->isActiveRoleStaff($request->user())
-            && (int) $risiko->asesmen?->dibuat_oleh !== (int) $request->user()->id
-        ) {
-            return response()->json([
-                'message' => 'Anda tidak memiliki akses ke risiko ini.',
-            ], 403);
-        }
-
         $risiko->load([
             'asesmen.review.reviewer.pegawai',
             'ancaman',

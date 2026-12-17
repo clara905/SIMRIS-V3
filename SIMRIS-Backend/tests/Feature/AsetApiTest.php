@@ -504,7 +504,6 @@ class AsetApiTest extends TestCase
             'dibekukan_pada' => now(),
         ]);
         $series = \App\Models\SeriAsesmen::create([
-            'kode' => 'SERI-ASET-1',
             'nama' => 'Seri Aset',
         ]);
         $period = \App\Models\PeriodePenilaian::create([

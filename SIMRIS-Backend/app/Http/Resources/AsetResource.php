@@ -49,6 +49,31 @@ class AsetResource extends JsonResource
             'klasifikasi_informasi' => new KlasifikasiInformasiResource(
                 $this->whenLoaded('klasifikasiInformasi')
             ),
+
+            'pic_aktif' => $this->whenLoaded('penugasan', function () {
+                $today = today();
+                $active = $this->penugasan
+                    ->first(function ($p) use ($today) {
+                        $started = ! $p->mulai || $p->mulai->lte($today);
+                        $notEnded = $p->selesai === null || $p->selesai->gte($today);
+                        return $started && $notEnded;
+                    });
+                if (! $active) {
+                    return null;
+                }
+                return [
+                    'id' => (int) $active->id,
+                    'pegawai_id' => (int) $active->pegawai_id,
+                    'pegawai_nama' => $active->pegawai?->nama,
+                    'pegawai_nip' => $active->pegawai?->nip,
+                    'jenis_tanggung_jawab' => $active->jenis_tanggung_jawab,
+                    'mulai' => $active->mulai?->toDateString(),
+                    'selesai' => $active->selesai?->toDateString(),
+                ];
+            }),
+
+            'terkunci_periode_selesai' => (bool) ($this->terkunci_periode_selesai ?? false),
+            'periode_selesai_nama' => $this->periode_selesai_nama ?? null,
         ];
     }
 }

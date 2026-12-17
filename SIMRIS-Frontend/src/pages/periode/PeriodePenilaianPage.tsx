@@ -5,6 +5,7 @@ import { useAuth } from '@/context/AuthContext'
 import { LIVE_POLL_NORMAL, invalidateSimrisDomains } from '@/lib/realtime'
 import { StatusBadge } from '@/components/shared/StatusBadge'
 import { PaginationBar } from '@/components/shared/PaginationBar'
+import { TableRowsSkeleton } from '@/components/shared/PageSkeleton'
 import { sortUnitsHierarchically, formatUnitOptionLabel } from '@/lib/unitSort'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -55,6 +56,10 @@ export const PeriodePenilaianPage: React.FC = () => {
   const queryClient = useQueryClient()
   const role = session?.active_role || 'STAFF'
   const isKasatker = role === 'KASATKER'
+  const canCreatePeriode = true
+  const canManagePeriode = (item: PeriodePenilaian) =>
+    item.dibuat_oleh === session?.user?.id ||
+    ['SUPER_ADMIN', 'ADMIN_SATKER', 'KASATKER'].includes(role)
   const satkerScopeId = session?.role_scope?.unit_id
 
   // Filter States
@@ -276,7 +281,7 @@ export const PeriodePenilaianPage: React.FC = () => {
           </p>
         </div>
 
-        {isKasatker && (
+        {canCreatePeriode && (
           <Button
             onClick={() => {
               resetForm()
@@ -358,21 +363,15 @@ export const PeriodePenilaianPage: React.FC = () => {
                 <TableHead className="text-xs font-bold">Rentang Waktu</TableHead>
                 <TableHead className="w-32 text-center text-xs font-bold">Status</TableHead>
                 <TableHead className="text-xs font-bold">Dibuat Oleh</TableHead>
-                {isKasatker && <TableHead className="w-56 text-right text-xs font-bold">Aksi Kelola</TableHead>}
+                <TableHead className="w-56 text-right text-xs font-bold">Aksi Kelola</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {isLoading ? (
-                Array.from({ length: 5 }).map((_, i) => (
-                  <TableRow key={i}>
-                    <TableCell colSpan={isKasatker ? 7 : 6} className="py-4">
-                      <Skeleton className="h-6 w-full" />
-                    </TableCell>
-                  </TableRow>
-                ))
+                <TableRowsSkeleton columns={7} rows={5} />
               ) : dataList.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={isKasatker ? 7 : 6} className="text-center py-12 text-slate-400">
+                  <TableCell colSpan={7} className="text-center py-12 text-slate-400">
                     <Calendar className="w-10 h-10 mx-auto mb-2 text-slate-300 stroke-1" />
                     <p className="text-sm">Tidak ada data periode penilaian ditemukan.</p>
                   </TableCell>
@@ -417,8 +416,8 @@ export const PeriodePenilaianPage: React.FC = () => {
                         {item.pembuat?.username || item.pembuat?.nama || '-'}
                       </TableCell>
 
-                      {isKasatker && (
-                        <TableCell className="text-right">
+                      <TableCell className="text-right">
+                        {canManagePeriode(item) ? (
                           <div className="flex items-center justify-end gap-1.5">
                             {/* Tombol Edit: hanya saat DRAFT/AKTIF (tanpa hard-delete sesuai Probis) */}
                             {(item.status === 'DRAFT' || item.status === 'AKTIF') && (
@@ -451,8 +450,10 @@ export const PeriodePenilaianPage: React.FC = () => {
                               </Button>
                             )}
                           </div>
-                        </TableCell>
-                      )}
+                        ) : (
+                          <span className="text-[11px] text-slate-400 italic">Hanya Lihat</span>
+                        )}
+                      </TableCell>
                     </TableRow>
                   )
                 })

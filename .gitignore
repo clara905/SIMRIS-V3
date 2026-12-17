@@ -1,0 +1,14 @@
+# Environment files
+.env
+.env.*
+**/.env
+**/.env.*
+
+# Markdown files (excluded from GitHub per user request)
+*.md
+
+# Dependencies & build outputs
+SIMRIS-Backend/vendor/
+SIMRIS-Backend/.phpunit.result.cache
+SIMRIS-Frontend/node_modules/
+SIMRIS-Frontend/dist/

@@ -308,6 +308,7 @@ export interface PeriodePenilaian {
   id: number
   unit_id?: number
   unit_organisasi_id?: number
+  dibuat_oleh?: number
   nama?: string
   nama_periode?: string
   deskripsi?: string | null
@@ -340,7 +341,7 @@ export interface AsesmenRisiko {
   updated_at?: string
   risiko_count?: number
   rencana_penanganan_count?: number
-  seri?: { id: number; kode: string; nama: string }
+  seri?: { id: number; nama: string; kode?: string }
   periode?: PeriodePenilaian
   periode_penilaian?: PeriodePenilaian
   unit?: UnitOrganisasi

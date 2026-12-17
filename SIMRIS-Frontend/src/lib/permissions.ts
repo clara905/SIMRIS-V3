@@ -36,7 +36,7 @@ export const ROLE_PERMISSIONS: Record<RoleKode, {
     canManageUnitOperasional: false,
     canManagePegawai: true, // Pengelola Tunggal Internal Satker
     canManageAkun: true, // Pengelola Tunggal Operasional Satker
-    canAccessAuditLog: false,
+    canAccessAuditLog: true, // Read-only Log Audit lintas Satker untuk Admin Pusdatin/Satker
   },
   KASATKER: {
     label: 'Kepala Satker',

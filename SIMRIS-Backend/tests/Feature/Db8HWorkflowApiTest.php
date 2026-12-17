@@ -700,7 +700,6 @@ class Db8HWorkflowApiTest extends TestCase
         ]);
 
         $series = SeriAsesmen::create([
-            'kode' => 'SERI-'.fake()->unique()->numerify('####'),
             'nama' => 'Seri Pengujian',
         ]);
 
@@ -815,7 +814,6 @@ class Db8HWorkflowApiTest extends TestCase
     {
         $fixture = $this->createAssessmentFixture();
         $kasubSeries = SeriAsesmen::create([
-            'kode' => 'SERI-KASUB-'.fake()->unique()->numerify('####'),
             'nama' => 'Seri Kasubid Pengujian',
         ]);
         $kasubAssessment = AsesmenRisiko::create([

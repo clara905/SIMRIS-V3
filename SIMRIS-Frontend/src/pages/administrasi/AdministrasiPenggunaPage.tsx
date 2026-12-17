@@ -6,6 +6,7 @@ import { useAuth } from '@/context/AuthContext'
 import { LIVE_POLL_FAST, LIVE_POLL_NORMAL, invalidateSimrisDomains } from '@/lib/realtime'
 import { StatusBadge } from '@/components/shared/StatusBadge'
 import { PaginationBar } from '@/components/shared/PaginationBar'
+import { TableRowsSkeleton } from '@/components/shared/PageSkeleton'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Card, CardContent } from '@/components/ui/card'
@@ -503,11 +504,7 @@ export const AdministrasiPenggunaPage: React.FC = () => {
               </TableHeader>
               <TableBody>
                 {isUsersLoading ? (
-                  <TableRow>
-                    <TableCell colSpan={6} className="py-8 text-center text-xs text-slate-400">
-                      Memuat daftar pengguna...
-                    </TableCell>
-                  </TableRow>
+                  <TableRowsSkeleton columns={6} rows={6} />
                 ) : usersData?.data && usersData.data.length > 0 ? (
                   usersData.data.map((u: any) => {
                     const roleCode = u.active_role?.kode || u.role_code || 'STAFF'
@@ -636,11 +633,7 @@ export const AdministrasiPenggunaPage: React.FC = () => {
               </TableHeader>
               <TableBody>
                 {isPengajuanLoading ? (
-                  <TableRow>
-                    <TableCell colSpan={5} className="py-8 text-center text-xs text-slate-400">
-                      Memuat daftar permohonan akun...
-                    </TableCell>
-                  </TableRow>
+                  <TableRowsSkeleton columns={5} rows={5} />
                 ) : pengajuanData?.data && pengajuanData.data.length > 0 ? (
                   pengajuanData.data.map((p: any) => {
                     const isMenunggu = p.status === 'MENUNGGU'

@@ -108,16 +108,24 @@ class MetodeRisikoSeeder extends Seeder
 
             $tingkatRisiko = [
                 1 => [
-                    'kode' => 'LOW',
-                    'nama' => 'Low',
+                    'kode' => 'SANGAT_RENDAH',
+                    'nama' => 'Sangat Rendah',
                 ],
                 2 => [
-                    'kode' => 'MIDDLE',
-                    'nama' => 'Middle',
+                    'kode' => 'RENDAH',
+                    'nama' => 'Rendah',
                 ],
                 3 => [
-                    'kode' => 'HIGH',
-                    'nama' => 'High',
+                    'kode' => 'SEDANG',
+                    'nama' => 'Sedang',
+                ],
+                4 => [
+                    'kode' => 'TINGGI',
+                    'nama' => 'Tinggi',
+                ],
+                5 => [
+                    'kode' => 'SANGAT_TINGGI',
+                    'nama' => 'Sangat Tinggi',
                 ],
             ];
 
@@ -170,11 +178,13 @@ class MetodeRisikoSeeder extends Seeder
                 foreach ($baris as $indexDampak => $skor) {
                     $levelDampak = $indexDampak + 1;
 
-                    // Tingkat risiko mengikuti 3 tingkatan (LOW: 1-4, MIDDLE: 5-12, HIGH: 13-25).
+                    // Tingkat risiko mengikuti 5 tingkatan SPBE (1-5 Sangat Rendah, 6-10 Rendah, 11-15 Sedang, 16-20 Tinggi, 21-25 Sangat Tinggi).
                     $urutanTingkatRisiko = match (true) {
-                        $skor <= 4 => 1,
-                        $skor <= 12 => 2,
-                        default => 3,
+                        $skor <= 5 => 1,
+                        $skor <= 10 => 2,
+                        $skor <= 15 => 3,
+                        $skor <= 20 => 4,
+                        default => 5,
                     };
 
                     MatriksRisiko::firstOrCreate(

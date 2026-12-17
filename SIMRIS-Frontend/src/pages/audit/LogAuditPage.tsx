@@ -4,6 +4,8 @@ import { LIVE_POLL_FAST, invalidateSimrisDomains } from '@/lib/realtime'
 import { api, parseConflictError } from '@/lib/api'
 import { StatusBadge } from '@/components/shared/StatusBadge'
 import { PaginationBar } from '@/components/shared/PaginationBar'
+import { TableRowsSkeleton } from '@/components/shared/PageSkeleton'
+import { useAuth } from '@/context/AuthContext'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Card, CardContent } from '@/components/ui/card'
@@ -55,6 +57,8 @@ import {
 import type { PaginatedResponse, ApiResponse } from '@/types/simris'
 
 export const LogAuditPage: React.FC = () => {
+  const { session } = useAuth()
+  const isSuperAdmin = session?.active_role === 'SUPER_ADMIN'
   const queryClient = useQueryClient()
   const [page, setPage] = useState(1)
 
@@ -291,11 +295,7 @@ export const LogAuditPage: React.FC = () => {
           </TableHeader>
           <TableBody>
             {isLoading ? (
-              <TableRow>
-                <TableCell colSpan={6} className="py-8 text-center text-xs text-slate-400">
-                  Memuat rekam log audit...
-                </TableCell>
-              </TableRow>
+              <TableRowsSkeleton columns={6} rows={6} />
             ) : logsData?.data && logsData.data.length > 0 ? (
               logsData.data.map((l: any) => {
                 const isKoreksi = l.aksi === 'KOREKSI' || Boolean(l.koreksi_dari_id)
@@ -367,7 +367,7 @@ export const LogAuditPage: React.FC = () => {
               <SheetTitle className="text-lg font-bold text-slate-900">
                 Detail Log Audit #{detailLog?.id}
               </SheetTitle>
-              {detailLog && (
+              {detailLog && isSuperAdmin && (
                 <Button
                   size="sm"
                   onClick={() => handleOpenKoreksi(detailLog)}

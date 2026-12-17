@@ -26,6 +26,7 @@ use App\Http\Controllers\PeriodePenilaianController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ProgresPenangananController;
 use App\Http\Controllers\RencanaPenangananController;
+use App\Http\Controllers\ReportPenilaianController;
 use App\Http\Controllers\RiskIdentificationController;
 use App\Http\Controllers\RoleAssignmentController;
 use App\Http\Controllers\SeriAsesmenController;
@@ -349,6 +350,7 @@ Route::prefix('v1')
         // Inventaris Aset
         Route::get('/aset', [AsetController::class, 'index']);
         Route::post('/aset', [AsetController::class, 'store']);
+        Route::post('/aset/sync-inventaris', [AsetController::class, 'syncInventaris']);
         Route::get('/aset/{aset}', [AsetController::class, 'show']);
         Route::put('/aset/{aset}', [AsetController::class, 'update']);
         Route::delete('/aset/{aset}', [AsetController::class, 'destroy']);
@@ -465,6 +467,10 @@ Route::prefix('v1')
         Route::post('/asesmen/{asesmen}/revisi', [AsesmenRisikoController::class, 'revise']);
         Route::get('/asesmen/{asesmen}/export/pdf', [AsesmenExportController::class, 'exportPdf']);
         Route::get('/asesmen/{asesmen}/export/xlsx', [AsesmenExportController::class, 'exportXlsx']);
+
+        // Report Penilaian Terpadu (Read-Only lintas Satker + Export Excel)
+        Route::get('/report/penilaian', [ReportPenilaianController::class, 'index']);
+        Route::get('/report/penilaian/export/xlsx', [ReportPenilaianController::class, 'exportXlsx']);
 
         // Notifikasi Terpadu Seluruh Role
         Route::get('/notifikasi', [NotifikasiController::class, 'index']);

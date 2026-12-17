@@ -67,7 +67,7 @@ export const ExecutiveLayout: React.FC = () => {
   const role = session?.active_role || 'SUPER_ADMIN'
   const permissions = ROLE_PERMISSIONS[role]
   const isReviewer = isReviewerRole(role)
-  const canAccessAset = role !== 'ADMIN_SATKER'
+  const canAccessAset = true
   const canAccessDokumen = role !== 'ADMIN_SATKER'
 
   // Active Pill Signature Look: Kapsul penuh rounded-full bg-[#7A0C12] text-white shadow-sm
@@ -116,6 +116,9 @@ export const ExecutiveLayout: React.FC = () => {
     }
     if (path.startsWith('/asesmen-risiko') || path.startsWith('/asesmen')) {
       return [homeSegment, { label: 'Manajemen Risiko', to: '/asesmen' }, { label: 'Asesmen Risiko' }]
+    }
+    if (path.startsWith('/report-penilaian')) {
+      return [homeSegment, { label: 'Manajemen Risiko', to: '/asesmen' }, { label: 'Report Penilaian' }]
     }
     if (path.startsWith('/periode-penilaian')) {
       return [homeSegment, { label: 'Manajemen Risiko', to: '/asesmen' }, { label: 'Periode Penilaian' }]
@@ -231,6 +234,14 @@ export const ExecutiveLayout: React.FC = () => {
               <>
                 <ShieldAlert className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-[#E8C96A]' : 'text-slate-400'}`} />
                 {!collapsed && <span>Asesmen Risiko</span>}
+              </>
+            )}
+          </NavLink>
+          <NavLink to="/report-penilaian" className={subNavItemClass} title="Report Penilaian">
+            {({ isActive }) => (
+              <>
+                <FileText className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-[#E8C96A]' : 'text-slate-400'}`} />
+                {!collapsed && <span>Report Penilaian</span>}
               </>
             )}
           </NavLink>

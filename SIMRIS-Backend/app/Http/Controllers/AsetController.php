@@ -7,6 +7,8 @@ use App\Models\Aset;
 use App\Models\RisikoAset;
 use App\Services\AsetAccessService;
 use App\Services\AuditService;
+use App\Services\InventarisSyncService;
+use App\Services\RoleScopeService;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -21,8 +23,44 @@ class AsetController extends Controller
 {
     public function __construct(
         private readonly AsetAccessService $asetAccessService,
-        private readonly AuditService $auditService
+        private readonly AuditService $auditService,
+        private readonly InventarisSyncService $inventarisSyncService,
+        private readonly RoleScopeService $roleScopeService
     ) {}
+
+    public function syncInventaris(Request $request)
+    {
+        $user = $request->user();
+        $role = $this->roleScopeService->getActiveRoleCode($user);
+
+        if (! in_array($role, ['KASUB', 'SUPER_ADMIN'], true)) {
+            return response()->json([
+                'message' => 'Hanya KASUB atau SUPER_ADMIN yang dapat menyinkronkan inventaris eksternal.',
+            ], 403);
+        }
+
+        $unitId = $role === 'KASUB'
+            ? $this->roleScopeService->getEffectiveUnitId($user)
+            : (int) ($request->input('unit_pemilik_id')
+                ?: \App\Models\UnitOrganisasi::query()
+                    ->where('jenis', 'SUBBIDANG')
+                    ->where('aktif', true)
+                    ->orderBy('id')
+                    ->value('id'));
+
+        if (! $unitId) {
+            return response()->json([
+                'message' => 'Unit pemilik aset (SUBBIDANG aktif) tidak ditemukan.',
+            ], 422);
+        }
+
+        $result = $this->inventarisSyncService->syncFromSstockBrg((int) $unitId);
+
+        return response()->json([
+            'message' => "Sinkronisasi inventaris berhasil ({$result['created']} baru, {$result['updated']} diperbarui).",
+            'data' => $result,
+        ]);
+    }
 
     public function index(Request $request)
     {
@@ -55,13 +93,36 @@ class AsetController extends Controller
         $assets = $query
             ->with([
                 'sumberAset',
-                'unitPemilik',
+                'unitPemilik.parentUnit',
                 'kategori',
                 'klasifikasiInformasi',
+                'penugasan' => fn ($q) => $q->with('pegawai')->orderByDesc('mulai')->orderByDesc('id'),
             ])
             ->orderBy('nama')
-            ->paginate(20)
+            ->paginate((int) min($request->integer('per_page', 20), 100))
             ->withQueryString();
+
+        if ($request->filled('periode_id') && $assets->count() > 0) {
+            $currentPeriodeId = (int) $request->input('periode_id');
+            $asetIds = $assets->getCollection()->pluck('idx')->all();
+            $lockedRows = DB::table('risiko_aset')
+                ->join('risiko', 'risiko.id', '=', 'risiko_aset.risiko_id')
+                ->join('asesmen_risiko', 'asesmen_risiko.id', '=', 'risiko.asesmen_id')
+                ->join('periode_penilaian', 'periode_penilaian.id', '=', 'asesmen_risiko.periode_id')
+                ->whereIn('risiko_aset.aset_idx', $asetIds)
+                ->where('asesmen_risiko.periode_id', '!=', $currentPeriodeId)
+                ->whereIn('periode_penilaian.status', ['SELESAI', 'DITUTUP'])
+                ->select('risiko_aset.aset_idx', 'periode_penilaian.nama_periode')
+                ->get()
+                ->keyBy('aset_idx');
+
+            $assets->getCollection()->transform(function (Aset $aset) use ($lockedRows) {
+                $locked = $lockedRows->get($aset->idx);
+                $aset->setAttribute('terkunci_periode_selesai', $locked !== null);
+                $aset->setAttribute('periode_selesai_nama', $locked?->nama_periode);
+                return $aset;
+            });
+        }
 
         return AsetResource::collection($assets);
     }
@@ -165,7 +226,7 @@ class AsetController extends Controller
 
         $aset->load([
             'sumberAset',
-            'unitPemilik',
+            'unitPemilik.parentUnit',
             'kategori',
             'klasifikasiInformasi',
             'penugasan.pegawai',

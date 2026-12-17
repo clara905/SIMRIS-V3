@@ -2,7 +2,7 @@
 <html lang="id">
 <head>
     <meta charset="UTF-8">
-    <title>Laporan Penilaian Risiko - {{ $asesmen->seri->kode ?? 'ASESMEN' }} v{{ $asesmen->nomor_versi }}</title>
+    <title>Laporan Penilaian Risiko - {{ $asesmen->seri->nama ?? 'ASESMEN' }} v{{ $asesmen->nomor_versi }}</title>
     <style>
         @page {
             size: A4 landscape;
@@ -169,8 +169,8 @@
     <div class="meta-box">
         <table class="meta-table">
             <tr>
-                <td class="meta-label">Nomor Seri & Versi:</td>
-                <td class="meta-val"><strong>{{ $asesmen->seri->kode ?? '-' }}</strong> (Versi {{ $asesmen->nomor_versi }})</td>
+                <td class="meta-label">Nama Asesmen &amp; Versi:</td>
+                <td class="meta-val"><strong>{{ $asesmen->seri->nama ?? '-' }}</strong> (Versi {{ $asesmen->nomor_versi }})</td>
                 <td class="meta-label">Unit Kerja / Satker:</td>
                 <td class="meta-val">{{ $asesmen->unit->nama ?? '-' }} ({{ $asesmen->unit->jenis ?? '-' }})</td>
             </tr>

@@ -198,7 +198,7 @@ export const MetodeRisikoPage: React.FC = () => {
           }`}
         >
           <Sliders className="w-4 h-4" />
-          Versi & Matriks Risiko 5×5
+          Versi &amp; Matriks Risiko
         </button>
         <button
           onClick={() => setActiveTab('master')}
@@ -656,8 +656,8 @@ export const MetodeRisikoPage: React.FC = () => {
               <Input
                 placeholder="Contoh: ISO27005-2026-V1"
                 value={newVersi.kode_versi}
-                onChange={(e) => setNewVersi({ ...newVersi, kode_versi: e.target.value })}
-                className="mt-1"
+                onChange={(e) => setNewVersi({ ...newVersi, kode_versi: e.target.value.toUpperCase() })}
+                className="mt-1 font-mono uppercase"
               />
             </div>
             <div>
@@ -724,18 +724,20 @@ const KerentananBatchModal = React.memo<{
   onOpenChange: (open: boolean) => void;
   jenisKerentananList?: any[];
   kerentananList?: any[];
+  initialJenisId?: string;
   isPending: boolean;
   onSubmit: (payload: { jenis_kerentanan_id: number; items: Array<{ kode: string; nama: string }> }) => void;
-}>(({ open, onOpenChange, jenisKerentananList, kerentananList, isPending, onSubmit }) => {
+}>(({ open, onOpenChange, jenisKerentananList, kerentananList, initialJenisId, isPending, onSubmit }) => {
   const [jenisId, setJenisId] = useState<string>('');
   const [rows, setRows] = useState<Array<{ kode: string; nama: string }>>([{ kode: '', nama: '' }]);
 
   useEffect(() => {
     if (open) {
-      setJenisId(jenisKerentananList && jenisKerentananList.length > 0 ? String(jenisKerentananList[0].id) : '');
+      const fallbackId = jenisKerentananList && jenisKerentananList.length > 0 ? String(jenisKerentananList[0].id) : '';
+      setJenisId(initialJenisId || fallbackId);
       setRows([{ kode: '', nama: '' }]);
     }
-  }, [open, jenisKerentananList]);
+  }, [open, initialJenisId, jenisKerentananList]);
 
   const codeCheck = analyzeBatchCodes(rows, kerentananList);
   const hasDuplicateError = codeCheck.hasInFormDuplicate || codeCheck.hasCatalogConflict;
@@ -780,10 +782,10 @@ const KerentananBatchModal = React.memo<{
                         placeholder="Kode (mis: V.1.1)"
                         value={row.kode}
                         onChange={(e) => {
-                          const val = e.target.value;
+                          const val = e.target.value.toUpperCase();
                           setRows((prev) => prev.map((r, i) => (i === idx ? { ...r, kode: val } : r)));
                         }}
-                        className={`h-9 text-xs font-mono rounded-xl ${
+                        className={`h-9 text-xs font-mono uppercase rounded-xl ${
                           isInFormDuplicate || isInCatalog ? 'border-rose-500 focus-visible:ring-rose-500' : ''
                         }`}
                       />
@@ -866,9 +868,10 @@ const AncamanBatchModal = React.memo<{
   jenisAncamanList?: any[];
   ancamanList?: any[];
   sumberList?: any[];
+  initialJenisId?: string;
   isPending: boolean;
   onSubmit: (payload: { jenis_ancaman_id: number; items: Array<{ kode: string; nama: string; sumber_kodes: string[] }> }) => void;
-}>(({ open, onOpenChange, jenisAncamanList, ancamanList, sumberList, isPending, onSubmit }) => {
+}>(({ open, onOpenChange, jenisAncamanList, ancamanList, sumberList, initialJenisId, isPending, onSubmit }) => {
   const defaultSumberKode = sumberList && sumberList.length > 0 ? [String(sumberList[0].kode).toUpperCase()] : ['S'];
   const [jenisId, setJenisId] = useState<string>('');
   const [rows, setRows] = useState<Array<{ kode: string; nama: string; sumber_kodes: string[] }>>([
@@ -877,10 +880,11 @@ const AncamanBatchModal = React.memo<{
 
   useEffect(() => {
     if (open) {
-      setJenisId(jenisAncamanList && jenisAncamanList.length > 0 ? String(jenisAncamanList[0].id) : '');
+      const fallbackId = jenisAncamanList && jenisAncamanList.length > 0 ? String(jenisAncamanList[0].id) : '';
+      setJenisId(initialJenisId || fallbackId);
       setRows([{ kode: '', nama: '', sumber_kodes: defaultSumberKode }]);
     }
-  }, [open, jenisAncamanList]);
+  }, [open, initialJenisId, jenisAncamanList]);
 
   const codeCheck = analyzeBatchCodes(rows, ancamanList);
   const hasDuplicateError = codeCheck.hasInFormDuplicate || codeCheck.hasCatalogConflict;
@@ -925,10 +929,10 @@ const AncamanBatchModal = React.memo<{
                         placeholder="Kode (T.1.1)"
                         value={row.kode}
                         onChange={(e) => {
-                          const val = e.target.value;
+                          const val = e.target.value.toUpperCase();
                           setRows((prev) => prev.map((r, i) => (i === idx ? { ...r, kode: val } : r)));
                         }}
-                        className={`h-9 text-xs font-mono rounded-xl ${
+                        className={`h-9 text-xs font-mono uppercase rounded-xl ${
                           isInFormDuplicate || isInCatalog ? 'border-rose-500 focus-visible:ring-rose-500' : ''
                         }`}
                       />
@@ -1051,8 +1055,10 @@ const MasterRiskGlobalSection: React.FC<{ isSuperAdmin: boolean }> = ({ isSuperA
   const [isSumberModalOpen, setIsSumberModalOpen] = useState(false);
   const [isJenisKerentananModalOpen, setIsJenisKerentananModalOpen] = useState(false);
   const [isKerentananBatchModalOpen, setIsKerentananBatchModalOpen] = useState(false);
+  const [batchJenisKerentananId, setBatchJenisKerentananId] = useState<string>('');
   const [isJenisAncamanModalOpen, setIsJenisAncamanModalOpen] = useState(false);
   const [isAncamanBatchModalOpen, setIsAncamanBatchModalOpen] = useState(false);
+  const [batchJenisAncamanId, setBatchJenisAncamanId] = useState<string>('');
   const [isAncamanEditModalOpen, setIsAncamanEditModalOpen] = useState(false);
   const [isKerentananEditModalOpen, setIsKerentananEditModalOpen] = useState(false);
   const [isStandarModalOpen, setIsStandarModalOpen] = useState(false);
@@ -1574,31 +1580,18 @@ const MasterRiskGlobalSection: React.FC<{ isSuperAdmin: boolean }> = ({ isSuperA
                 </Button>
               )}
               {isSuperAdmin && (
-                <>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => {
-                      setEditingJenisAncaman(null);
-                      setJenisAncamanForm({ kode: '', nama: '', deskripsi: '' });
-                      setIsJenisAncamanModalOpen(true);
-                    }}
-                    className="btn-pill-secondary text-xs h-9 px-3.5"
-                  >
-                    <FolderPlus className="w-3.5 h-3.5 mr-1 text-[#C59B27]" /> + Jenis Ancaman
-                  </Button>
-                  <Button
-                    size="sm"
-                    onClick={() => {
-                      void refetchJenisAncaman();
-                      void refetchAncaman();
-                      setIsAncamanBatchModalOpen(true);
-                    }}
-                    className="btn-pill-primary text-xs h-9 px-4"
-                  >
-                    <Plus className="w-3.5 h-3.5 mr-1" /> Input Multi-Baris Ancaman
-                  </Button>
-                </>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setEditingJenisAncaman(null);
+                    setJenisAncamanForm({ kode: '', nama: '', deskripsi: '' });
+                    setIsJenisAncamanModalOpen(true);
+                  }}
+                  className="btn-pill-secondary text-xs h-9 px-3.5"
+                >
+                  <FolderPlus className="w-3.5 h-3.5 mr-1 text-[#C59B27]" /> + Jenis Ancaman
+                </Button>
               )}
             </div>
           </div>
@@ -1647,6 +1640,19 @@ const MasterRiskGlobalSection: React.FC<{ isSuperAdmin: boolean }> = ({ isSuperA
                     </Button>
                     {isSuperAdmin && (
                       <>
+                        <Button
+                          size="sm"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setBatchJenisAncamanId(String(ja.id));
+                            void refetchJenisAncaman();
+                            void refetchAncaman();
+                            setIsAncamanBatchModalOpen(true);
+                          }}
+                          className="btn-pill-primary text-xs h-8 px-3"
+                        >
+                          <Plus className="w-3.5 h-3.5 mr-1" /> Input Multi-Baris Ancaman
+                        </Button>
                         <Button
                           size="sm"
                           variant="ghost"
@@ -1800,31 +1806,18 @@ const MasterRiskGlobalSection: React.FC<{ isSuperAdmin: boolean }> = ({ isSuperA
                 </Button>
               )}
               {isSuperAdmin && (
-                <>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => {
-                      setEditingJenisKerentanan(null);
-                      setJenisKerentananForm({ kode: '', nama: '', deskripsi: '' });
-                      setIsJenisKerentananModalOpen(true);
-                    }}
-                    className="btn-pill-secondary text-xs h-9 px-3.5"
-                  >
-                    <FolderPlus className="w-3.5 h-3.5 mr-1 text-[#C59B27]" /> + Jenis Kerentanan
-                  </Button>
-                  <Button
-                    size="sm"
-                    onClick={() => {
-                      void refetchJenisKerentanan();
-                      void refetchKerentanan();
-                      setIsKerentananBatchModalOpen(true);
-                    }}
-                    className="btn-pill-primary text-xs h-9 px-4"
-                  >
-                    <Plus className="w-3.5 h-3.5 mr-1" /> Input Multi-Baris Kerentanan
-                  </Button>
-                </>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setEditingJenisKerentanan(null);
+                    setJenisKerentananForm({ kode: '', nama: '', deskripsi: '' });
+                    setIsJenisKerentananModalOpen(true);
+                  }}
+                  className="btn-pill-secondary text-xs h-9 px-3.5"
+                >
+                  <FolderPlus className="w-3.5 h-3.5 mr-1 text-[#C59B27]" /> + Jenis Kerentanan
+                </Button>
               )}
             </div>
           </div>
@@ -1873,6 +1866,19 @@ const MasterRiskGlobalSection: React.FC<{ isSuperAdmin: boolean }> = ({ isSuperA
                     </Button>
                     {isSuperAdmin && (
                       <>
+                        <Button
+                          size="sm"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setBatchJenisKerentananId(String(jk.id));
+                            void refetchJenisKerentanan();
+                            void refetchKerentanan();
+                            setIsKerentananBatchModalOpen(true);
+                          }}
+                          className="btn-pill-primary text-xs h-8 px-3"
+                        >
+                          <Plus className="w-3.5 h-3.5 mr-1" /> Input Multi-Baris Kerentanan
+                        </Button>
                         <Button
                           size="sm"
                           variant="ghost"
@@ -2272,8 +2278,8 @@ const MasterRiskGlobalSection: React.FC<{ isSuperAdmin: boolean }> = ({ isSuperA
               <Input
                 placeholder="Contoh: V.1"
                 value={jenisKerentananForm.kode}
-                onChange={(e) => setJenisKerentananForm({ ...jenisKerentananForm, kode: e.target.value })}
-                className="mt-1 h-10 text-xs font-mono rounded-xl"
+                onChange={(e) => setJenisKerentananForm({ ...jenisKerentananForm, kode: e.target.value.toUpperCase() })}
+                className="mt-1 h-10 text-xs font-mono uppercase rounded-xl"
               />
             </div>
             <div>
@@ -2321,6 +2327,7 @@ const MasterRiskGlobalSection: React.FC<{ isSuperAdmin: boolean }> = ({ isSuperA
         onOpenChange={setIsKerentananBatchModalOpen}
         jenisKerentananList={jenisKerentananList}
         kerentananList={kerentananList}
+        initialJenisId={batchJenisKerentananId}
         isPending={batchKerentananMutation.isPending}
         onSubmit={(payload) => batchKerentananMutation.mutate(payload)}
       />
@@ -2344,8 +2351,8 @@ const MasterRiskGlobalSection: React.FC<{ isSuperAdmin: boolean }> = ({ isSuperA
               <Input
                 placeholder="Contoh: T.1"
                 value={jenisAncamanForm.kode}
-                onChange={(e) => setJenisAncamanForm({ ...jenisAncamanForm, kode: e.target.value })}
-                className="mt-1 h-10 text-xs font-mono rounded-xl"
+                onChange={(e) => setJenisAncamanForm({ ...jenisAncamanForm, kode: e.target.value.toUpperCase() })}
+                className="mt-1 h-10 text-xs font-mono uppercase rounded-xl"
               />
             </div>
             <div>
@@ -2394,6 +2401,7 @@ const MasterRiskGlobalSection: React.FC<{ isSuperAdmin: boolean }> = ({ isSuperA
         jenisAncamanList={jenisAncamanList}
         ancamanList={ancamanList}
         sumberList={sumberList}
+        initialJenisId={batchJenisAncamanId}
         isPending={batchAncamanMutation.isPending}
         onSubmit={(payload) => batchAncamanMutation.mutate(payload)}
       />
@@ -2426,8 +2434,8 @@ const MasterRiskGlobalSection: React.FC<{ isSuperAdmin: boolean }> = ({ isSuperA
               <label className="text-xs font-semibold text-slate-700">Kode Ancaman *</label>
               <Input
                 value={ancamanEditForm.kode}
-                onChange={(e) => setAncamanEditForm({ ...ancamanEditForm, kode: e.target.value })}
-                className="mt-1 h-10 text-xs font-mono rounded-xl"
+                onChange={(e) => setAncamanEditForm({ ...ancamanEditForm, kode: e.target.value.toUpperCase() })}
+                className="mt-1 h-10 text-xs font-mono uppercase rounded-xl"
               />
             </div>
             <div>
@@ -2517,8 +2525,8 @@ const MasterRiskGlobalSection: React.FC<{ isSuperAdmin: boolean }> = ({ isSuperA
               <Input
                 placeholder="Misal: ISO-27001-2022"
                 value={standarForm.kode}
-                onChange={(e) => setStandarForm({ ...standarForm, kode: e.target.value })}
-                className="mt-1 h-10 text-xs font-mono rounded-xl"
+                onChange={(e) => setStandarForm({ ...standarForm, kode: e.target.value.toUpperCase() })}
+                className="mt-1 h-10 text-xs font-mono uppercase rounded-xl"
               />
             </div>
             <div>
@@ -2664,8 +2672,8 @@ const MasterRiskGlobalSection: React.FC<{ isSuperAdmin: boolean }> = ({ isSuperA
               <label className="text-xs font-semibold text-slate-700">Kode Kerentanan *</label>
               <Input
                 value={kerentananEditForm.kode}
-                onChange={(e) => setKerentananEditForm({ ...kerentananEditForm, kode: e.target.value })}
-                className="mt-1 h-10 text-xs font-mono rounded-xl"
+                onChange={(e) => setKerentananEditForm({ ...kerentananEditForm, kode: e.target.value.toUpperCase() })}
+                className="mt-1 h-10 text-xs font-mono uppercase rounded-xl"
               />
             </div>
             <div>

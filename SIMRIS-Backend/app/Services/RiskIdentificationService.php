@@ -103,6 +103,22 @@ class RiskIdentificationService
                 );
             }
 
+            $completedPeriode = DB::table('risiko_aset')
+                ->join('risiko', 'risiko.id', '=', 'risiko_aset.risiko_id')
+                ->join('asesmen_risiko', 'asesmen_risiko.id', '=', 'risiko.asesmen_id')
+                ->join('periode_penilaian', 'periode_penilaian.id', '=', 'asesmen_risiko.periode_id')
+                ->where('risiko_aset.aset_idx', $asset->idx)
+                ->where('asesmen_risiko.periode_id', '!=', (int) $lockedAssessment->periode_id)
+                ->whereIn('periode_penilaian.status', ['SELESAI', 'DITUTUP'])
+                ->select('periode_penilaian.nama_periode', 'periode_penilaian.status')
+                ->first();
+
+            if ($completedPeriode) {
+                throw new LogicException(
+                    "Aset '{$asset->nama}' sudah dinilai pada periode '{$completedPeriode->nama_periode}' yang berstatus {$completedPeriode->status}, sehingga tidak dapat dinilai kembali di periode baru."
+                );
+            }
+
             $ancaman = Ancaman::query()->findOrFail((int) $data['ancaman_id']);
             $resolvedSumberIds = $this->resolveSumberAncamanIds($ancaman, $data);
             Kerentanan::query()->findOrFail((int) $data['kerentanan_id']);
